@@ -3,8 +3,8 @@
 //! Renders one source into the output plane through its focus warp and native
 //! refinement, and keeps the inverse band lookup used by every sampler.
 
-use super::super::coordinates::Projection;
 use super::super::coordinates::map_target_to_source;
+use super::super::coordinates::Projection;
 use super::super::render_geometry::focus_transformed_image_region;
 use crate::panorama_stitching::FOCUS_FOREGROUND_LUMA_THRESHOLD;
 use crate::panorama_utils::shared::FocusLayerWarp;
@@ -17,7 +17,7 @@ use nalgebra::Point3;
 use rayon::prelude::*;
 
 use super::{
-    FocusSourceRefinement, get_high_quality_interpolated_pixel, source_sample_has_support,
+    get_high_quality_interpolated_pixel, source_sample_has_support, FocusSourceRefinement,
 };
 
 pub(super) struct RenderedFocusLayer {
@@ -77,6 +77,11 @@ pub(super) fn source_is_focus_foreground(image: &ImageInfo, source: Point2<f64>)
         |mask| mask.get_pixel(alignment_x as u32, alignment_y as u32)[0] > 0,
     )
 }
+
+/// Largest band correction, as a fraction of the band's blend-ramp
+/// half-width, that the global/local blend may apply (2B.14). A quarter keeps
+/// the blended source scale at no less than 75% of the global mapping's.
+pub(crate) const MAXIMUM_BAND_CORRECTION_PER_RAMP_HALF_WIDTH: f64 = 0.25;
 
 pub(super) type FocusBandInverse = (
     f64,
@@ -400,6 +405,22 @@ impl FocusSourceSampling {
             };
         let vertical_strength = selected_vertical.map(local_strength_for);
         let horizontal_strength = selected_horizontal.map(local_strength_for);
+        // Half-width of a band's blend ramp in source pixels. A vertical
+        // band ramps across source x, a horizontal band across source y.
+        let ramp_half_width_px =
+            |candidate: &(f64, f64, f64, u8, Point2<f64>, Matrix3<f64>, bool, bool)| {
+                let extent = if candidate.3 == 0 {
+                    image.width()
+                } else {
+                    image.height()
+                };
+                candidate.0 * f64::from(extent.max(1)) * 0.5
+            };
+        let ramp_half_width = selected_vertical
+            .map(ramp_half_width_px)
+            .into_iter()
+            .chain(selected_horizontal.map(ramp_half_width_px))
+            .fold(f64::INFINITY, f64::min);
         let mut local_source = None;
         let mut local_strength = 0.0f64;
         let mut relax_foreground_seam = false;
@@ -449,13 +470,28 @@ impl FocusSourceSampling {
         // axes are active their composed correction uses the smaller
         // overlap weight. If the global inverse is unavailable, the
         // local mapping remains a valid fallback.
+        //
+        // The blend `global + w * (local - global)` changes the source
+        // scale by about |local - global| * dw, and w rises from 0 to 1
+        // across the ramp half-width. The correction is therefore limited
+        // to a quarter of that half-width, so the blend compresses the
+        // global mapping by at most 25% (2B.14, user decision option i).
+        // A correction within the limit keeps the original expression.
         let source = match (global_source, local_source) {
             (Some(global), Some(local)) => {
                 let local_weight = local_strength.clamp(0.0, 1.0);
-                Some(Point2::new(
-                    global.x * (1.0 - local_weight) + local.x * local_weight,
-                    global.y * (1.0 - local_weight) + local.y * local_weight,
-                ))
+                let offset = local - global;
+                let limit = MAXIMUM_BAND_CORRECTION_PER_RAMP_HALF_WIDTH * ramp_half_width;
+                let length = offset.norm();
+                if length > limit {
+                    let offset = offset * (limit / length);
+                    Some(global + offset * local_weight)
+                } else {
+                    Some(Point2::new(
+                        global.x * (1.0 - local_weight) + local.x * local_weight,
+                        global.y * (1.0 - local_weight) + local.y * local_weight,
+                    ))
+                }
             }
             (Some(global), None) => Some(global),
             (None, Some(local)) => Some(local),
