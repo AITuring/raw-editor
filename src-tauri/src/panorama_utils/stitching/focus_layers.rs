@@ -287,14 +287,14 @@ impl FocusSourceSampling {
         let global_inverse = self.global_inverse;
         let band_inverses = &self.band_inverses;
         let projection = self.projection;
+        // The global inverse is not filtered by the source domain here. A
+        // local band near the source border can still place the blended
+        // sample inside the source after the global sample has left it;
+        // dropping the global term first would switch from the blend to the
+        // bare local sample and fold the map backwards (2B.14). Support is
+        // checked once, on the final point below.
         let global_source = map_target_to_source(&global_inverse, target, image, projection)
-            .filter(|candidate| {
-                image.source_is_supported(*candidate)
-                    && candidate.x >= 0.0
-                    && candidate.y >= 0.0
-                    && candidate.x < image.width() as f64
-                    && candidate.y < image.height() as f64
-            });
+            .filter(|candidate| candidate.x.is_finite() && candidate.y.is_finite());
         // A local model moves a depth layer relative to the paper. Do
         // not use the global inverse to decide whether that moved pixel
         // belongs to the band: doing so drops the local model exactly

@@ -3,6 +3,7 @@ use super::*;
 mod focus_fusion;
 mod geometry_sampling;
 mod panorama_blending;
+mod right_edge_mapping;
 mod station_seams;
 
 fn geometry_test_image(id: usize, focal_length_35mm: Option<f64>) -> ImageInfo {
