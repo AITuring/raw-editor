@@ -69,9 +69,11 @@ fn right_edge_band_blend_is_monotone_after_the_global_sample_leaves_the_source()
         .iter()
         .position(|(x, point)| *x > 950.0 && point.is_none())
         .expect("mapping must end at the source border");
-    assert!(samples[first_gap..]
-        .iter()
-        .all(|(_, point)| point.is_none()));
+    assert!(
+        samples[first_gap..]
+            .iter()
+            .all(|(_, point)| point.is_none())
+    );
 }
 
 #[test]

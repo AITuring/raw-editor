@@ -3,8 +3,8 @@
 //! Renders one source into the output plane through its focus warp and native
 //! refinement, and keeps the inverse band lookup used by every sampler.
 
-use super::super::coordinates::map_target_to_source;
 use super::super::coordinates::Projection;
+use super::super::coordinates::map_target_to_source;
 use super::super::render_geometry::focus_transformed_image_region;
 use crate::panorama_stitching::FOCUS_FOREGROUND_LUMA_THRESHOLD;
 use crate::panorama_utils::shared::FocusLayerWarp;
@@ -17,7 +17,7 @@ use nalgebra::Point3;
 use rayon::prelude::*;
 
 use super::{
-    get_high_quality_interpolated_pixel, source_sample_has_support, FocusSourceRefinement,
+    FocusSourceRefinement, get_high_quality_interpolated_pixel, source_sample_has_support,
 };
 
 pub(super) struct RenderedFocusLayer {
