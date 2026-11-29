@@ -29,9 +29,21 @@ export function* detectWeakSeamCandidates(source: ImageData): Generator<SeamCand
   for (const axis of [0, 1]) {
     const size = axis === 0 ? width : height,
       tangent = axis === 0 ? height : width;
-    if (tangent < 96 || size < 160) continue;
+    if (tangent < 96 || size < 128) continue;
     const normal: [number, number] = axis === 0 ? [1, 0] : [0, 1];
-    for (let center = 64; center < size - 48; center += 80) {
+    // Cover the full interior symmetrically with 64px stride (within search ±46px)
+    // so wide horizontal scrolls do not leave blind bands along the short axis.
+    const centers: number[] = [];
+    const maxCenter = Math.max(64, size - 64);
+    for (let center = 64; center <= maxCenter; center += 64) {
+      centers.push(center);
+    }
+    if (centers.length === 0) {
+      centers.push(Math.floor(size / 2));
+    } else if (maxCenter - centers[centers.length - 1] >= 16) {
+      centers.push(maxCenter);
+    }
+    for (const center of centers) {
       const positions = Array.from({ length: 8 }, (_, i) => (0.12 + (i * 0.76) / 7) * tangent);
       const scans = positions.map((t) =>
         scanNativeSeam(image, axis === 0 ? center : t, axis === 0 ? t : center, normal, Math.max(32, tangent * 0.095)),

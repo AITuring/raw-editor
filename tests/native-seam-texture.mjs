@@ -74,4 +74,69 @@ assert.equal(examineNativeTexture(image, 160, 160, [NaN, 1]).status, 'insufficie
 const transparent = make(texture);
 transparent.data.fill(0);
 assert.equal(examineNativeTexture(transparent, 160, 160, [1, 0]).status, 'insufficient');
-console.log('native texture controls: stochastic fibres, gain invariance, orientation, missing support passed');
+
+// BR.6 damage counterexamples: narrow crack (dark/bright), tangential misalignment,
+// and seam-band ghosting/double-exposure blur must never pass as 'supported'.
+const pureStepped = check((x, y) => texture(x, y) * (x < 160 ? 1 : 1.15));
+assert.equal(pureStepped.status, 'supported');
+assert.equal(pureStepped.damageFlags, undefined, 'pure exposure step must raise no damage flags');
+
+const darkCrack = check((x, y) => {
+  const base = texture(x, y) * (x < 160 ? 1 : 1.15);
+  return Math.abs(x - 160) <= 1 ? base * 0.72 : base;
+});
+assert.equal(darkCrack.status, 'inconsistent', 'narrow dark crack on seam must be inconsistent');
+assert.ok(darkCrack.damageFlags?.includes('narrow_crack'), JSON.stringify(darkCrack));
+
+const brightCrack = check((x, y) => {
+  const base = texture(x, y) * (x < 160 ? 1 : 1.12);
+  return Math.abs(x - 160) <= 1 ? Math.min(235, base * 1.35) : base;
+});
+assert.equal(brightCrack.status, 'inconsistent', 'narrow bright crack/gap on seam must be inconsistent');
+assert.ok(brightCrack.damageFlags?.includes('narrow_crack'), JSON.stringify(brightCrack));
+
+// Tangential misalignment: structured brush strokes crossing the seam shifted by 6px on the right,
+// while the exact same strokes unshifted across an exposure step stay supported with zero flags.
+const strokeField = (x, y) => {
+  const strokes = 26 * Math.sin(y * 0.14) + 18 * Math.cos(y * 0.27 + 0.5) + 14 * Math.sin(y * 0.41 + 1.1);
+  return 115 + 10 * noise(x, y) + strokes;
+};
+const alignedStrokes = check((x, y) => strokeField(x, y) * (x < 160 ? 1 : 1.12));
+assert.equal(alignedStrokes.status, 'supported', 'aligned brush strokes across exposure step stay supported');
+assert.equal(alignedStrokes.damageFlags, undefined, JSON.stringify(alignedStrokes));
+const misaligned = check((x, y) => (x < 160 ? strokeField(x, y) : strokeField(x, y - 6) * 1.12));
+assert.equal(misaligned.status, 'inconsistent', 'tangential stroke misalignment must be inconsistent');
+assert.ok(misaligned.damageFlags?.includes('misalignment'), JSON.stringify(misaligned));
+
+// Seam-zone ghosting (50/50 double-exposure blend) and localized 3x3 seam blur inside |n| <= 8..10.
+const ghosted = check((x, y) => {
+  const base = texture(x, y);
+  if (Math.abs(x - 160) <= 10) {
+    return 0.5 * base + 0.5 * texture(x + 5, y + 7);
+  }
+  return base * (x < 160 ? 1 : 1.12);
+});
+assert.equal(ghosted.status, 'inconsistent', 'seam-band 50/50 ghosting blend must be inconsistent');
+assert.ok(ghosted.damageFlags?.includes('ghosting_or_blur'), JSON.stringify(ghosted));
+
+const blurred = check((x, y) => {
+  if (Math.abs(x - 160) <= 8) {
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum += texture(x + dx, y + dy);
+    return sum / 9;
+  }
+  return texture(x, y) * (x < 160 ? 1 : 1.12);
+});
+assert.equal(blurred.status, 'inconsistent', 'seam-band local blur must be inconsistent');
+assert.ok(blurred.damageFlags?.includes('ghosting_or_blur'), JSON.stringify(blurred));
+
+// Summary propagation: damaged samples must not summarize as supported.
+const damagedSummary = summarizeNativeTexture([darkCrack, misaligned, ghosted, pureStepped]);
+assert.equal(damagedSummary.status, 'inconsistent');
+assert.ok(damagedSummary.damageFlags?.includes('narrow_crack'));
+assert.ok(damagedSummary.damageFlags?.includes('misalignment'));
+assert.ok(damagedSummary.damageFlags?.includes('ghosting_or_blur'));
+
+console.log(
+  'native texture controls: stochastic fibres, gain invariance, orientation, missing support, and BR.6 damage counterexamples passed',
+);

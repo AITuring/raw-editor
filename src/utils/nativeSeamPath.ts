@@ -237,13 +237,24 @@ function resolveSequences(
       distinct.push(candidate);
   }
   const seeds: NativeSeamSequence[] = [];
+  const pushDistinctSeed = (candidate: NativeSeamSequence): boolean => {
+    if (seeds.some((p) => p.offsets.every((o, i) => Math.abs(o - candidate.offsets[i]) < 6))) return false;
+    seeds.push(candidate);
+    return true;
+  };
+  // Always retain already-validated stable sequences ahead of unvalidated high-contrast
+  // contours so strong painting edges cannot evict a verified weak seam at proposal time.
+  for (const candidate of distinct) {
+    pushDistinctSeed(candidate);
+  }
+  let generalProposals = 0;
   for (const c of pending.sort((a, b) => b.trainingScore - a.trainingScore)) {
-    if (!seeds.some((p) => p.offsets.every((o, i) => Math.abs(o - c.offsets[i]) < 6))) seeds.push(c);
-    if (seeds.length === 6) break;
+    if (pushDistinctSeed(c)) generalProposals += 1;
+    if (generalProposals >= 6) break;
   }
   // Keep straight and curved model families independently at proposal time.
-  // A high-scoring curved contour must not remove a nearby weak straight seam
-  // before its native-resolution evidence has even been examined.
+  // A high-scoring curved contour or multiple horizontal landscape edges must not
+  // evict a nearby weak straight seam before native-resolution verification.
   for (const sign of [-1, 1]) {
     const straight: NativeSeamSequence[] = [];
     for (const c of straightPending
@@ -251,8 +262,8 @@ function resolveSequences(
       .sort((a, b) => b.trainingScore - a.trainingScore)) {
       if (straight.some((p) => p.offsets.every((o, i) => Math.abs(o - c.offsets[i]) < 6))) continue;
       straight.push(c);
-      if (!seeds.some((p) => p.offsets.every((o, i) => Math.abs(o - c.offsets[i]) < 6))) seeds.push(c);
-      if (straight.length === 2) break;
+      pushDistinctSeed(c);
+      if (straight.length === 4) break;
     }
   }
   return { best: result, accepted: distinct, pending: seeds };

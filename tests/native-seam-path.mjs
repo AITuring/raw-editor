@@ -14,6 +14,15 @@ const buildResult = await build({
 const { scanNativeSeam, resolveNativeSeamSequence, resolveNativeSeamSequences } = await import(
   'data:text/javascript;base64,' + Buffer.from(buildResult.outputFiles[0].contents).toString('base64')
 );
+const weakBundle = await build({
+  entryPoints: ['src/utils/weakSeamCandidates.ts'],
+  bundle: true,
+  format: 'esm',
+  write: false,
+});
+const { detectWeakSeamCandidates } = await import(
+  'data:text/javascript;base64,' + Buffer.from(weakBundle.outputFiles[0].contents).toString('base64')
+);
 const noise = (x, y, k) => {
   let z = Math.imul(x + 1 + k * 29, 374761393) ^ Math.imul(y + 1, 668265263);
   z = Math.imul(z ^ (z >>> 13), 1274126177);
@@ -118,6 +127,57 @@ assert.ok(
   resolveNativeSeamSequences(adjacentContour).some((path) => path.offsets.every((o) => Math.abs(o) <= 2)),
   'a stronger curved neighbor must not erase the independently supported straight path',
 );
+
+// BR.6: Multiple high-contrast unvalidated landscape contours must never evict an
+// already-stable weak straight seam during proposal generation (`proposalsOnly = true`).
+const crowdedLandscape = Array.from({ length: 8 }, (_, row) => {
+  const scan = {
+    training: Array(225).fill(0),
+    validation: Array(225).fill(0),
+    delta: Array(225).fill(0),
+    plateau: Array(225).fill(0),
+  };
+  // 3 strong unvalidated horizontal painting edges (high trainingScore, failing validation).
+  for (const distractorOffset of [-32, -16, 20]) {
+    scan.training[distractorOffset + 112] = 4.5;
+    scan.validation[distractorOffset + 112] = row % 2 === 0 ? 0.1 : -0.1;
+    scan.delta[distractorOffset + 112] = 0.25;
+    scan.plateau[distractorOffset + 112] = 0.02;
+  }
+  // 1 weaker but genuinely stable horizontal seam at offset +4.
+  scan.training[4 + 112] = 2.0;
+  scan.validation[4 + 112] = 2.0;
+  scan.delta[4 + 112] = 0.1;
+  scan.plateau[4 + 112] = 0.09;
+  return scan;
+});
+const crowdedProposals = resolveNativeSeamSequences(crowdedLandscape, undefined, true);
+assert.ok(
+  crowdedProposals.some((path) => path.status === 'stable' && path.offsets.every((o) => Math.abs(o - 4) <= 2)),
+  'validated weak straight seam must not be evicted by stronger unvalidated contours',
+);
+
+// BR.6: Wide horizontal scroll (aspect ~5:1) must cover horizontal seams in the lower half.
+{
+  const w = 1600,
+    h = 320;
+  const scrollData = new Uint8ClampedArray(w * h * 4);
+  const seamY = Math.round(h * 0.62);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const base = 110 + 18 * noise(x, y, 0);
+      const v = base * (y >= seamY ? 1.12 : 1);
+      scrollData.set([v, v, v, 255], (y * w + x) * 4);
+    }
+  const scrollProposals = [...detectWeakSeamCandidates(new ImageData(scrollData, w, h))].filter(Boolean);
+  assert.ok(
+    scrollProposals.some(
+      (c) => c.normals[0][1] === 1 && c.points.filter((p) => Math.abs(p[1] * h - seamY) <= 12).length >= 6,
+    ),
+    'wide horizontal scroll must propose horizontal weak seams across the full short axis',
+  );
+}
+
 console.log(
-  'seam path: weak drifting/diagonal paths, silk, line/ramp, partial/sign-conflict and invalid controls passed',
+  'seam path: weak drifting/diagonal paths, silk, line/ramp, partial/sign-conflict, invalid controls, and BR.6 proposal retention passed',
 );
