@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -45,7 +44,10 @@ assert.match(exifProcessingSource, /ExifTag::Copyright/);
 assert.match(exifProcessingSource, /ExifTag::UserComment/);
 assert.match(stackProcessingSource, /apply_export_resize_and_watermark/);
 assert.match(stackProcessingSource, /write_image_stack_output_with_settings/);
-assert.match(stackSaveSource, /let \(stored_result_id, image, degradation_ledger, stack_report_path\) = result\s*\.as_ref\(\)/);
+assert.match(
+  stackSaveSource,
+  /let \(stored_result_id, image, degradation_ledger, stack_report_path\) = result\s*\.as_ref\(\)/,
+);
 assert.doesNotMatch(stackSaveSource, /\*result\s*=\s*None/);
 assert.match(productivitySource, /i18n\.t\(`modals\.imageStack\.outputDowngrades\.\$\{id\}`/);
 
@@ -232,10 +234,7 @@ const exerciseStackSave = async (notices, confirmed) => {
     delete globalThis.__stackSaveContract;
   }
 };
-const declined = await exerciseStackSave(
-  [{ id: 'output_alpha_unsupported', params: { format: 'TIFF' } }],
-  false,
-);
+const declined = await exerciseStackSave([{ id: 'output_alpha_unsupported', params: { format: 'TIFF' } }], false);
 assert.equal(declined.result, null);
 assert.deepEqual(
   declined.calls.map(([name]) => name),

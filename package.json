@@ -72,7 +72,9 @@
     "seam-texture:check": "node tests/seam-texture.mjs",
     "native-seam-texture:check": "node tests/native-seam-texture.mjs",
     "native-seam-profile:check": "node tests/native-seam-profile.mjs",
-    "native-seam-path:check": "node tests/native-seam-path.mjs"
+    "native-seam-path:check": "node tests/native-seam-path.mjs",
+    "seam-benchmark-protocol:check": "node tests/seam-benchmark-protocol.mjs",
+    "seam-benchmark:eval": "node scripts/evaluate-seam-benchmark.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

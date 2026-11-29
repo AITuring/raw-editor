@@ -35,6 +35,7 @@ const checks = [
   { name: 'native-seam-texture:check', args: ['tests/native-seam-texture.mjs'] },
   { name: 'native-seam-profile:check', args: ['tests/native-seam-profile.mjs'] },
   { name: 'native-seam-path:check', args: ['tests/native-seam-path.mjs'] },
+  { name: 'seam-benchmark-protocol:check', args: ['tests/seam-benchmark-protocol.mjs'] },
 ];
 
 const startedAt = Date.now();
