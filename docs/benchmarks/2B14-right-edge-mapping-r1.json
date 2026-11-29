@@ -2,23 +2,59 @@
   "schema": 1,
   "task": "2B.14",
   "date": "2026-11-27",
-  "binary": {"label": "2B14-right-edge-r1", "sha256": "56a7880e4bba5856145869b510e3b57455807c799e7ff49aef7d609716e05fd3", "commit": "56ac07797722517ea97fe8b9480e19cada25e7ae", "branch": "lane/2B.14/right-edge-mapping", "merged": false},
+  "binary": {
+    "label": "2B14-right-edge-r1",
+    "sha256": "56a7880e4bba5856145869b510e3b57455807c799e7ff49aef7d609716e05fd3",
+    "commit": "56ac07797722517ea97fe8b9480e19cada25e7ae",
+    "branch": "lane/2B.14/right-edge-mapping",
+    "merged": false
+  },
   "fix_1": "FocusSourceSampling::mapping blends the unfiltered global sample with the band sample and checks source support once on the final point, instead of dropping the global sample first and switching to the bare local sample",
   "offline_model": ".agents/artifacts/2B14-right-edge/ (mapping_model.py, classify_jumps.py, variants.py, ramp_ratio.py)",
   "tests": "35 passed / 0 failed, including right_edge_mapping (2 new)",
   "regression": {
-    "quick": {"matrix": "output/acceptance/2B.14/matrix-2b14-r1-quick-quick/matrix.json", "status": "pass"},
-    "medium": {"matrix": "output/acceptance/2B.14/matrix-2b14-r1-medium-medium/matrix.json", "status": "pass", "tiff": "all 5 identical to 2B.8: sleeping-9 cold/hot 718a903d, langyuan-10 0011ce0a, wenyuan-10 8ce0afa0, lanting-framed 29852099"}
+    "quick": {
+      "matrix": "output/acceptance/2B.14/matrix-2b14-r1-quick-quick/matrix.json",
+      "status": "pass"
+    },
+    "medium": {
+      "matrix": "output/acceptance/2B.14/matrix-2b14-r1-medium-medium/matrix.json",
+      "status": "pass",
+      "tiff": "all 5 identical to 2B.8: sleeping-9 cold/hot 718a903d, langyuan-10 0011ce0a, wenyuan-10 8ce0afa0, lanting-framed 29852099"
+    }
   },
   "mayuan2_scale1": {
     "directory": "output/acceptance/2B.14/mayuan-2-mayuan2-s1-residual-density",
     "control": "output/acceptance/2B.8/mayuan-2-mayuan2-s1-residual-density",
     "tiff_sha256": "3830159dc4460752f880afcf51c7293c3e66f7a287292fb212807f9863e489b4",
-    "output_px": {"control": [13299, 11019], "fix_1": [13255, 10974]},
+    "output_px": {
+      "control": [
+        13299,
+        11019
+      ],
+      "fix_1": [
+        13255,
+        10974
+      ]
+    },
     "note": "every common sample changed: the same mapping feeds native registration (focus_alignment.rs), so the station solve moved",
     "composed_scale": {
-      "control": {"samples": 1788082, "min": 0.01725, "p01": 0.8607, "median": 1.056, "below_0_75": 3460, "below_0_5": 793},
-      "fix_1": {"samples": 1786961, "min": 0.036, "p01": 0.8486, "median": 1.0435, "below_0_75": 3996, "below_0_5": 922},
+      "control": {
+        "samples": 1788082,
+        "min": 0.01725,
+        "p01": 0.8607,
+        "median": 1.056,
+        "below_0_75": 3460,
+        "below_0_5": 793
+      },
+      "fix_1": {
+        "samples": 1786961,
+        "min": 0.036,
+        "p01": 0.8486,
+        "median": 1.0435,
+        "below_0_75": 3996,
+        "below_0_5": 922
+      },
       "all_low_samples_at_station_x_ge_7500": true,
       "control_low_samples_fixed": 23
     },
@@ -31,13 +67,94 @@
   "second_mechanism": {
     "finding": "every mayuan-2 source with low samples has a right-edge vertical band whose local sample lies far from the global sample. Inside the band the blend (1-w)G + wL compresses the x scale by about 1 - |L-G|/(span/2); scale < 0.75 whenever |L-G| exceeds a quarter of the ramp half-width",
     "worst_sources": [
-      {"source": 34, "low": 862, "offset_px": 360.8, "ramp_half_px": 170.3, "ratio": 2.118},
-      {"source": 25, "low": 811, "offset_px": 106.1, "ramp_half_px": 168.6, "ratio": 0.629},
-      {"source": 38, "low": 702, "offset_px": 180.5, "ramp_half_px": 158.3, "ratio": 1.14},
-      {"source": 10, "low": 584, "offset_px": 208.0, "ramp_half_px": 166.9, "ratio": 1.246}
+      {
+        "source": 34,
+        "low": 862,
+        "offset_px": 360.8,
+        "ramp_half_px": 170.3,
+        "ratio": 2.118
+      },
+      {
+        "source": 25,
+        "low": 811,
+        "offset_px": 106.1,
+        "ramp_half_px": 168.6,
+        "ratio": 0.629
+      },
+      {
+        "source": 38,
+        "low": 702,
+        "offset_px": 180.5,
+        "ramp_half_px": 158.3,
+        "ratio": 1.14
+      },
+      {
+        "source": 10,
+        "low": 584,
+        "offset_px": 208.0,
+        "ramp_half_px": 166.9,
+        "ratio": 1.246
+      }
     ],
     "offset_location": "largest offsets at the band corners (source y = 0 or y = height), where the band homography extrapolates",
     "why_fix_1_added_samples": "fix 1 extends the blend past the global border, so points that were previously boundary probes or folds are now measured as compressed in-band samples (sources 35, 36, 27)"
   },
-  "conclusion": "Fix 1 removes the border fold and does not change any medium output, but it does not reduce mayuan-2 low composed scale (3460 -> 3996 below 0.75). The dominant cause is the second mechanism: band offsets too large for the fixed blend ramp. Not merged; awaiting the user's decision."
+  "conclusion": "Fix 1 removes the border fold and does not change any medium output, but it does not reduce mayuan-2 low composed scale (3460 -> 3996 below 0.75). The dominant cause is the second mechanism: band offsets too large for the fixed blend ramp. Not merged; awaiting the user's decision.",
+  "r2": {
+    "binary": {
+      "label": "2B14-right-edge-r2",
+      "sha256": "ad18b5e5d42d008001ff58c6c13197a83427b6680f554a202bb518b77d399e29",
+      "commit": "bd74d46a8c6b40b91e154ee88c4bf511e3ef90a6",
+      "merged": false
+    },
+    "change": "fix 1 plus option i (user decision 2026-11-27 'b i'): |local - global| limited to MAXIMUM_BAND_CORRECTION_PER_RAMP_HALF_WIDTH = 0.25 of the band ramp half-width; corrections within the limit keep the original blend bits",
+    "tests": "36 passed / 0 failed (right_edge_mapping 3, incl. limit test)",
+    "regression": {
+      "quick": "pass",
+      "medium": "pass, all 5 TIFFs identical to 2B.8 (718a903d x2, 0011ce0a, 8ce0afa0, 29852099)"
+    },
+    "offline_prediction_points_below_0_75": {
+      "mayuan-2": "12706 -> 1",
+      "zhaoji": "7324 -> 0",
+      "sleeping45": "4758 -> 1",
+      "langyuan-84": "10291 -> 1850 (source 11, about 0.73)",
+      "wenyuan-10": "0 -> 0, limit never applies"
+    },
+    "mayuan2_scale1": {
+      "directory": "output/acceptance/2B.14/mayuan-2-mayuan2-s1-r2-residual-density",
+      "tiff_sha256": "6d265031c8e0ab347b675c10f7fae147a581ad9b90f929d5150675435fca689b",
+      "output_px": [
+        13282,
+        11034
+      ],
+      "wall_minutes": 2961,
+      "wall_note": "the Mac slept 281 times during the run; caffeinate was added for the remainder",
+      "peak_rss_bytes": 12115902464,
+      "composed_scale": {
+        "samples": 1786413,
+        "min": 0.0482,
+        "p01": 0.8602,
+        "median": 1.0541,
+        "below_0_75": 943,
+        "below_0_5": 3,
+        "all_at_station_x_ge_7500": true
+      },
+      "control_for_comparison": {
+        "below_0_75": 3460,
+        "below_0_5": 793,
+        "min": 0.0173
+      },
+      "remaining_low": "861 at station 17 / source 34 and 79 at station 15 / source 35, all 0.676-0.75; offline the focus mapping of these sources has no value below 0.75 after the limit, so the remainder comes from the native refinement or residual composition. 3 isolated points below 0.5 (stations 6, 7, 8).",
+      "quality_gate": "insufficient_evidence: boundary_stroke_alignment not_applicable (0 measurable samples, control had 2 failing at 3.0/1.0 px); owner_sharpness_coverage insufficient (186 unresolved); tone max 0.861, 0 violations; native status rejected"
+    },
+    "visual_review": {
+      "method": "2000 px previews of control and r2, block difference after a global shift search; largest-difference regions cropped at full resolution",
+      "global_mean_abs_difference_8bit": 2.18,
+      "crops": ".agents/artifacts/2B14-right-edge/review/ (bottomleft-*, leftedge-*)",
+      "left_edge": "control shows a blocky checkerboard on the mounting silk; r2 is nearly uniform with a faint remnant at the top",
+      "bottom_left": "same content shifted about 30 px right (global layout), no new seam",
+      "limitation": "the difference search runs at about 1:6.6, so a misalignment of a few native pixels would not rank; band regions were not cropped individually"
+    },
+    "conclusion": "Option i removes most of the compression: below 0.75 3460 -> 943, below 0.5 793 -> 3, with no medium output change. The 2B.8 demo criterion (minimum >= 0.75) is still not met; QG moves from fail to insufficient_evidence."
+  }
 }
