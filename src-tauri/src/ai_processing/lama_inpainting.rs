@@ -16,11 +16,19 @@ use ort::session::Session;
 use ort::value::Tensor;
 use std::sync::Mutex;
 
-pub fn run_lama_inpainting(
+pub struct LamaInpaintPatch {
+    pub offset_x: u32,
+    pub offset_y: u32,
+    pub image: RgbaImage,
+}
+
+/// Runs LaMa inpainting on a bounded padded crop around the non-zero mask
+/// bounding box, avoiding full-resolution RGBA8 materialization.
+pub fn run_lama_inpainting_patch(
     image: &DynamicImage,
     mask: &GrayImage,
     lama_session: &Mutex<Session>,
-) -> Result<RgbaImage> {
+) -> Result<Option<LamaInpaintPatch>> {
     let (w, h) = image.dimensions();
 
     let (mut min_x, mut min_y) = (w, h);
@@ -38,7 +46,7 @@ pub fn run_lama_inpainting(
     }
 
     if !has_mask {
-        return Ok(image.to_rgba8());
+        return Ok(None);
     }
 
     let mask_w = max_x - min_x + 1;
@@ -55,9 +63,8 @@ pub fn run_lama_inpainting(
     let crop_w = x1 - x0 + 1;
     let crop_h = y1 - y0 + 1;
 
-    let rgba = image.to_rgba8();
-
-    let cropped_img = imageops::crop_imm(&rgba, x0, y0, crop_w, crop_h).to_image();
+    // Extract only the padded ROI instead of converting the entire frame to RGBA8.
+    let mut cropped_img = image.crop_imm(x0, y0, crop_w, crop_h).into_rgba8();
     let cropped_mask = imageops::crop_imm(mask, x0, y0, crop_w, crop_h).to_image();
 
     let max_dim_limit: u32 = 768;
@@ -129,26 +136,26 @@ pub fn run_lama_inpainting(
         result_inf
     };
 
-    let mut final_image = image.to_rgba8();
-
     for y in 0..crop_h {
         for x in 0..crop_w {
             let m = cropped_mask.get_pixel(x, y)[0];
             if m > 0 {
                 let alpha = m as f32 / 255.0;
                 let p = result_crop.get_pixel(x, y);
-                let gx = x0 + x;
-                let gy = y0 + y;
-                let orig = final_image.get_pixel(gx, gy);
+                let orig = *cropped_img.get_pixel(x, y);
 
                 let r = (p[0] as f32 * alpha + orig[0] as f32 * (1.0 - alpha)) as u8;
                 let g = (p[1] as f32 * alpha + orig[1] as f32 * (1.0 - alpha)) as u8;
                 let b = (p[2] as f32 * alpha + orig[2] as f32 * (1.0 - alpha)) as u8;
 
-                final_image.put_pixel(gx, gy, Rgba([r, g, b, 255]));
+                cropped_img.put_pixel(x, y, Rgba([r, g, b, 255]));
             }
         }
     }
 
-    Ok(final_image)
+    Ok(Some(LamaInpaintPatch {
+        offset_x: x0,
+        offset_y: y0,
+        image: cropped_img,
+    }))
 }

@@ -9,6 +9,7 @@ use image::GenericImageView;
 use image::GrayImage;
 use image::ImageEncoder;
 use image::ImageFormat;
+use image::codecs::avif::AvifEncoder;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::codecs::tiff::TiffEncoder;
@@ -24,12 +25,13 @@ use std::io::Cursor;
 use super::default_export_bit_depth_for_format;
 use super::effective_export_bit_depth;
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 pub fn mime_type_for_extension(extension: &str) -> &'static str {
     match extension {
         "jpg" | "jpeg" => "image/jpeg",
         "png" => "image/png",
         "webp" => "image/webp",
+        "avif" => "image/avif",
         "bmp" => "image/bmp",
         "gif" => "image/gif",
         "tif" | "tiff" => "image/tiff",
@@ -82,41 +84,40 @@ pub(super) fn encode_image_to_bytes_with_profile(
                 JxlImageMetadata::new()
             };
 
-            let jxl_data = if jpeg_quality == 100 {
-                if has_alpha {
-                    let rgba = image.to_rgba8();
-                    LosslessConfig::new()
-                        .encode_request(width, height, PixelLayout::Rgba8)
-                        .with_metadata(&metadata)
-                        .encode(rgba.as_raw())
-                        .map_err(|e| format!("Failed to encode lossless JXL: {}", e))?
+            let owned_rgba;
+            let owned_rgb;
+            let (layout, raw_pixels): (PixelLayout, &[u8]) = if has_alpha {
+                let rgba = if let Some(buf) = image.as_rgba8() {
+                    buf
                 } else {
-                    let rgb = image.to_rgb8();
-                    LosslessConfig::new()
-                        .encode_request(width, height, PixelLayout::Rgb8)
-                        .with_metadata(&metadata)
-                        .encode(rgb.as_raw())
-                        .map_err(|e| format!("Failed to encode lossless JXL: {}", e))?
-                }
+                    owned_rgba = image.to_rgba8();
+                    &owned_rgba
+                };
+                (PixelLayout::Rgba8, rgba.as_raw())
+            } else {
+                let rgb = if let Some(buf) = image.as_rgb8() {
+                    buf
+                } else {
+                    owned_rgb = image.to_rgb8();
+                    &owned_rgb
+                };
+                (PixelLayout::Rgb8, rgb.as_raw())
+            };
+
+            let jxl_data = if jpeg_quality == 100 {
+                LosslessConfig::new()
+                    .encode_request(width, height, layout)
+                    .with_metadata(&metadata)
+                    .encode(raw_pixels)
+                    .map_err(|e| format!("Failed to encode lossless JXL: {}", e))?
             } else {
                 let jxl_quality = calibrated_jxl_quality(jpeg_quality as f32);
                 let distance = quality_to_distance(jxl_quality);
-
-                if has_alpha {
-                    let rgba = image.to_rgba8();
-                    LossyConfig::new(distance)
-                        .encode_request(width, height, PixelLayout::Rgba8)
-                        .with_metadata(&metadata)
-                        .encode(rgba.as_raw())
-                        .map_err(|e| format!("Failed to encode lossy JXL: {}", e))?
-                } else {
-                    let rgb = image.to_rgb8();
-                    LossyConfig::new(distance)
-                        .encode_request(width, height, PixelLayout::Rgb8)
-                        .with_metadata(&metadata)
-                        .encode(rgb.as_raw())
-                        .map_err(|e| format!("Failed to encode lossy JXL: {}", e))?
-                }
+                LossyConfig::new(distance)
+                    .encode_request(width, height, layout)
+                    .with_metadata(&metadata)
+                    .encode(raw_pixels)
+                    .map_err(|e| format!("Failed to encode lossy JXL: {}", e))?
             };
 
             return Ok(jxl_data);
@@ -190,8 +191,10 @@ pub(super) fn encode_image_to_bytes_with_profile(
             .map_err(|e| e.to_string())?;
         }
         "avif" => {
+            let quality = jpeg_quality.clamp(1, 100);
+            let encoder = AvifEncoder::new_with_speed_quality(&mut cursor, 4, quality);
             image
-                .write_to(&mut cursor, image::ImageFormat::Avif)
+                .write_with_encoder(encoder)
                 .map_err(|e| e.to_string())?;
         }
         _ => return Err(format!("Unsupported file format: {}", output_format)),

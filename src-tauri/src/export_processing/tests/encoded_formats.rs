@@ -298,3 +298,76 @@ fn webview_previews_and_exports_match_reference_color_chart_and_icc() {
         .to_rgb8();
     assert_patch_centers("webp export", &webp_export_decoded, 4);
 }
+
+#[test]
+fn jxl_rgba8_and_rgb8_zero_clone_encode_round_trip() {
+    let rgb = fixture_image(24, 16);
+    let rgba = DynamicImage::ImageRgba8(rgb.to_rgba8());
+
+    for (label, img) in [("rgb8", &rgb), ("rgba8", &rgba)] {
+        let lossless = encode_image_to_bytes_with_profile(img, "jxl", 100, true, 8)
+            .expect("encode lossless JXL");
+        let decoded = DynamicImage::from_decoder(
+            JxlDecoder::new(Cursor::new(&lossless)).expect("decode lossless JXL"),
+        )
+        .expect("read lossless JXL pixels");
+        assert_eq!(
+            decoded.to_rgb8().as_raw(),
+            img.to_rgb8().as_raw(),
+            "{label}"
+        );
+
+        let lossy =
+            encode_image_to_bytes_with_profile(img, "jxl", 85, false, 8).expect("encode lossy JXL");
+        let lossy_dec = JxlDecoder::new(Cursor::new(&lossy)).expect("decode lossy JXL");
+        assert_eq!(lossy_dec.dimensions(), (24, 16), "{label}");
+    }
+}
+
+#[test]
+fn avif_honors_quality_and_mime_type_maps_avif() {
+    assert_eq!(
+        super::super::encode_bytes::mime_type_for_extension("avif"),
+        "image/avif"
+    );
+    assert_eq!(
+        super::super::encode_bytes::mime_type_for_extension("jxl"),
+        "image/jxl"
+    );
+
+    let img = fixture_image(32, 24);
+    let low_q = encode_image_to_bytes_with_profile(&img, "avif", 25, true, 8)
+        .expect("encode low-quality AVIF");
+    let high_q = encode_image_to_bytes_with_profile(&img, "avif", 95, true, 8)
+        .expect("encode high-quality AVIF");
+    assert!(
+        high_q.len() > low_q.len(),
+        "AVIF quality setting must affect bitstream size: q25={} B, q95={} B",
+        low_q.len(),
+        high_q.len()
+    );
+}
+
+#[cfg(not(target_os = "android"))]
+#[test]
+fn bounded_webp_honors_embed_color_profile_flag() {
+    let dir = tempdir().expect("tempdir for WebP profile test");
+    let img = fixture_image(24, 16);
+    let cancel = AtomicBool::new(false);
+
+    let with_icc = dir.path().join("with_icc.webp");
+    save_webp_with_bounded_output_with_profile(&img, &with_icc, 90, true, &cancel)
+        .expect("save WebP with ICC");
+    let mut dec_with = WebPDecoder::new(Cursor::new(std::fs::read(&with_icc).unwrap())).unwrap();
+    assert_eq!(
+        dec_with.icc_profile().unwrap().as_deref(),
+        Some(crate::color_management::srgb_v4_profile())
+    );
+
+    let without_icc = dir.path().join("without_icc.webp");
+    save_webp_with_bounded_output_with_profile(&img, &without_icc, 90, false, &cancel)
+        .expect("save WebP without ICC");
+    let mut dec_without =
+        WebPDecoder::new(Cursor::new(std::fs::read(&without_icc).unwrap())).unwrap();
+    assert_eq!(dec_without.icc_profile().unwrap(), None);
+}

@@ -33,7 +33,9 @@ pub use source_decode::{
 
 mod patch_compositing;
 
-pub use patch_compositing::{composite_patches_on_image, load_and_composite};
+pub use patch_compositing::{
+    composite_patches_on_image, composite_patches_on_image_cow, load_and_composite,
+};
 
 #[tauri::command]
 pub fn is_image_cached(path: String, state: tauri::State<'_, AppState>) -> bool {
@@ -72,6 +74,10 @@ pub async fn load_image(
         *state.denoise_result.lock().unwrap() = None;
         *state.hdr_result.lock().unwrap() = None;
         *state.panorama_result.lock().unwrap() = None;
+        if let Some(ai_state) = state.ai_state.lock().unwrap().as_mut() {
+            ai_state.embeddings = None;
+            ai_state.depth_map = None;
+        }
     }
 
     let (source_path, sidecar_path) = parse_virtual_path(&path);

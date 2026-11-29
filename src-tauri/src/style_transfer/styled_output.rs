@@ -25,12 +25,12 @@ use super::{StyleTransferMode, estimate_transform, load_preview_for_path, real_p
 #[cfg(not(target_os = "android"))]
 use super::{apply_transform_rgb_row, decode_jpeg_preview, jpeg_info};
 
-pub(super) fn encode_output(image: &RgbImage, output_path: &Path) -> Result<(), String> {
+pub(super) fn encode_output(image: RgbImage, output_path: &Path) -> Result<(), String> {
     let format = ImageFormat::from_path(output_path).unwrap_or(ImageFormat::Jpeg);
     match format {
         ImageFormat::Jpeg => encode_jpeg_output(image, output_path)?,
         ImageFormat::Png | ImageFormat::Tiff => {
-            save_srgb_tagged_image(&DynamicImage::ImageRgb8(image.clone()), output_path)?
+            save_srgb_tagged_image(&DynamicImage::ImageRgb8(image), output_path)?
         }
         _ => image
             .save_with_format(output_path, format)
@@ -40,7 +40,7 @@ pub(super) fn encode_output(image: &RgbImage, output_path: &Path) -> Result<(), 
 }
 
 #[cfg(not(target_os = "android"))]
-fn encode_jpeg_output(image: &RgbImage, output_path: &Path) -> Result<(), String> {
+fn encode_jpeg_output(image: RgbImage, output_path: &Path) -> Result<(), String> {
     let mut file = File::create(output_path).map_err(|error| error.to_string())?;
     let width = image.width();
     let height = image.height();
@@ -76,8 +76,8 @@ fn encode_jpeg_output(image: &RgbImage, output_path: &Path) -> Result<(), String
 }
 
 #[cfg(target_os = "android")]
-fn encode_jpeg_output(image: &RgbImage, output_path: &Path) -> Result<(), String> {
-    save_srgb_tagged_image(&DynamicImage::ImageRgb8(image.clone()), output_path)
+fn encode_jpeg_output(image: RgbImage, output_path: &Path) -> Result<(), String> {
+    save_srgb_tagged_image(&DynamicImage::ImageRgb8(image), output_path)
 }
 
 #[cfg(not(target_os = "android"))]

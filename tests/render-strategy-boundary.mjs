@@ -22,6 +22,8 @@ const imageProcessing = read('src-tauri/src/image_processing.rs');
 const rawProcessing = read('src-tauri/src/raw_processing.rs');
 const mainShader = read('src-tauri/src/shaders/shader.wgsl');
 const maskGeneration = read('src-tauri/src/mask_generation.rs');
+const aiProcessing = read('src-tauri/src/ai_processing.rs');
+const culling = read('src-tauri/src/culling.rs');
 const packageJson = JSON.parse(read('package.json'));
 
 for (const tier of ['rapidPreview', 'halfResolutionEdit', 'fullResolutionRoi', 'fullResolutionExport']) {
@@ -319,6 +321,23 @@ assert.match(
   packageJson.scripts['synthetic-orthogonal-geometry-output:bench'],
   /synthetic_60mp_orthogonal_geometry_output/,
 );
+
+assert.match(exportProcessing, /composite_patches_on_image_cow/);
+assert.match(exportProcessing, /estimate_transformed_dimensions\(/);
+assert.match(exportProcessing, /save_webp_with_bounded_output_with_profile/);
+assert.match(exportProcessing, /image\.as_rgba8\(\)/);
+assert.match(exportProcessing, /image\.as_rgb8\(\)/);
+assert.match(exportProcessing, /"avif" => "image\/avif"/);
+assert.match(imageProcessing, /enum DownscaleRgbSource/);
+assert.match(imageProcessing, /flip_horizontal_in_place/);
+assert.match(imageProcessing, /flip_vertical_in_place/);
+assert.match(imageProcessing, /sample_gray_bilinear_zero_border/);
+assert.match(aiProcessing, /run_lama_inpainting_patch/);
+assert.match(aiProcessing, /image\.crop_imm\(x0, y0, crop_w, crop_h\)\.into_rgba8\(\)/);
+assert.match(aiProcessing, /Rgb32FImage::from_raw\(width, height, acc\)/);
+assert.match(culling, /MAX_CULLING_DECODE_THREADS/);
+assert.match(imageLoader, /ai_state\.embeddings = None/);
+assert.match(imageLoader, /ai_state\.depth_map = None/);
 
 console.log(
   'Validated four render tiers, zero-copy RAW RGB handoff and in-place enhancement, row/band-streamed orthogonal geometry output, on-demand borrowed geometry sampling for range masks, bounded float-to-RGBA16F upload bands, shared CPU mask ownership, bounded programmatic/brush/range/AI mask generation, exact grow/feather/depth halos, tile-local active-mask textures, borrowed float geometry sources, direct JPEG/PNG/TIFF row pipelines, bounded WebP YUVA/file output, in-encoder JPEG/PNG/TIFF EXIF, bounded resize/watermark transforms, CPU-only GPU textures, and export high-water reclamation.',

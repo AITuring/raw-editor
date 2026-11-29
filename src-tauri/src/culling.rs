@@ -137,9 +137,11 @@ fn analyze_image(
 
     let img = image_loader::load_base_image_from_bytes(&file_bytes, path, true, settings, None)
         .map_err(|e| e.to_string())?;
+    drop(file_bytes);
 
     let (width, height) = img.dimensions();
     let thumbnail = img.thumbnail(ANALYSIS_DIM, ANALYSIS_DIM);
+    drop(img);
     let gray_thumbnail = thumbnail.to_luma8();
 
     let sharpness_metric = calculate_laplacian_variance(&gray_thumbnail);
@@ -200,25 +202,35 @@ pub async fn cull_images(
         .hash_size(16, 16)
         .to_hasher();
 
-    let analysis_results: Vec<Result<ImageAnalysisData, (String, String)>> = paths
-        .par_iter()
-        .map(|path| {
-            let result =
-                analyze_image(path, &hasher, &app_settings).map_err(|e| (path.to_string(), e));
+    // Bound concurrent full-resolution decodes so culling 60MP sets does not scale
+    // memory linearly with logical CPU core count.
+    const MAX_CULLING_DECODE_THREADS: usize = 2;
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(MAX_CULLING_DECODE_THREADS)
+        .build()
+        .map_err(|e| format!("Failed to build culling worker pool: {e}"))?;
 
-            let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
-            let _ = app_handle.emit(
-                "culling-progress",
-                CullingProgress {
-                    current: completed,
-                    total: total_count,
-                    stage: "Analyzing images...".to_string(),
-                },
-            );
+    let analysis_results: Vec<Result<ImageAnalysisData, (String, String)>> = pool.install(|| {
+        paths
+            .par_iter()
+            .map(|path| {
+                let result =
+                    analyze_image(path, &hasher, &app_settings).map_err(|e| (path.to_string(), e));
 
-            result
-        })
-        .collect();
+                let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
+                let _ = app_handle.emit(
+                    "culling-progress",
+                    CullingProgress {
+                        current: completed,
+                        total: total_count,
+                        stage: "Analyzing images...".to_string(),
+                    },
+                );
+
+                result
+            })
+            .collect()
+    });
 
     let mut successful_analyses = Vec::new();
     let mut failed_paths = Vec::new();

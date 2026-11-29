@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::io::Cursor;
 
 use base64::{Engine as _, engine::general_purpose};
@@ -6,7 +7,7 @@ use serde_json::Value;
 
 use crate::ai_processing;
 use crate::app_state::AppState;
-use crate::image_loader::composite_patches_on_image;
+use crate::image_loader::composite_patches_on_image_cow;
 use crate::image_processing::{
     GeometryWarpSampler, apply_linear_to_srgb, get_geometry_params_from_json,
 };
@@ -36,11 +37,11 @@ pub async fn generate_manual_cleanup_patch(
     };
 
     let (base_image, _) = crate::get_original_image(&state)?;
-    let composited = composite_patches_on_image(&base_image, &source_image_adjustments)
+    let composited = composite_patches_on_image_cow(&base_image, &source_image_adjustments)
         .map_err(|e| format!("Failed to prepare source image: {}", e))?;
 
-    let source_image = if is_raw {
-        apply_linear_to_srgb(composited)
+    let source_image: Cow<'_, image::DynamicImage> = if is_raw {
+        Cow::Owned(apply_linear_to_srgb(composited.into_owned()))
     } else {
         composited
     };
@@ -350,11 +351,11 @@ pub async fn invoke_generative_replace_with_mask_def(
     };
 
     let (base_image, _) = crate::get_original_image(&state)?;
-    let composited = composite_patches_on_image(&base_image, &source_image_adjustments)
+    let composited = composite_patches_on_image_cow(&base_image, &source_image_adjustments)
         .map_err(|e| format!("Failed to prepare source image: {}", e))?;
 
-    let source_image = if is_raw {
-        apply_linear_to_srgb(composited)
+    let source_image: Cow<'_, image::DynamicImage> = if is_raw {
+        Cow::Owned(apply_linear_to_srgb(composited.into_owned()))
     } else {
         composited
     };
@@ -407,20 +408,10 @@ pub async fn invoke_generative_replace_with_mask_def(
             .await
             .map_err(|e| e.to_string())?;
 
-    let patch_rgba = ai_processing::run_lama_inpainting(&source_image, &mask_bitmap, &lama_model)
-        .map_err(|e| e.to_string())?;
-
-    let (patch_w, patch_h) = patch_rgba.dimensions();
-    let final_patch = if patch_w != img_w || patch_h != img_h {
-        image::imageops::resize(
-            &patch_rgba,
-            img_w,
-            img_h,
-            image::imageops::FilterType::Lanczos3,
-        )
-    } else {
-        patch_rgba.clone()
-    };
+    let lama_patch =
+        ai_processing::run_lama_inpainting_patch(&source_image, &mask_bitmap, &lama_model)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "Mask is empty.".to_string())?;
 
     let mask_raw = mask_bitmap.as_raw();
     let img_w_usize = img_w as usize;
@@ -487,7 +478,9 @@ pub async fn invoke_generative_replace_with_mask_def(
             let out_y = px_y - min_y_u32;
 
             if mask_value > 0 {
-                let patch_pixel = final_patch.get_pixel(px_x, px_y);
+                let patch_pixel = lama_patch
+                    .image
+                    .get_pixel(px_x - lama_patch.offset_x, px_y - lama_patch.offset_y);
                 color_image.put_pixel(
                     out_x,
                     out_y,

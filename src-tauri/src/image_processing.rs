@@ -72,10 +72,10 @@ pub use downscale::downscale_f32_image;
 mod geometry_sampling;
 
 #[cfg(test)]
-use geometry_sampling::GeometrySampleData;
+use geometry_sampling::{GeometrySampleData, interpolate_pixel};
 use geometry_sampling::{
     GeometryPixelSource, GeometrySampleContext, GeometryWarpBufferPlan, interpolate_geometry_pixel,
-    interpolate_pixel, interpolate_pixel_with_tca,
+    interpolate_pixel_with_tca,
 };
 
 mod geometry_projection;
@@ -101,7 +101,8 @@ mod geometry_ops;
 
 pub use geometry_ops::{
     apply_coarse_rotation, apply_crop, apply_flip, apply_geometry_warp, apply_orientation,
-    apply_rotation, inverse_transform_mask, inverse_transform_point,
+    apply_rotation, estimate_transformed_dimensions, inverse_transform_mask,
+    inverse_transform_point,
 };
 
 mod color_transforms;

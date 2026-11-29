@@ -13,7 +13,7 @@ use tempfile::NamedTempFile;
 #[cfg(target_os = "android")]
 use super::mime_type_for_extension;
 #[cfg(not(target_os = "android"))]
-use super::save_webp_with_bounded_output;
+use super::save_webp_with_bounded_output_with_profile;
 use super::{ExportSettings, encode_image_to_bytes_with_profile, ensure_export_not_cancelled};
 
 pub(super) fn set_timestamps_from_exif(src: &Path, dst: &Path) {
@@ -43,10 +43,11 @@ pub(super) fn save_image_with_metadata(
 
     #[cfg(not(target_os = "android"))]
     if extension == "webp" {
-        return save_webp_with_bounded_output(
+        return save_webp_with_bounded_output_with_profile(
             image,
             output_path,
             export_settings.jpeg_quality,
+            export_settings.embed_color_profile,
             cancellation_token,
         );
     }

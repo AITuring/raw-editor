@@ -455,10 +455,28 @@ pub(super) fn rewrite_webp_icc_bounded<R: Read + Seek, W: Write + Seek>(
 }
 
 #[cfg(not(target_os = "android"))]
+#[cfg(test)]
 pub(super) fn save_webp_with_bounded_output(
     image: &DynamicImage,
     output_path: &Path,
     jpeg_quality: u8,
+    cancellation_token: &AtomicBool,
+) -> Result<(), String> {
+    save_webp_with_bounded_output_with_profile(
+        image,
+        output_path,
+        jpeg_quality,
+        true,
+        cancellation_token,
+    )
+}
+
+#[cfg(not(target_os = "android"))]
+pub(super) fn save_webp_with_bounded_output_with_profile(
+    image: &DynamicImage,
+    output_path: &Path,
+    jpeg_quality: u8,
+    embed_color_profile: bool,
     cancellation_token: &AtomicBool,
 ) -> Result<(), String> {
     ensure_export_not_cancelled(cancellation_token)?;
@@ -475,22 +493,27 @@ pub(super) fn save_webp_with_bounded_output(
         .map_err(|error| format!("Failed to flush encoded WebP output: {error}"))?;
     ensure_export_not_cancelled(cancellation_token)?;
 
-    let mut final_temporary = create_temporary_export(output_path)?;
-    rewrite_webp_icc_bounded(
-        encoded_temporary.as_file_mut(),
-        final_temporary.as_file_mut(),
-        srgb_v4_profile(),
-        image.width(),
-        image.height(),
-        image.color().has_alpha(),
-        cancellation_token,
-    )?;
-    final_temporary
-        .as_file_mut()
-        .flush()
-        .map_err(|error| format!("Failed to flush rewritten WebP output: {error}"))?;
-    ensure_export_not_cancelled(cancellation_token)?;
-    drop(encoded_temporary);
+    let final_temporary = if embed_color_profile {
+        let mut rewritten_temporary = create_temporary_export(output_path)?;
+        rewrite_webp_icc_bounded(
+            encoded_temporary.as_file_mut(),
+            rewritten_temporary.as_file_mut(),
+            srgb_v4_profile(),
+            image.width(),
+            image.height(),
+            image.color().has_alpha(),
+            cancellation_token,
+        )?;
+        rewritten_temporary
+            .as_file_mut()
+            .flush()
+            .map_err(|error| format!("Failed to flush rewritten WebP output: {error}"))?;
+        ensure_export_not_cancelled(cancellation_token)?;
+        drop(encoded_temporary);
+        rewritten_temporary
+    } else {
+        encoded_temporary
+    };
     preserve_existing_export_permissions(&final_temporary, output_path)?;
     final_temporary.persist(output_path).map_err(|error| {
         format!(

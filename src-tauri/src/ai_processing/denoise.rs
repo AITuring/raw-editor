@@ -5,7 +5,6 @@
 
 use anyhow::Result;
 use image::DynamicImage;
-use image::Rgb;
 use image::Rgb32FImage;
 use ndarray::Array4;
 use ort::session::Session;
@@ -223,17 +222,11 @@ pub(super) fn run_native_denoise(
     Ok(())
 }
 
-pub(super) fn accumulator_to_rgb32f(acc: &[f32], width: u32, height: u32) -> Rgb32FImage {
-    let mut out = Rgb32FImage::new(width, height);
-    for (i, p) in out.pixels_mut().enumerate() {
-        let i3 = i * 3;
-        *p = Rgb([
-            acc[i3].clamp(0.0, 1.0),
-            acc[i3 + 1].clamp(0.0, 1.0),
-            acc[i3 + 2].clamp(0.0, 1.0),
-        ]);
+pub(super) fn accumulator_to_rgb32f(mut acc: Vec<f32>, width: u32, height: u32) -> Rgb32FImage {
+    for sample in &mut acc {
+        *sample = sample.clamp(0.0, 1.0);
     }
-    out
+    Rgb32FImage::from_raw(width, height, acc).expect("denoise accumulator buffer size mismatch")
 }
 
 pub fn run_ai_denoise(
@@ -257,6 +250,24 @@ pub fn run_ai_denoise(
         params,
     )?;
 
-    let out_img_buffer = accumulator_to_rgb32f(&accumulator, width, height);
+    let out_img_buffer = accumulator_to_rgb32f(accumulator, width, height);
     Ok(DynamicImage::ImageRgb32F(out_img_buffer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accumulator_to_rgb32f_reuses_allocation_in_place() {
+        let acc = vec![-0.25_f32, 0.5, 1.75, 0.0, 1.0, 0.25];
+        let original_ptr = acc.as_ptr();
+        let img = accumulator_to_rgb32f(acc, 2, 1);
+        assert_eq!(
+            img.as_raw().as_ptr(),
+            original_ptr,
+            "accumulator_to_rgb32f must convert in place without allocating a second 722MB frame"
+        );
+        assert_eq!(img.as_raw(), &[0.0, 0.5, 1.0, 0.0, 1.0, 0.25]);
+    }
 }

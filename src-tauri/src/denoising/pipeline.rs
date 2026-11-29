@@ -7,7 +7,7 @@
 use crate::app_settings::load_settings;
 use crate::formats::is_raw_file;
 use crate::image_loader::load_base_image_from_bytes;
-use crate::image_processing::apply_cpu_default_raw_processing;
+use crate::image_processing::{apply_cpu_default_raw_processing, downscale_f32_image};
 use base64::Engine as _;
 use base64::engine::general_purpose;
 use image::DynamicImage;
@@ -93,12 +93,31 @@ pub(super) fn run_bm3d_core(
     DynamicImage::ImageRgb32F(out_img_buffer)
 }
 
+fn build_denoise_preview(
+    image: &DynamicImage,
+    new_width: u32,
+    new_height: u32,
+    is_raw: bool,
+) -> DynamicImage {
+    let (width, height) = image.dimensions();
+    let mut preview = if new_width != width || new_height != height {
+        downscale_f32_image(image, new_width, new_height)
+    } else {
+        image.clone()
+    };
+    if is_raw {
+        apply_cpu_default_raw_processing(&mut preview);
+    }
+    preview
+}
+
 pub(super) fn denoise_image(
     path_str: String,
     intensity: f32,
     method: String,
     app_handle: AppHandle,
     ai_session: Option<Arc<Mutex<ort::session::Session>>>,
+    cached_original: Option<Arc<DynamicImage>>,
 ) -> Result<(DynamicImage, String), String> {
     let path = Path::new(&path_str);
     if !path.exists() {
@@ -110,23 +129,35 @@ pub(super) fn denoise_image(
 
     let _ = app_handle.emit("denoise-progress", "Loading image...");
 
-    let file_bytes = fs::read(path).map_err(|e| e.to_string())?;
-    let dynamic_img = load_base_image_from_bytes(&file_bytes, &path_str, false, &settings, None)
-        .map_err(|e| e.to_string())?;
-
-    let rgb_img_for_denoiser = dynamic_img.to_rgb32f();
+    let owned_loaded_rgb: Option<Rgb32FImage>;
+    let rgb_img_for_denoiser: &Rgb32FImage =
+        if let Some(rgb) = cached_original.as_deref().and_then(DynamicImage::as_rgb32f) {
+            owned_loaded_rgb = None;
+            rgb
+        } else if let Some(cached) = cached_original.as_deref() {
+            owned_loaded_rgb = Some(cached.to_rgb32f());
+            owned_loaded_rgb.as_ref().unwrap()
+        } else {
+            let file_bytes = fs::read(path).map_err(|e| e.to_string())?;
+            let dynamic_img =
+                load_base_image_from_bytes(&file_bytes, &path_str, false, &settings, None)
+                    .map_err(|e| e.to_string())?;
+            drop(file_bytes);
+            owned_loaded_rgb = Some(dynamic_img.into_rgb32f());
+            owned_loaded_rgb.as_ref().unwrap()
+        };
 
     let out_dynamic = if method == "ai" {
         let session_arc = ai_session.ok_or_else(|| "AI Session not provided".to_string())?;
         crate::ai_processing::run_ai_denoise(
-            &rgb_img_for_denoiser,
+            rgb_img_for_denoiser,
             intensity,
             &session_arc,
             &app_handle,
         )
         .map_err(|e| e.to_string())?
     } else {
-        run_bm3d(&rgb_img_for_denoiser, intensity, &app_handle)?
+        run_bm3d(rgb_img_for_denoiser, intensity, &app_handle)?
     };
 
     let _ = app_handle.emit("denoise-progress", "Finalizing data...");
@@ -139,46 +170,29 @@ pub(super) fn denoise_image(
         } else {
             (width, height)
         }
+    } else if height > 4000 {
+        ((4000.0 * width as f32 / height as f32).round() as u32, 4000)
     } else {
-        if height > 4000 {
-            ((4000.0 * width as f32 / height as f32).round() as u32, 4000)
-        } else {
-            (width, height)
-        }
+        (width, height)
     };
 
-    let mut denoised_preview_source = out_dynamic.clone();
-
-    if is_raw {
-        apply_cpu_default_raw_processing(&mut denoised_preview_source);
-    }
-
-    let denoised_preview = if new_width != width {
-        denoised_preview_source.resize(new_width, new_height, image::imageops::FilterType::Lanczos3)
-    } else {
-        denoised_preview_source
-    };
-
+    let denoised_preview = build_denoise_preview(&out_dynamic, new_width, new_height, is_raw);
     let buf_denoised = crate::color_management::encode_srgb_png_bytes(&DynamicImage::ImageRgb8(
-        denoised_preview.to_rgb8(),
+        denoised_preview.into_rgb8(),
     ))
     .map_err(|e| format!("Failed to encode preview: {}", e))?;
     let base64_str_denoised = general_purpose::STANDARD.encode(&buf_denoised);
     let data_url_denoised = format!("data:image/png;base64,{}", base64_str_denoised);
 
-    let mut original_dynamic = DynamicImage::ImageRgb32F(rgb_img_for_denoiser);
-
-    if is_raw {
-        apply_cpu_default_raw_processing(&mut original_dynamic);
-    }
-    let original_preview = if new_width != width {
-        original_dynamic.resize(new_width, new_height, image::imageops::FilterType::Lanczos3)
+    let original_preview = if let Some(cached) = cached_original.as_deref() {
+        build_denoise_preview(cached, new_width, new_height, is_raw)
     } else {
-        original_dynamic
+        let original_dynamic = DynamicImage::ImageRgb32F(owned_loaded_rgb.unwrap());
+        build_denoise_preview(&original_dynamic, new_width, new_height, is_raw)
     };
 
     let buf_orig = crate::color_management::encode_srgb_png_bytes(&DynamicImage::ImageRgb8(
-        original_preview.to_rgb8(),
+        original_preview.into_rgb8(),
     ))
     .map_err(|e| format!("Failed to encode original preview: {}", e))?;
     let base64_str_orig = general_purpose::STANDARD.encode(&buf_orig);

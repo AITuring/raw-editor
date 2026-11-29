@@ -904,3 +904,188 @@ fn lens_distortion_does_not_implicitly_zoom_away_blank_edges() {
     assert_eq!(transformed.get_pixel(0, 0)[3], 0.0);
     assert!(transformed.get_pixel(80, 60)[3] > 0.99);
 }
+
+#[test]
+fn estimate_transformed_dimensions_matches_apply_all_transformations() {
+    let source = coordinate_gradient(97, 63);
+    let cases = [
+        serde_json::json!({}),
+        serde_json::json!({ "orientationSteps": 1 }),
+        serde_json::json!({ "orientationSteps": 2, "flipHorizontal": true }),
+        serde_json::json!({ "orientationSteps": 3, "rotation": 12.5, "distortion": 18.0 }),
+        serde_json::json!({
+            "orientationSteps": 1,
+            "flipVertical": true,
+            "rotation": -7.25,
+            "crop": { "x": 10.0, "y": 15.0, "width": 65.0, "height": 55.0 }
+        }),
+        serde_json::json!({
+            "orientationSteps": 0,
+            "crop": { "x": 25.0, "y": 20.0, "width": 50.0, "height": 60.0 }
+        }),
+    ];
+
+    for adjustments in cases {
+        let estimated = estimate_transformed_dimensions(97, 63, &adjustments);
+        let (actual, _) = crate::adjustment_utils::apply_all_transformations(&source, &adjustments);
+        assert_eq!(
+            estimated,
+            actual.dimensions(),
+            "dimension estimate mismatch for {adjustments}"
+        );
+    }
+}
+
+#[test]
+fn apply_flip_in_place_matches_fliph_and_flipv_across_pixel_formats() {
+    let base = coordinate_gradient(19, 13);
+    let variants = [
+        DynamicImage::ImageRgb8(base.to_rgb8()),
+        DynamicImage::ImageRgba8(base.to_rgba8()),
+        DynamicImage::ImageRgb16(base.to_rgb16()),
+        DynamicImage::ImageRgba16(base.to_rgba16()),
+        DynamicImage::ImageLuma8(base.to_luma8()),
+        base.clone(),
+        DynamicImage::ImageRgba32F(base.to_rgba32f()),
+    ];
+
+    for variant in &variants {
+        for horizontal in [false, true] {
+            for vertical in [false, true] {
+                let actual = apply_flip(variant, horizontal, vertical).into_owned();
+                let mut expected = variant.clone();
+                if horizontal {
+                    expected = expected.fliph();
+                }
+                if vertical {
+                    expected = expected.flipv();
+                }
+                assert_eq!(actual.dimensions(), expected.dimensions());
+                assert_eq!(actual.to_rgba32f().as_raw(), expected.to_rgba32f().as_raw());
+            }
+        }
+    }
+}
+
+#[test]
+fn downscale_f32_image_borrowed_matches_rgb32f_reference_for_all_formats() {
+    let base = coordinate_gradient(47, 31);
+    let variants = [
+        base.clone(),
+        DynamicImage::ImageRgba32F(base.to_rgba32f()),
+        DynamicImage::ImageRgb8(base.to_rgb8()),
+        DynamicImage::ImageRgba8(base.to_rgba8()),
+        DynamicImage::ImageRgb16(base.to_rgb16()),
+        DynamicImage::ImageRgba16(base.to_rgba16()),
+        DynamicImage::ImageLuma8(base.to_luma8()),
+        DynamicImage::ImageLumaA8(base.to_luma_alpha8()),
+        DynamicImage::ImageLuma16(base.to_luma16()),
+        DynamicImage::ImageLumaA16(base.to_luma_alpha16()),
+    ];
+
+    for variant in &variants {
+        let actual = downscale_f32_image(variant, 20, 20).into_rgb32f();
+        let reference =
+            downscale_f32_image(&DynamicImage::ImageRgb32F(variant.to_rgb32f()), 20, 20)
+                .into_rgb32f();
+        assert_eq!(actual.dimensions(), reference.dimensions());
+        for (a, b) in actual.as_raw().iter().zip(reference.as_raw().iter()) {
+            assert!(
+                (a - b).abs() <= 1e-6,
+                "borrowed downscale diverged from RGB32F reference: actual={a}, ref={b}"
+            );
+        }
+    }
+}
+
+#[test]
+fn inverse_transform_mask_native_gray_matches_legacy_pipeline() {
+    let legacy_inverse_transform_mask =
+        |mask: image::GrayImage, adjustments: &serde_json::Value| -> image::GrayImage {
+            let rotation_degrees = adjustments
+                .get("rotation")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0) as f32;
+            let mask_dyn = DynamicImage::ImageLuma8(mask);
+            let unrotated_fine = if rotation_degrees.abs() > 1e-5 {
+                apply_rotation(mask_dyn, -rotation_degrees).into_owned()
+            } else {
+                mask_dyn
+            };
+            let flip_h = adjustments
+                .get("flipHorizontal")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let flip_v = adjustments
+                .get("flipVertical")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let flipped = apply_flip(unrotated_fine, flip_h, flip_v).into_owned();
+            let steps = adjustments
+                .get("orientationSteps")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u8;
+            let inverse_steps = (4 - (steps % 4)) % 4;
+            let unrotated_coarse = apply_coarse_rotation(flipped, inverse_steps).into_owned();
+            geometry_ops::apply_unwarp_geometry(unrotated_coarse, adjustments)
+                .into_owned()
+                .into_luma8()
+        };
+
+    // Smooth radial mask gradient in post-transform coordinates avoids single-pixel aliasing spikes.
+    let make_mask = |w: u32, h: u32| {
+        image::GrayImage::from_fn(w, h, |x, y| {
+            let dx = (x as f32 - w as f32 * 0.42) / (w as f32 * 0.3);
+            let dy = (y as f32 - h as f32 * 0.57) / (h as f32 * 0.3);
+            let v = (1.0 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
+            image::Luma([(v * 255.0).round() as u8])
+        })
+    };
+
+    // Identity fast-path returns identical pixels.
+    let identity_mask = make_mask(48, 32);
+    assert_eq!(
+        inverse_transform_mask(identity_mask.clone(), &serde_json::json!({})).as_raw(),
+        identity_mask.as_raw()
+    );
+
+    let cases = [
+        serde_json::json!({ "orientationSteps": 1, "flipHorizontal": true }),
+        serde_json::json!({ "orientationSteps": 2, "flipVertical": true }),
+        serde_json::json!({ "orientationSteps": 3, "flipHorizontal": true, "flipVertical": true }),
+        serde_json::json!({ "rotation": 12.0 }),
+        serde_json::json!({ "orientationSteps": 1, "flipHorizontal": true, "rotation": -14.5 }),
+        serde_json::json!({
+            "orientationSteps": 3,
+            "flipVertical": true,
+            "rotation": 9.0,
+            "distortion": 15.0,
+            "verticalPerspective": 8.0
+        }),
+    ];
+
+    for adjustments in cases {
+        let steps = adjustments
+            .get("orientationSteps")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        let (tw, th) = if steps % 2 == 1 { (44, 60) } else { (60, 44) };
+        let mask = make_mask(tw, th);
+        let actual = inverse_transform_mask(mask.clone(), &adjustments);
+        let legacy = legacy_inverse_transform_mask(mask, &adjustments);
+        assert_eq!(actual.dimensions(), legacy.dimensions(), "{adjustments}");
+
+        let mut max_diff = 0u8;
+        let mut total_diff = 0u64;
+        for (&a, &b) in actual.as_raw().iter().zip(legacy.as_raw().iter()) {
+            let d = a.abs_diff(b);
+            max_diff = max_diff.max(d);
+            total_diff += u64::from(d);
+        }
+        let mean_diff = total_diff as f64 / actual.as_raw().len() as f64;
+        assert!(
+            mean_diff < 1.5 && max_diff <= 12,
+            "native GrayImage inverse_transform_mask diverged for {adjustments}: mean={mean_diff:.3}, max={max_diff}"
+        );
+    }
+}

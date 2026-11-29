@@ -103,7 +103,7 @@ pub use denoise::run_ai_denoise;
 
 mod lama_inpainting;
 
-pub use lama_inpainting::run_lama_inpainting;
+pub use lama_inpainting::run_lama_inpainting_patch;
 
 mod sam;
 

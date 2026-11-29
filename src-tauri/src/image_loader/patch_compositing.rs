@@ -18,6 +18,7 @@ use image::imageops;
 use rayon::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicUsize;
@@ -82,24 +83,22 @@ pub(super) fn load_and_composite_with_exif_persistence(
         cancel_token,
         persist_exif,
     )?;
+    if !has_visible_ai_patches(adjustments) {
+        return Ok(base_image);
+    }
     composite_patches_on_image(&base_image, adjustments)
 }
 
-pub fn composite_patches_on_image(
-    base_image: &DynamicImage,
-    current_adjustments: &Value,
-) -> Result<DynamicImage> {
-    let patches_val = match current_adjustments.get("aiPatches") {
-        Some(val) => val,
-        None => return Ok(base_image.clone()),
+fn collect_visible_patches(current_adjustments: &Value) -> Vec<&Value> {
+    let Some(patches_arr) = current_adjustments
+        .get("aiPatches")
+        .and_then(|val| val.as_array())
+        .filter(|arr| !arr.is_empty())
+    else {
+        return Vec::new();
     };
 
-    let patches_arr = match patches_val.as_array() {
-        Some(arr) if !arr.is_empty() => arr,
-        _ => return Ok(base_image.clone()),
-    };
-
-    let visible_patches: Vec<&Value> = patches_arr
+    patches_arr
         .par_iter()
         .filter(|patch_obj| {
             let is_visible = patch_obj
@@ -115,11 +114,40 @@ pub fn composite_patches_on_image(
                 .and_then(|color| color.as_str())
                 .is_some_and(|s| !s.is_empty())
         })
-        .collect();
+        .collect()
+}
 
+fn has_visible_ai_patches(current_adjustments: &Value) -> bool {
+    !collect_visible_patches(current_adjustments).is_empty()
+}
+
+pub fn composite_patches_on_image_cow<'a>(
+    base_image: &'a DynamicImage,
+    current_adjustments: &Value,
+) -> Result<Cow<'a, DynamicImage>> {
+    let visible_patches = collect_visible_patches(current_adjustments);
+    if visible_patches.is_empty() {
+        return Ok(Cow::Borrowed(base_image));
+    }
+    composite_visible_patches(base_image, current_adjustments, &visible_patches).map(Cow::Owned)
+}
+
+pub fn composite_patches_on_image(
+    base_image: &DynamicImage,
+    current_adjustments: &Value,
+) -> Result<DynamicImage> {
+    let visible_patches = collect_visible_patches(current_adjustments);
     if visible_patches.is_empty() {
         return Ok(base_image.clone());
     }
+    composite_visible_patches(base_image, current_adjustments, &visible_patches)
+}
+
+fn composite_visible_patches(
+    base_image: &DynamicImage,
+    current_adjustments: &Value,
+    visible_patches: &[&Value],
+) -> Result<DynamicImage> {
 
     let (base_w, base_h) = base_image.dimensions();
 
@@ -420,4 +448,32 @@ pub fn composite_patches_on_image(
     }
 
     Ok(composited_image)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn composite_patches_on_image_cow_borrows_without_cloning_when_no_visible_patches() {
+        let base = DynamicImage::ImageRgb32F(image::Rgb32FImage::new(8, 6));
+        for adjustments in [
+            serde_json::json!({}),
+            serde_json::json!({ "aiPatches": [] }),
+            serde_json::json!({
+                "aiPatches": [
+                    { "id": "hidden", "visible": false, "patchData": { "color": "abc" } },
+                    { "id": "empty", "visible": true, "patchData": { "color": "" } }
+                ]
+            }),
+        ] {
+            let result = composite_patches_on_image_cow(&base, &adjustments)
+                .expect("zero-patch compositing must succeed");
+            assert!(
+                matches!(result, Cow::Borrowed(_)),
+                "expected zero-clone Cow::Borrowed for {adjustments}"
+            );
+            assert!(std::ptr::eq(result.as_ref(), &base));
+        }
+    }
 }

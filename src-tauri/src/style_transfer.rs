@@ -162,13 +162,13 @@ pub async fn export_style_transfer(
         drop(target_preview);
 
         let _ = progress_handle.emit("style-transfer-progress", "Applying colour transfer…");
-        let processed = apply_transform(target.to_rgb8(), transform, mode, strength);
+        let processed = apply_transform(target.into_rgb8(), transform, mode, strength);
 
         let output_real_path = real_path(&output_path);
         if let Some(parent) = output_real_path.parent() {
             fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
-        encode_output(&processed, &output_real_path)
+        encode_output(processed, &output_real_path)
             .map_err(|error| format!("Failed to encode styled image: {error}"))?;
 
         let _ = progress_handle.emit("style-transfer-progress", "Export complete");

@@ -76,9 +76,23 @@ pub async fn apply_denoising(
     }
 
     let denoise_result_handle = state.denoise_result.clone();
+    let cached_original = {
+        let guard = state.original_image.lock().unwrap();
+        guard
+            .as_ref()
+            .filter(|orig| orig.path == path_str)
+            .map(|orig| std::sync::Arc::clone(&orig.image))
+    };
 
     tokio::task::spawn_blocking(move || {
-        match denoise_image(path_str, intensity, method, app_handle.clone(), ai_session) {
+        match denoise_image(
+            path_str,
+            intensity,
+            method,
+            app_handle.clone(),
+            ai_session,
+            cached_original,
+        ) {
             Ok((image, _)) => {
                 *denoise_result_handle.lock().unwrap() = Some(image);
             }
@@ -136,6 +150,7 @@ pub async fn batch_denoise_images(
                 method.clone(),
                 app_handle.clone(),
                 ai_session.clone(),
+                None,
             ) {
                 Ok((image, _)) => {
                     let is_raw = crate::formats::is_raw_file(&real_path);

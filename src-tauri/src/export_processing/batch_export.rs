@@ -12,10 +12,12 @@ use crate::file_management::read_file_mapped;
 use crate::formats::is_raw_file;
 use crate::gpu_processing::reclaim_gpu_resources_after_export;
 use crate::hydrate_adjustments;
-use crate::image_loader::composite_patches_on_image;
+use crate::image_loader::composite_patches_on_image_cow;
 use crate::image_loader::load_and_composite;
 use crate::image_processing::get_or_init_gpu_context;
 use crate::load_settings;
+use image::DynamicImage;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
@@ -338,40 +340,18 @@ pub(super) async fn export_images_impl(
                         return Ok(());
                     }
 
-                    let base_image = if is_current_edit {
-                        match crate::get_original_image(&state) {
-                            Ok((orig_data_arc, _)) => {
-                                composite_patches_on_image(&orig_data_arc, &js_adjustments)
-                                    .map_err(|e| format!("Failed to composite AI patches: {}", e))?
-                            }
-                            Err(_) => {
-                                let bytes =
-                                    fs::read(&source_path_str).map_err(|e| e.to_string())?;
-                                load_and_composite(
-                                    &bytes,
-                                    &source_path_str,
-                                    &js_adjustments,
-                                    false,
-                                    &settings,
-                                    None,
-                                )
-                                .map_err(|e| format!("Failed to load fallback image: {}", e))?
-                            }
-                        }
+                    let active_original_arc = if is_current_edit {
+                        crate::get_original_image(&state).ok().map(|(arc, _)| arc)
                     } else {
-                        match read_file_mapped(Path::new(&source_path_str)) {
-                            Ok(mmap) => load_and_composite(
-                                &mmap,
-                                &source_path_str,
-                                &js_adjustments,
-                                false,
-                                &settings,
-                                None,
-                            )
-                            .map_err(|e| format!("Failed to load from mmap: {}", e))?,
-                            Err(_) => {
-                                let bytes =
-                                    fs::read(&source_path_str).map_err(|e| e.to_string())?;
+                        None
+                    };
+                    let base_image: Cow<'_, DynamicImage> =
+                        if let Some(orig_data_arc) = active_original_arc.as_deref() {
+                            composite_patches_on_image_cow(orig_data_arc, &js_adjustments)
+                                .map_err(|e| format!("Failed to composite AI patches: {}", e))?
+                        } else if is_current_edit {
+                            let bytes = fs::read(&source_path_str).map_err(|e| e.to_string())?;
+                            Cow::Owned(
                                 load_and_composite(
                                     &bytes,
                                     &source_path_str,
@@ -380,10 +360,38 @@ pub(super) async fn export_images_impl(
                                     &settings,
                                     None,
                                 )
-                                .map_err(|e| format!("Failed to load from bytes: {}", e))?
+                                .map_err(|e| format!("Failed to load fallback image: {}", e))?,
+                            )
+                        } else {
+                            match read_file_mapped(Path::new(&source_path_str)) {
+                                Ok(mmap) => Cow::Owned(
+                                    load_and_composite(
+                                        &mmap,
+                                        &source_path_str,
+                                        &js_adjustments,
+                                        false,
+                                        &settings,
+                                        None,
+                                    )
+                                    .map_err(|e| format!("Failed to load from mmap: {}", e))?,
+                                ),
+                                Err(_) => {
+                                    let bytes =
+                                        fs::read(&source_path_str).map_err(|e| e.to_string())?;
+                                    Cow::Owned(
+                                        load_and_composite(
+                                            &bytes,
+                                            &source_path_str,
+                                            &js_adjustments,
+                                            false,
+                                            &settings,
+                                            None,
+                                        )
+                                        .map_err(|e| format!("Failed to load from bytes: {}", e))?,
+                                    )
+                                }
                             }
-                        }
-                    };
+                        };
                     ensure_export_not_cancelled(&cancellation_token_clone)?;
 
                     let mut main_export_adjustments = js_adjustments.clone();

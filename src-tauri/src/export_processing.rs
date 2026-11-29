@@ -96,12 +96,12 @@ use file_output::{save_image_with_metadata, set_timestamps_from_exif, supports_s
 mod webp_output;
 
 #[cfg(not(target_os = "android"))]
-use webp_output::save_webp_with_bounded_output;
+use webp_output::save_webp_with_bounded_output_with_profile;
 #[cfg(test)]
 #[cfg(not(target_os = "android"))]
 use webp_output::{
     WEBP_OUTPUT_COPY_BUFFER_BYTES, WebpFileWriterContext, WebpPictureGuard,
-    check_webp_encoding_progress, rewrite_webp_icc_bounded,
+    check_webp_encoding_progress, rewrite_webp_icc_bounded, save_webp_with_bounded_output,
 };
 
 mod streaming_encoders;
@@ -706,9 +706,12 @@ pub async fn estimate_export_sizes(
         )?;
         let preview_byte_size = preview_bytes.len();
 
-        let (transformed_full_res, _) =
-            apply_all_transformations(&loaded_image.image, &adjustments_clone);
-        let (full_w, full_h) = transformed_full_res.dimensions();
+        let (orig_w, orig_h) = loaded_image.image.dimensions();
+        let (full_w, full_h) = crate::image_processing::estimate_transformed_dimensions(
+            orig_w,
+            orig_h,
+            &adjustments_clone,
+        );
 
         let (final_full_w, final_full_h) = if let Some(resize_opts) = &export_settings.resize {
             calculate_resize_target(full_w, full_h, resize_opts)

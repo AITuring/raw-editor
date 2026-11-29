@@ -8,6 +8,7 @@ use image::DynamicImage;
 use image::Rgba32FImage;
 use std::mem::size_of;
 
+#[cfg(test)]
 #[inline(always)]
 pub(super) fn interpolate_pixel(
     src_raw: &[f32],
