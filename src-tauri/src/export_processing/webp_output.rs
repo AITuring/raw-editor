@@ -7,26 +7,21 @@ use crate::color_management::srgb_v4_profile;
 use image::DynamicImage;
 use std::fs;
 use std::io::Read;
-#[cfg(not(target_os = "android"))]
 use std::io::Seek;
-#[cfg(not(target_os = "android"))]
 use std::io::SeekFrom;
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
-use super::ensure_export_not_cancelled;
 #[cfg(not(target_os = "android"))]
-use super::{create_temporary_export, preserve_existing_export_permissions};
+use super::preserve_existing_export_permissions;
+use super::{create_temporary_export, ensure_export_not_cancelled};
 
-#[cfg(not(target_os = "android"))]
 pub(super) const WEBP_OUTPUT_COPY_BUFFER_BYTES: usize = 64 * 1024;
 
-#[cfg(not(target_os = "android"))]
 pub(super) struct WebpPictureGuard(pub(super) libwebp_sys::WebPPicture);
 
-#[cfg(not(target_os = "android"))]
 impl Drop for WebpPictureGuard {
     fn drop(&mut self) {
         // SAFETY: WebPPicture::new initialized the value and this guard owns
@@ -35,7 +30,6 @@ impl Drop for WebpPictureGuard {
     }
 }
 
-#[cfg(not(target_os = "android"))]
 pub(super) struct WebpFileWriterContext {
     pub(super) output: *mut fs::File,
     pub(super) cancellation_token: *const AtomicBool,
@@ -43,7 +37,6 @@ pub(super) struct WebpFileWriterContext {
     pub(super) first_error: Option<String>,
 }
 
-#[cfg(not(target_os = "android"))]
 unsafe extern "C" fn write_webp_bytes_to_file(
     data: *const u8,
     data_size: usize,
@@ -93,7 +86,6 @@ unsafe extern "C" fn write_webp_bytes_to_file(
     i32::from(completed)
 }
 
-#[cfg(not(target_os = "android"))]
 pub(super) unsafe extern "C" fn check_webp_encoding_progress(
     _percent: std::ffi::c_int,
     picture: *const libwebp_sys::WebPPicture,
@@ -127,7 +119,6 @@ pub(super) unsafe extern "C" fn check_webp_encoding_progress(
     i32::from(should_continue)
 }
 
-#[cfg(not(target_os = "android"))]
 fn encode_webp_to_file(
     image: &DynamicImage,
     jpeg_quality: u8,
@@ -237,7 +228,6 @@ fn encode_webp_to_file(
     Ok(())
 }
 
-#[cfg(not(target_os = "android"))]
 fn inspect_webp_file<R: Read + Seek>(
     source: &mut R,
     cancellation_token: &AtomicBool,
@@ -306,7 +296,6 @@ fn inspect_webp_file<R: Read + Seek>(
     Ok((source_len, found_vp8x))
 }
 
-#[cfg(not(target_os = "android"))]
 fn write_webp_chunk_to_writer<W: Write>(
     output: &mut W,
     fourcc: &[u8; 4],
@@ -327,7 +316,6 @@ fn write_webp_chunk_to_writer<W: Write>(
     Ok(8 + payload.len() as u64 + (payload.len() % 2) as u64)
 }
 
-#[cfg(not(target_os = "android"))]
 fn copy_webp_bytes_bounded<R: Read, W: Write>(
     source: &mut R,
     output: &mut W,
@@ -350,7 +338,6 @@ fn copy_webp_bytes_bounded<R: Read, W: Write>(
     Ok(())
 }
 
-#[cfg(not(target_os = "android"))]
 pub(super) fn rewrite_webp_icc_bounded<R: Read + Seek, W: Write + Seek>(
     source: &mut R,
     output: &mut W,
@@ -454,7 +441,6 @@ pub(super) fn rewrite_webp_icc_bounded<R: Read + Seek, W: Write + Seek>(
     Ok(output_len)
 }
 
-#[cfg(not(target_os = "android"))]
 #[cfg(test)]
 pub(super) fn save_webp_with_bounded_output(
     image: &DynamicImage,
@@ -471,7 +457,6 @@ pub(super) fn save_webp_with_bounded_output(
     )
 }
 
-#[cfg(not(target_os = "android"))]
 pub(super) fn save_webp_with_bounded_output_with_profile(
     image: &DynamicImage,
     output_path: &Path,
@@ -514,13 +499,30 @@ pub(super) fn save_webp_with_bounded_output_with_profile(
     } else {
         encoded_temporary
     };
-    preserve_existing_export_permissions(&final_temporary, output_path)?;
-    final_temporary.persist(output_path).map_err(|error| {
-        format!(
-            "Failed to atomically publish WebP export '{}': {}",
-            output_path.display(),
-            error.error
-        )
-    })?;
+    #[cfg(target_os = "android")]
+    {
+        let file_name = output_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| "Missing Android WebP export file name".to_string())?;
+        crate::android_integration::save_file_to_android_gallery(
+            file_name,
+            super::mime_type_for_extension("webp"),
+            final_temporary.path(),
+        )?;
+        drop(final_temporary);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        preserve_existing_export_permissions(&final_temporary, output_path)?;
+        final_temporary.persist(output_path).map_err(|error| {
+            format!(
+                "Failed to atomically publish WebP export '{}': {}",
+                output_path.display(),
+                error.error
+            )
+        })?;
+    }
     Ok(())
 }

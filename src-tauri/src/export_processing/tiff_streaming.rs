@@ -3,44 +3,27 @@
 //! Writes strips as rows arrive and attaches the EXIF/GPS metadata directories.
 
 use crate::color_management::srgb_v4_profile;
-#[cfg(not(target_os = "android"))]
 use little_exif::endian::Endian as ExifEndian;
-#[cfg(not(target_os = "android"))]
 use little_exif::ifd::ExifTagGroup;
-#[cfg(not(target_os = "android"))]
 use little_exif::metadata::Metadata as ExifMetadata;
 use std::fs;
-#[cfg(not(target_os = "android"))]
 use std::io::Seek;
 use std::io::Write;
-#[cfg(not(target_os = "android"))]
 use tiff::Directory as TiffDirectory;
-#[cfg(not(target_os = "android"))]
 use tiff::encoder::DirectoryEncoder as TiffDirectoryEncoder;
-#[cfg(not(target_os = "android"))]
 use tiff::encoder::TiffEncoder as StreamingTiffEncoder;
-#[cfg(not(target_os = "android"))]
 use tiff::encoder::TiffKindBig;
-#[cfg(not(target_os = "android"))]
 use tiff::encoder::TiffKindStandard;
-#[cfg(not(target_os = "android"))]
 use tiff::encoder::TiffValue;
-#[cfg(not(target_os = "android"))]
 use tiff::encoder::colortype::ColorType as TiffColorType;
-#[cfg(not(target_os = "android"))]
 use tiff::encoder::colortype::RGB8;
-#[cfg(not(target_os = "android"))]
 use tiff::encoder::colortype::RGB16;
-#[cfg(not(target_os = "android"))]
 use tiff::tags::Tag as TiffTag;
-#[cfg(not(target_os = "android"))]
 use tiff::tags::Type as TiffType;
 
 use super::effective_export_bit_depth;
-#[cfg(not(target_os = "android"))]
 use super::validate_streamed_rgba_row;
 
-#[cfg(not(target_os = "android"))]
 pub(super) fn has_writable_tiff_metadata_group(
     metadata: &ExifMetadata,
     group: ExifTagGroup,
@@ -50,7 +33,6 @@ pub(super) fn has_writable_tiff_metadata_group(
         .any(|tag| tag.get_group() == group && tag.is_writable())
 }
 
-#[cfg(not(target_os = "android"))]
 pub(super) fn write_tiff_metadata_group<W: Write + Seek>(
     directory: &mut TiffDirectoryEncoder<'_, W, TiffKindStandard>,
     metadata: &ExifMetadata,
@@ -116,7 +98,6 @@ pub(super) fn write_tiff_metadata_group<W: Write + Seek>(
     Ok(())
 }
 
-#[cfg(not(target_os = "android"))]
 pub(super) fn encode_streaming_tiff<F>(
     output: &mut fs::File,
     width: u32,
@@ -160,7 +141,6 @@ where
 /// boundary after rendering one row (or one bounded strip) at a time.  Rows
 /// are supplied as RGBA because that is the common compositor/export
 /// contract; alpha is discarded at the file boundary.
-#[cfg(not(target_os = "android"))]
 #[allow(dead_code)]
 pub(crate) fn encode_streaming_bigtiff_rgb8<F>(
     output: &mut fs::File,
@@ -221,7 +201,6 @@ where
         .map_err(|error| format!("Failed to finish streaming BigTIFF: {error}"))
 }
 
-#[cfg(not(target_os = "android"))]
 fn encode_streaming_tiff_typed<C, F>(
     output: &mut fs::File,
     width: u32,

@@ -11,13 +11,13 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use image::DynamicImage;
 use image::GenericImageView;
 use image::Rgb32FImage;
-use image::Rgba;
 use image::Rgba32FImage;
 use rayon::prelude::*;
 use std::borrow::Cow;
 
 use super::{
-    blur_layer_bokeh, build_bokeh_kernel, build_coc_field, dof_box_filter, dof_smoothstep,
+    LensBlurSource, blur_layer_bokeh, build_bokeh_kernel, build_coc_field, dof_box_filter,
+    dof_smoothstep,
 };
 
 pub fn apply_lens_blur<'a>(
@@ -75,10 +75,11 @@ pub fn apply_lens_blur<'a>(
         (adjustments["lensBlurDiffusion"].as_f64().unwrap_or(0.0) as f32 / 100.0).clamp(0.0, 1.0);
 
     let start = std::time::Instant::now();
-    let src = image.as_ref().to_rgb32f();
+    let src = LensBlurSource::from_image(image.as_ref());
 
     let coc = build_coc_field(
-        &src, &depth_map, min_depth, max_depth, min_fade, max_fade, max_radius,
+        &src, w as usize, h as usize, &depth_map, min_depth, max_depth, min_fade, max_fade,
+        max_radius,
     );
 
     let blurred_px = coc.par_iter().filter(|c| c.abs() > 0.4).count();
@@ -86,7 +87,9 @@ pub fn apply_lens_blur<'a>(
         return image;
     }
 
-    let out = render_depth_of_field(&src, &coc, max_radius, shape, diffusion);
+    let out = render_depth_of_field(
+        &src, w as usize, h as usize, &coc, max_radius, shape, diffusion,
+    );
 
     log::info!(
         "lens blur ({}x{}, r_max {:.1}px, diffusion {:.2}) took {:.2?}",
@@ -97,17 +100,7 @@ pub fn apply_lens_blur<'a>(
         start.elapsed()
     );
 
-    if image.color().has_alpha() {
-        let source_rgba = image.as_ref().to_rgba32f();
-        let with_alpha = Rgba32FImage::from_fn(w, h, |x, y| {
-            let rgb = out.get_pixel(x, y);
-            let alpha = source_rgba.get_pixel(x, y)[3];
-            Rgba([rgb[0], rgb[1], rgb[2], alpha])
-        });
-        Cow::Owned(DynamicImage::ImageRgba32F(with_alpha))
-    } else {
-        Cow::Owned(DynamicImage::ImageRgb32F(out))
-    }
+    Cow::Owned(out)
 }
 
 #[inline(always)]
@@ -132,31 +125,41 @@ pub(super) fn dof_tent(c: f32, radii: &[f32; 5], k: usize) -> f32 {
     }
 }
 
-pub(super) fn render_depth_of_field(
-    src: &Rgb32FImage,
-    coc: &[f32],
-    max_radius: f32,
-    shape: &str,
-    diffusion: f32,
-) -> Rgb32FImage {
-    let w = src.width() as usize;
-    let h = src.height() as usize;
+pub(super) fn select_dof_working_downsample(w: usize, h: usize, max_radius: f32) -> usize {
+    const MAX_WORKING_PIXELS: usize = 4_000_000;
     let n = w * h;
-    let raw = src.as_raw();
-
     let mut ds = (max_radius / 18.0).ceil().max(1.0) as usize;
     while ds < 6 {
+        let work_pixels = (w / ds) * (h / ds);
         let rw = max_radius / ds as f32;
         let taps = (std::f32::consts::PI * rw * rw).min(128.0) as f64;
-        if (n as f64 / (ds * ds) as f64) * taps <= 7.0e8 {
+        if work_pixels <= MAX_WORKING_PIXELS && (n as f64 / (ds * ds) as f64) * taps <= 7.0e8 {
             break;
         }
         ds += 1;
     }
+    ds
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_depth_of_field(
+    src: &LensBlurSource<'_>,
+    w: usize,
+    h: usize,
+    coc: &[f32],
+    max_radius: f32,
+    shape: &str,
+    diffusion: f32,
+) -> DynamicImage {
+    let n = w * h;
+    let raw = src.raw();
+    let ch = src.channels();
+
+    let ds = select_dof_working_downsample(w, h, max_radius);
     let ww = (w / ds).max(4);
     let wh = (h / ds).max(4);
 
-    let (base, coc_small) = dof_downsample_fused(raw, coc, w, h, ww, wh);
+    let (base, coc_small) = dof_downsample_fused(raw, ch, coc, w, h, ww, wh);
 
     let mut radii = [0.0f32; 5];
     for (k, r) in radii.iter_mut().enumerate() {
@@ -213,6 +216,10 @@ pub(super) fn render_depth_of_field(
             }
             px[3] = dof_tent(coc_small[i].abs(), &radii, 0);
         });
+    drop(far_rgb);
+    drop(far_a);
+    drop(base);
+    drop(coc_small);
 
     let mut near_lin = vec![0.0f32; ww * wh * 4];
     near_lin
@@ -228,13 +235,15 @@ pub(super) fn render_depth_of_field(
             }
             px[3] = a;
         });
+    drop(near_rgb);
+    drop(near_a);
 
-    let mut out = vec![0.0f32; n * 3];
+    let mut out = vec![0.0f32; n * ch];
     let sx = ww as f32 / w as f32;
     let sy = wh as f32 / h as f32;
     let veil = 0.75 * diffusion;
 
-    out.par_chunks_exact_mut(w * 3)
+    out.par_chunks_exact_mut(w * ch)
         .enumerate()
         .for_each(|(y, row)| {
             let fy = ((y as f32 + 0.5) * sy - 0.5).clamp(0.0, (wh - 1) as f32);
@@ -244,7 +253,7 @@ pub(super) fn render_depth_of_field(
             let r0 = y0 * ww;
             let r1 = y1 * ww;
             let coc_row = y * w;
-            let src_row = coc_row * 3;
+            let src_row = coc_row * ch;
 
             for x in 0..w {
                 let fx = ((x as f32 + 0.5) * sx - 0.5).clamp(0.0, (ww - 1) as f32);
@@ -273,6 +282,8 @@ pub(super) fn render_depth_of_field(
                 let na = ns[3].clamp(0.0, 1.0);
                 let inv_na = 1.0 - na;
 
+                let dst_px = x * ch;
+                let src_px = src_row + dst_px;
                 if diffusion_on {
                     let j00 = (r0 + x0) * 4;
                     let j10 = (r0 + x1) * 4;
@@ -299,23 +310,34 @@ pub(super) fn render_depth_of_field(
                     let local_keep = 1.0 - (0.55 * diffusion * final_mask);
 
                     for c in 0..3 {
-                        let sharp = raw[src_row + x * 3 + c];
+                        let sharp = raw[src_px + c];
                         let mid = sharp * fa + fs[c] * (1.0 - fa);
                         let base_px = ns[c] + mid * inv_na;
 
-                        row[x * 3 + c] = (base_px * local_keep + bv[c] * local_veil).max(0.0);
+                        row[dst_px + c] = (base_px * local_keep + bv[c] * local_veil).max(0.0);
                     }
                 } else {
                     for c in 0..3 {
-                        let sharp = raw[src_row + x * 3 + c];
+                        let sharp = raw[src_px + c];
                         let mid = sharp * fa + fs[c] * (1.0 - fa);
-                        row[x * 3 + c] = (ns[c] + mid * inv_na).max(0.0);
+                        row[dst_px + c] = (ns[c] + mid * inv_na).max(0.0);
                     }
+                }
+                if ch == 4 {
+                    row[dst_px + 3] = raw[src_px + 3];
                 }
             }
         });
 
-    Rgb32FImage::from_raw(w as u32, h as u32, out).expect("dof buffer size mismatch")
+    if ch == 4 {
+        DynamicImage::ImageRgba32F(
+            Rgba32FImage::from_raw(w as u32, h as u32, out).expect("dof rgba buffer size mismatch"),
+        )
+    } else {
+        DynamicImage::ImageRgb32F(
+            Rgb32FImage::from_raw(w as u32, h as u32, out).expect("dof rgb buffer size mismatch"),
+        )
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -441,6 +463,7 @@ pub(super) fn dof_dilate_spans(
 
 pub(super) fn dof_downsample_fused(
     src: &[f32],
+    src_channels: usize,
     coc: &[f32],
     sw: usize,
     sh: usize,
@@ -475,7 +498,7 @@ pub(super) fn dof_downsample_fused(
                 for sy in sy0..sy1 {
                     let row = sy * sw;
                     for sx in sx0..sx1 {
-                        let i = (row + sx) * 3;
+                        let i = (row + sx) * src_channels;
                         r += dof_to_energy(src[i]);
                         g += dof_to_energy(src[i + 1]);
                         b += dof_to_energy(src[i + 2]);

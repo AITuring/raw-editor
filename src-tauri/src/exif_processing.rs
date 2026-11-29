@@ -34,7 +34,6 @@ pub use metadata_read::{
 
 mod export_metadata;
 
-#[cfg(not(target_os = "android"))]
 pub(crate) use export_metadata::export_metadata_for_streaming_tiff;
 pub(crate) use export_metadata::export_metadata_tiff_payload;
 pub use export_metadata::{ExportMetadataOverrides, write_image_with_metadata};

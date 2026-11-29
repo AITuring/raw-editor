@@ -48,21 +48,37 @@ pub(super) struct GeometryWarpContext<'a> {
     pub(super) vig_k3: f64,
     pub(super) lens_vignette_amount: f64,
     pub(super) has_vignetting: bool,
+    pub(super) is_identity: bool,
+    pub(super) raw_display_match: bool,
 }
 
 impl<'a> GeometryWarpContext<'a> {
     pub(super) fn new(image: &'a DynamicImage, params: GeometryParams) -> Self {
-        Self::with_source(image, params, GeometryPixelSource::new(image))
+        Self::new_borrowed_with_raw_display(image, params, false)
     }
 
     pub(super) fn new_borrowed(image: &'a DynamicImage, params: GeometryParams) -> Self {
-        Self::with_source(image, params, GeometryPixelSource::borrowed(image))
+        Self::new_borrowed_with_raw_display(image, params, false)
+    }
+
+    pub(super) fn new_borrowed_with_raw_display(
+        image: &'a DynamicImage,
+        params: GeometryParams,
+        raw_display_match: bool,
+    ) -> Self {
+        Self::with_source(
+            image,
+            params,
+            GeometryPixelSource::borrowed(image),
+            raw_display_match,
+        )
     }
 
     pub(super) fn with_source(
         image: &'a DynamicImage,
         params: GeometryParams,
         source: GeometryPixelSource<'a>,
+        raw_display_match: bool,
     ) -> Self {
         let (width, height) = image.dimensions();
         let (forward_transform, cx, cy, half_diagonal) =
@@ -132,6 +148,8 @@ impl<'a> GeometryWarpContext<'a> {
             vig_k3,
             lens_vignette_amount,
             has_vignetting,
+            is_identity: super::is_geometry_identity(&params),
+            raw_display_match,
         }
     }
 
@@ -142,7 +160,23 @@ impl<'a> GeometryWarpContext<'a> {
             src_height: self.height as usize,
             cx: self.cx,
             cy: self.cy,
+            raw_display_match: self.raw_display_match,
         }
+    }
+
+    #[inline(always)]
+    pub(super) fn sample_identity_pixel(
+        &self,
+        sample_context: &GeometrySampleContext<'_>,
+        x: u32,
+        y: u32,
+        pixel: &mut [f32; 4],
+    ) {
+        let index = y as usize * sample_context.src_width + x as usize;
+        pixel[0] = sample_context.fetch(index, 0);
+        pixel[1] = sample_context.fetch(index, 1);
+        pixel[2] = sample_context.fetch(index, 2);
+        pixel[3] = sample_context.fetch(index, 3);
     }
 
     pub(super) fn row_start(&self, y: u32, x_offset: u32) -> NaVector3<f32> {
@@ -271,6 +305,15 @@ impl<'a> GeometryWarpContext<'a> {
         self.validate_row(y, x_offset, width)?;
         output.fill(0.0);
         let sample_context = self.sample_context();
+        if self.is_identity {
+            for (dx, pixel) in output.chunks_exact_mut(4).enumerate() {
+                let pixel: &mut [f32; 4] = pixel
+                    .try_into()
+                    .expect("RGBA32F row chunks always contain four samples");
+                self.sample_identity_pixel(&sample_context, x_offset + dx as u32, y, pixel);
+            }
+            return Ok(());
+        }
         let mut current_vec = self.row_start(y, x_offset);
         for pixel in output.chunks_exact_mut(4) {
             let pixel: &mut [f32; 4] = pixel
@@ -289,6 +332,24 @@ impl<'a> GeometryWarpContext<'a> {
         width: usize,
         output: &mut [f16],
     ) -> Result<(), String> {
+        if self.is_identity {
+            let samples = width.checked_mul(4).ok_or_else(|| {
+                "Geometry RGBA16F row exceeds the addressable buffer size".to_string()
+            })?;
+            if output.len() < samples {
+                return Err("Geometry RGBA16F row staging buffer is too small".to_string());
+            }
+            self.validate_row(y, x_offset, width)?;
+            let sample_context = self.sample_context();
+            for (dx, output_pixel) in output[..samples].chunks_exact_mut(4).enumerate() {
+                let mut pixel = [0.0_f32; 4];
+                self.sample_identity_pixel(&sample_context, x_offset + dx as u32, y, &mut pixel);
+                for (dst, value) in output_pixel.iter_mut().zip(pixel) {
+                    *dst = f16::from_f32(value);
+                }
+            }
+            return Ok(());
+        }
         let current_vec = self.row_start(y, x_offset);
         self.write_rgba16f_row_from_current(y, x_offset, width, output, current_vec)
     }
@@ -309,6 +370,16 @@ impl<'a> GeometryWarpContext<'a> {
         }
         self.validate_row(y, x_offset, width)?;
         let sample_context = self.sample_context();
+        if self.is_identity {
+            for (dx, output_pixel) in output[..samples].chunks_exact_mut(4).enumerate() {
+                let mut pixel = [0.0_f32; 4];
+                self.sample_identity_pixel(&sample_context, x_offset + dx as u32, y, &mut pixel);
+                for (dst, value) in output_pixel.iter_mut().zip(pixel) {
+                    *dst = f16::from_f32(value);
+                }
+            }
+            return Ok(());
+        }
         for output_pixel in output[..samples].chunks_exact_mut(4) {
             let mut pixel = [0.0_f32; 4];
             self.sample_pixel(&sample_context, current_vec, &mut pixel);
@@ -333,10 +404,25 @@ pub struct GeometryWarpSampler<'a> {
 }
 
 impl<'a> GeometryWarpSampler<'a> {
+    #[cfg(test)]
     pub fn new(image: &'a DynamicImage, params: GeometryParams) -> Self {
-        let context = GeometryWarpContext::new_borrowed(image, params);
+        Self::new_with_raw_display(image, params, false)
+    }
+
+    pub fn new_with_raw_display(
+        image: &'a DynamicImage,
+        params: GeometryParams,
+        raw_display_match: bool,
+    ) -> Self {
+        let context =
+            GeometryWarpContext::new_borrowed_with_raw_display(image, params, raw_display_match);
+        let checkpoint_rows = if context.is_identity {
+            0
+        } else {
+            context.height
+        };
         Self {
-            rows: GeometrySamplerRows::new(context.height),
+            rows: GeometrySamplerRows::new(checkpoint_rows),
             context,
         }
     }
@@ -366,6 +452,15 @@ impl<'a> GeometryWarpSampler<'a> {
         }
 
         let sample_context = self.context.sample_context();
+        if self.context.is_identity {
+            for ((x, y), output) in points.iter().copied().zip(output) {
+                let mut pixel = [0.0_f32; 4];
+                self.context
+                    .sample_identity_pixel(&sample_context, x, y, &mut pixel);
+                *output = Rgba(pixel.map(normalized_f32_to_u8));
+            }
+            return true;
+        }
         let mut cursor: Option<(u32, u32, NaVector3<f32>)> = None;
         for ((x, y), output) in points.iter().copied().zip(output) {
             let current_vec = match cursor {

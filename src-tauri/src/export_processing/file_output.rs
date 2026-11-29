@@ -12,7 +12,6 @@ use tempfile::NamedTempFile;
 
 #[cfg(target_os = "android")]
 use super::mime_type_for_extension;
-#[cfg(not(target_os = "android"))]
 use super::save_webp_with_bounded_output_with_profile;
 use super::{ExportSettings, encode_image_to_bytes_with_profile, ensure_export_not_cancelled};
 
@@ -41,7 +40,6 @@ pub(super) fn save_image_with_metadata(
         .unwrap_or("")
         .to_lowercase();
 
-    #[cfg(not(target_os = "android"))]
     if extension == "webp" {
         return save_webp_with_bounded_output_with_profile(
             image,
@@ -94,33 +92,38 @@ pub(super) fn supports_streaming_export(
     output_format: &str,
     _export_settings: &ExportSettings,
 ) -> bool {
+    matches!(
+        output_format.to_ascii_lowercase().as_str(),
+        "jpg" | "jpeg" | "png" | "tif" | "tiff"
+    )
+}
+
+pub(super) fn create_temporary_export(output_path: &Path) -> Result<NamedTempFile, String> {
     #[cfg(target_os = "android")]
     {
-        let _ = (output_format, _export_settings);
-        false
+        let _ = output_path;
+        let cache_dir = crate::android_integration::get_android_export_temp_dir()?;
+        NamedTempFile::new_in(&cache_dir).map_err(|error| {
+            format!(
+                "Failed to create temporary Android export in '{}': {error}",
+                cache_dir.display()
+            )
+        })
     }
 
     #[cfg(not(target_os = "android"))]
     {
-        matches!(
-            output_format.to_ascii_lowercase().as_str(),
-            "jpg" | "jpeg" | "png" | "tif" | "tiff"
-        )
+        let output_parent = output_path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        NamedTempFile::new_in(output_parent).map_err(|error| {
+            format!(
+                "Failed to create temporary export beside '{}': {error}",
+                output_path.display()
+            )
+        })
     }
-}
-
-#[cfg(not(target_os = "android"))]
-pub(super) fn create_temporary_export(output_path: &Path) -> Result<NamedTempFile, String> {
-    let output_parent = output_path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    NamedTempFile::new_in(output_parent).map_err(|error| {
-        format!(
-            "Failed to create temporary export beside '{}': {error}",
-            output_path.display()
-        )
-    })
 }
 
 #[cfg(not(target_os = "android"))]

@@ -8,11 +8,9 @@ use crate::app_state::SharedMaskBitmap;
 use crate::apply_all_transformations;
 use crate::cache_utils::calculate_full_job_hash;
 use crate::exif_processing;
-#[cfg(not(target_os = "android"))]
 use crate::gpu_processing::process_and_stream_rgba_rows;
 use crate::image_processing::AllAdjustments;
 use crate::image_processing::GeometryWarpRows;
-use crate::image_processing::GeometryWarpSampler;
 use crate::image_processing::GpuContext;
 use crate::image_processing::RenderRequest;
 use crate::image_processing::get_all_adjustments_from_json;
@@ -25,11 +23,10 @@ use crate::lut_processing::get_or_load_lut;
 use crate::mask_generation::MaskDefinition;
 use crate::mask_generation::RangeMaskSource;
 use crate::mask_generation::generate_mask_bitmap;
-use crate::mask_generation::prepare_range_mask_source_image;
+use crate::mask_generation::prepare_range_mask_sampler;
 use crate::render_strategy::RenderTier;
 use image::DynamicImage;
 use image::GenericImageView;
-#[cfg(not(target_os = "android"))]
 use little_exif::metadata::Metadata as ExifMetadata;
 use serde_json::Value;
 use std::borrow::Cow;
@@ -39,14 +36,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+#[cfg(not(target_os = "android"))]
+use super::preserve_existing_export_permissions;
 use super::{
     ExportSettings, apply_export_resize_and_watermark, calculate_resize_target,
-    ensure_export_not_cancelled,
-};
-#[cfg(not(target_os = "android"))]
-use super::{
     create_temporary_export, encode_streaming_jpeg, encode_streaming_png, encode_streaming_tiff,
-    preserve_existing_export_permissions, transform_streaming_rgba_rows,
+    ensure_export_not_cancelled, transform_streaming_rgba_rows,
 };
 
 pub(super) enum PreparedExportSource<'a> {
@@ -82,13 +77,24 @@ pub(super) fn can_stream_geometry_output(
     adjustments: &Value,
     geometry_params: &crate::image_processing::GeometryParams,
 ) -> bool {
+    let fine_rotation_is_zero = adjustments["rotation"]
+        .as_f64()
+        .unwrap_or(0.0)
+        .rem_euclid(360.0)
+        == 0.0;
+    let lens_blur_enabled = adjustments["lensBlurEnabled"].as_bool().unwrap_or(false);
+    if !fine_rotation_is_zero || lens_blur_enabled {
+        return false;
+    }
+    let orientation_steps = adjustments["orientationSteps"].as_u64().unwrap_or(0) as u8;
+    let flip_horizontal = adjustments["flipHorizontal"].as_bool().unwrap_or(false);
+    let flip_vertical = adjustments["flipVertical"].as_bool().unwrap_or(false);
+    let has_crop = adjustments.get("crop").is_some_and(|v| !v.is_null());
     !is_geometry_identity(geometry_params)
-        && adjustments["rotation"]
-            .as_f64()
-            .unwrap_or(0.0)
-            .rem_euclid(360.0)
-            == 0.0
-        && !adjustments["lensBlurEnabled"].as_bool().unwrap_or(false)
+        || matches!(orientation_steps, 1..=3)
+        || flip_horizontal
+        || flip_vertical
+        || has_crop
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -155,10 +161,12 @@ fn prepare_export_render<'a>(
         img_h
     );
 
-    let range_source_image = prepare_range_mask_source_image(base_image, is_raw, &mask_definitions);
-    let range_source = range_source_image.as_deref().map(|image| {
-        GeometryWarpSampler::new(image, get_geometry_params_from_json(js_adjustments))
-    });
+    let range_source = prepare_range_mask_sampler(
+        base_image,
+        is_raw,
+        &mask_definitions,
+        get_geometry_params_from_json(js_adjustments),
+    );
     let mask_bitmaps: Vec<SharedMaskBitmap> = mask_definitions
         .iter()
         .filter_map(|def| {
@@ -238,7 +246,6 @@ fn process_image_for_export_pipeline(
     )
 }
 
-#[cfg(not(target_os = "android"))]
 #[derive(Clone, Copy)]
 pub(super) enum StreamingExportMetadata<'a> {
     None,
@@ -246,7 +253,6 @@ pub(super) enum StreamingExportMetadata<'a> {
     TiffDirectories(&'a ExifMetadata),
 }
 
-#[cfg(not(target_os = "android"))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn encode_streaming_rgba_rows<F>(
     output: &mut fs::File,
@@ -314,7 +320,6 @@ where
     }
 }
 
-#[cfg(not(target_os = "android"))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn process_and_save_streaming_export(
     path: &str,
@@ -438,16 +443,33 @@ pub(super) fn process_and_save_streaming_export(
         .flush()
         .map_err(|error| format!("Failed to flush temporary export: {error}"))?;
     ensure_export_not_cancelled(cancellation_token)?;
-    ensure_export_not_cancelled(cancellation_token)?;
-    preserve_existing_export_permissions(&temporary, output_path)?;
 
-    temporary.persist(output_path).map_err(|error| {
-        format!(
-            "Failed to atomically publish streamed export '{}': {}",
-            output_path.display(),
-            error.error
-        )
-    })?;
+    #[cfg(target_os = "android")]
+    {
+        let file_name = output_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| "Missing Android export file name".to_string())?;
+        crate::android_integration::save_file_to_android_gallery(
+            file_name,
+            super::mime_type_for_extension(output_format),
+            temporary.path(),
+        )?;
+        drop(temporary);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        preserve_existing_export_permissions(&temporary, output_path)?;
+
+        temporary.persist(output_path).map_err(|error| {
+            format!(
+                "Failed to atomically publish streamed export '{}': {}",
+                output_path.display(),
+                error.error
+            )
+        })?;
+    }
     Ok(())
 }
 

@@ -76,6 +76,7 @@ pub(super) enum GeometryPixelSource<'a> {
 }
 
 impl<'a> GeometryPixelSource<'a> {
+    #[cfg(test)]
     pub(super) fn new(image: &'a DynamicImage) -> Self {
         match image {
             DynamicImage::ImageRgb32F(source) => Self::Rgb32F(source.as_raw()),
@@ -227,9 +228,23 @@ pub(super) struct GeometrySampleContext<'a> {
     pub(super) src_height: usize,
     pub(super) cx: f32,
     pub(super) cy: f32,
+    pub(super) raw_display_match: bool,
 }
 
 impl GeometrySampleContext<'_> {
+    #[inline(always)]
+    pub(super) fn fetch(&self, pixel: usize, channel: usize) -> f32 {
+        if self.raw_display_match {
+            if channel == 3 {
+                1.0
+            } else {
+                super::raw_default_display_channel(self.source.sample(pixel, channel))
+            }
+        } else {
+            self.source.sample(pixel, channel)
+        }
+    }
+
     #[inline(always)]
     pub(super) fn contains_bilinear_sample(&self, x: f32, y: f32) -> bool {
         x.is_finite()
@@ -262,10 +277,10 @@ impl GeometrySampleContext<'_> {
         let one_minus_wy = 1.0 - wy;
         let row0 = y0 * self.src_width;
         let row1 = row0 + self.src_width;
-        let p00 = self.source.sample(row0 + x0, channel);
-        let p10 = self.source.sample(row0 + x0 + 1, channel);
-        let p01 = self.source.sample(row1 + x0, channel);
-        let p11 = self.source.sample(row1 + x0 + 1, channel);
+        let p00 = self.fetch(row0 + x0, channel);
+        let p10 = self.fetch(row0 + x0 + 1, channel);
+        let p01 = self.fetch(row1 + x0, channel);
+        let p11 = self.fetch(row1 + x0 + 1, channel);
         let top = p00 * one_minus_wx + p10 * wx;
         let bottom = p01 * one_minus_wx + p11 * wx;
         top * one_minus_wy + bottom * wy

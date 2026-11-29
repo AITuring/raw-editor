@@ -148,7 +148,6 @@ fn composite_visible_patches(
     current_adjustments: &Value,
     visible_patches: &[&Value],
 ) -> Result<DynamicImage> {
-
     let (base_w, base_h) = base_image.dimensions();
 
     struct DecodedPatch {

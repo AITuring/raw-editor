@@ -567,7 +567,6 @@ pub(crate) fn export_metadata_tiff_payload(
     Ok(Some(encoded[TIFF_PAYLOAD_OFFSET..].to_vec()))
 }
 
-#[cfg(not(target_os = "android"))]
 pub(crate) fn export_metadata_for_streaming_tiff(
     original_path_str: &str,
     keep_metadata: bool,

@@ -24,6 +24,8 @@ const mainShader = read('src-tauri/src/shaders/shader.wgsl');
 const maskGeneration = read('src-tauri/src/mask_generation.rs');
 const aiProcessing = read('src-tauri/src/ai_processing.rs');
 const culling = read('src-tauri/src/culling.rs');
+const lensBlur = read('src-tauri/src/lens_blur.rs');
+const androidIntegration = read('src-tauri/src/android_integration.rs');
 const packageJson = JSON.parse(read('package.json'));
 
 for (const tier of ['rapidPreview', 'halfResolutionEdit', 'fullResolutionRoi', 'fullResolutionExport']) {
@@ -51,10 +53,14 @@ assert.ok(
   'slider must notify the preview scheduler before its first drag value change',
 );
 assert.match(appState, /render_tier: Option<RenderTier>/);
-assert.match(appState, /pub type RangeMaskSourceCache/);
-assert.match(appState, /range_mask_source_cache: Mutex<Option<RangeMaskSourceCache>>/);
-assert.match(cacheUtils, /state\.range_mask_source_cache\.lock\(\)/);
-assert.match(imageLoader, /state\.range_mask_source_cache\.lock\(\)\.unwrap\(\)/);
+assert.doesNotMatch(
+  appState,
+  /RangeMaskSourceCache|range_mask_source_cache/,
+  'range mask source cache must stay retired; RAW default display is fused on the fly',
+);
+assert.doesNotMatch(cacheUtils, /range_mask_source_cache/);
+assert.doesNotMatch(imageLoader, /range_mask_source_cache/);
+assert.doesNotMatch(lib, /range_mask_source_cache/);
 assert.match(lib, /resolve_preview_render_tier\(/);
 const processPreviewStart = lib.indexOf('fn process_preview_job(');
 const processPreviewEnd = lib.indexOf('fn start_analytics_worker(', processPreviewStart);
@@ -189,7 +195,7 @@ assert.match(exportProcessing, /StreamedGeometry\(Box<GeometryWarpRows/);
 assert.match(exportProcessing, /fn can_stream_geometry_output/);
 assert.match(exportProcessing, /GeometryWarpRows::try_new_transformed_borrowed/);
 assert.match(exportProcessing, /prepared\.source\.gpu_input\(\)/);
-assert.match(exportProcessing, /GeometryWarpSampler::new/);
+assert.match(exportProcessing, /prepare_range_mask_sampler/);
 const canStreamGeometryStart = exportProcessing.indexOf('fn can_stream_geometry_output(');
 const canStreamGeometryEnd = exportProcessing.indexOf('\nfn prepare_export_render', canStreamGeometryStart);
 assert.ok(canStreamGeometryStart >= 0 && canStreamGeometryEnd > canStreamGeometryStart);
@@ -199,17 +205,38 @@ assert.doesNotMatch(
   'range masks must not disable streamed geometry output',
 );
 
+assert.match(imageProcessing, /pub fn raw_default_display_channel\(/);
+assert.match(imageProcessing, /pub fn new_with_raw_display\(/);
 assert.match(maskGeneration, /pub trait RangeMaskSource: Sync/);
 assert.match(maskGeneration, /impl RangeMaskSource for DynamicImage/);
 assert.match(maskGeneration, /impl RangeMaskSource for GeometryWarpSampler/);
 assert.match(maskGeneration, /pub fn resolve_range_mask_source_image/);
+assert.match(maskGeneration, /pub fn prepare_range_mask_sampler/);
+assert.match(maskGeneration, /GeometryWarpSampler::new_with_raw_display/);
 assert.match(maskGeneration, /RangeMaskCoordinateMapper/);
 assert.match(maskGeneration, /source\.sample_rgba8_points/);
 assert.match(maskGeneration, /calculate_geometry_hash\(adjustments\)\.hash/);
-assert.match(maskGeneration, /state\.full_warped_cache\.lock\(\)/);
-assert.doesNotMatch(maskGeneration, /resolve_warped_image_for_masks/);
-assert.match(lib, /range_mask_source_cache[\s\S]*?cache\.take\(\)/);
-assert.match(lib, /\*range_source_cache = None/);
+assert.doesNotMatch(maskGeneration, /state\.full_warped_cache\.lock\(\)/);
+assert.doesNotMatch(maskGeneration, /resolve_warped_image_for_masks|prepare_range_mask_source_image/);
+
+assert.match(lensBlur, /enum LensBlurSource/);
+assert.match(lensBlur, /fn select_dof_working_downsample\(/);
+assert.match(lensBlur, /MAX_WORKING_PIXELS/);
+assert.doesNotMatch(lensBlur, /let orig = buf\.to_vec\(\)/);
+
+assert.match(androidIntegration, /ANDROID_MEDIA_STORE_CHUNK_BYTES: usize = 64 \* 1024/);
+assert.match(androidIntegration, /pub fn save_file_to_android_gallery\(/);
+assert.match(androidIntegration, /set_byte_array_region/);
+assert.doesNotMatch(
+  androidIntegration,
+  /byte_array_from_slice/,
+  'Android MediaStore writes must stream in 64KiB JNI chunks rather than copying the full file onto the JVM heap',
+);
+assert.doesNotMatch(
+  exportProcessing,
+  /Android exports do not select the filesystem streaming path/,
+  'Android JPEG/PNG/TIFF exports must share the row-streaming pipeline',
+);
 
 assert.match(exportProcessing, /supports_streaming_export/);
 assert.match(exportProcessing, /encode_streaming_jpeg/);

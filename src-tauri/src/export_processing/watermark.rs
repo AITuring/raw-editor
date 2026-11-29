@@ -6,9 +6,7 @@
 use image::DynamicImage;
 use image::GenericImageView;
 use image::ImageFormat;
-#[cfg(not(target_os = "android"))]
 use image::Pixel;
-#[cfg(not(target_os = "android"))]
 use image::Rgba;
 use image::RgbaImage;
 use image::imageops;
@@ -285,7 +283,6 @@ pub(crate) fn apply_export_resize_and_watermark(
     Ok(image)
 }
 
-#[cfg(not(target_os = "android"))]
 impl PreparedWatermark {
     pub(super) fn row_intersection(&self, base_width: u32, row_y: u32) -> Option<(u32, u32, u32)> {
         let watermark_y = i64::from(row_y) - self.y;

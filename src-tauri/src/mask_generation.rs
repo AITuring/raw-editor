@@ -4,7 +4,6 @@ use image::{DynamicImage, GenericImageView, ImageFormat, Rgba, RgbaImage};
 #[cfg(test)]
 use image::{GrayImage, Luma};
 use serde_json::Value;
-use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::io::Cursor;
@@ -12,9 +11,9 @@ use std::sync::Arc; // Required for parallel rasterization
 use tauri::ipc::Response;
 
 use crate::app_state::{AppState, SharedMaskBitmap};
-use crate::image_processing::{
-    GeometryWarpSampler, apply_cpu_default_raw_processing, get_geometry_params_from_json,
-};
+#[cfg(test)]
+use crate::image_processing::apply_cpu_default_raw_processing;
+use crate::image_processing::{GeometryParams, GeometryWarpSampler, get_geometry_params_from_json};
 #[cfg(test)]
 use crate::render_strategy::GPU_TILE_SIZE;
 
@@ -107,21 +106,24 @@ impl RangeMaskSource for GeometryWarpSampler<'_> {
     }
 }
 
-pub fn prepare_range_mask_source_image<'a>(
+/// Prepares an on-demand borrowed geometry sampler for color/luminance range masks.
+///
+/// RAW sources evaluate `raw_default_display_channel` pointwise inside the sampler
+/// without cloning or caching a second full-resolution RGB32F frame.
+pub fn prepare_range_mask_sampler<'a>(
     image: &'a DynamicImage,
     is_raw: bool,
     masks: &[MaskDefinition],
-) -> Option<Cow<'a, DynamicImage>> {
+    geometry_params: GeometryParams,
+) -> Option<GeometryWarpSampler<'a>> {
     if !masks.iter().any(MaskDefinition::requires_range_source) {
         return None;
     }
-    if !is_raw {
-        return Some(Cow::Borrowed(image));
-    }
-
-    let mut display_image = image.clone();
-    apply_cpu_default_raw_processing(&mut display_image);
-    Some(Cow::Owned(display_image))
+    Some(GeometryWarpSampler::new_with_raw_display(
+        image,
+        geometry_params,
+        is_raw,
+    ))
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
@@ -220,9 +222,13 @@ pub fn generate_mask_overlay(
     });
     let range_source = js_adjustments
         .as_ref()
-        .zip(range_source_image.as_deref())
-        .map(|(adjustments, image)| {
-            GeometryWarpSampler::new(image, get_geometry_params_from_json(adjustments))
+        .zip(range_source_image.as_ref())
+        .map(|(adjustments, (image, is_raw))| {
+            GeometryWarpSampler::new_with_raw_display(
+                image.as_ref(),
+                get_geometry_params_from_json(adjustments),
+                *is_raw,
+            )
         });
 
     if let Some(gray_mask) = generate_mask_bitmap(
@@ -256,31 +262,11 @@ pub fn generate_mask_overlay(
 pub fn resolve_range_mask_source_image(
     state: &tauri::State<AppState>,
     masks: &[MaskDefinition],
-) -> Option<Arc<DynamicImage>> {
+) -> Option<(Arc<DynamicImage>, bool)> {
     if !masks.iter().any(MaskDefinition::requires_range_source) {
         return None;
     }
-
-    let (base_image, is_raw) = crate::get_original_image(state).ok()?;
-    if !is_raw {
-        return Some(base_image);
-    }
-
-    if let Ok(mut full_warped_cache) = state.full_warped_cache.lock() {
-        *full_warped_cache = None;
-    }
-    let mut cache = state.range_mask_source_cache.lock().ok()?;
-    if let Some((cached_base, cached_source)) = cache.as_ref()
-        && Arc::ptr_eq(cached_base, &base_image)
-    {
-        return Some(Arc::clone(cached_source));
-    }
-
-    let mut display_image = base_image.as_ref().clone();
-    apply_cpu_default_raw_processing(&mut display_image);
-    let display_image = Arc::new(display_image);
-    *cache = Some((base_image, Arc::clone(&display_image)));
-    Some(display_image)
+    crate::get_original_image(state).ok()
 }
 
 pub fn get_cached_or_generate_mask(
@@ -318,9 +304,13 @@ pub fn get_cached_or_generate_mask(
     }
 
     let range_source_image = resolve_range_mask_source_image(state, std::slice::from_ref(def));
-    let range_source = range_source_image
-        .as_deref()
-        .map(|image| GeometryWarpSampler::new(image, get_geometry_params_from_json(adjustments)));
+    let range_source = range_source_image.as_ref().map(|(image, is_raw)| {
+        GeometryWarpSampler::new_with_raw_display(
+            image.as_ref(),
+            get_geometry_params_from_json(adjustments),
+            *is_raw,
+        )
+    });
 
     let generated = generate_mask_bitmap(
         def,

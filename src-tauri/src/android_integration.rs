@@ -9,7 +9,44 @@ use ndk_context::android_context;
 #[cfg(target_os = "android")]
 use std::fs;
 #[cfg(target_os = "android")]
-use std::path::PathBuf;
+use std::io::{Cursor, Read};
+#[cfg(target_os = "android")]
+use std::path::{Path, PathBuf};
+
+/// Fixed chunk size used when streaming exported bytes across JNI into an
+/// Android `MediaStore` `OutputStream` so large exports never allocate a
+/// full-file `byte[]` copy on the JVM heap.
+#[cfg(any(target_os = "android", test))]
+pub const ANDROID_MEDIA_STORE_CHUNK_BYTES: usize = 64 * 1024;
+
+#[cfg(any(target_os = "android", test))]
+fn copy_reader_in_chunks<R, F>(
+    reader: &mut R,
+    chunk_bytes: usize,
+    mut write_chunk: F,
+) -> Result<u64, String>
+where
+    R: std::io::Read,
+    F: FnMut(&[u8]) -> Result<(), String>,
+{
+    let chunk_size = chunk_bytes.max(1);
+    let mut buffer = vec![0u8; chunk_size];
+    let mut total_written = 0u64;
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read_len) => {
+                write_chunk(&buffer[..read_len])?;
+                total_written += read_len as u64;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => {
+                return Err(format!("Failed to read Android export stream: {error}"));
+            }
+        }
+    }
+    Ok(total_written)
+}
 #[cfg(target_os = "android")]
 static INIT_NDK_CONTEXT: std::sync::Once = std::sync::Once::new();
 #[cfg(target_os = "android")]
@@ -440,12 +477,12 @@ pub fn delete_android_media_store_item(
 }
 
 #[cfg(target_os = "android")]
-pub fn save_bytes_to_android_media_store(
+fn save_reader_to_android_media_store<R: Read>(
     file_name: &str,
     mime_type: &str,
     relative_path: &str,
     collection_class: &str,
-    bytes: &[u8],
+    reader: &mut R,
 ) -> Result<(), String> {
     let vm = unsafe { JavaVM::from_raw(android_context().vm().cast()) }
         .map_err(|e| format!("Failed to access Android JVM: {}", e))?;
@@ -506,11 +543,27 @@ pub fn save_bytes_to_android_media_store(
     }
 
     let write_result = (|| -> Result<(), String> {
-        let byte_array = env
-            .byte_array_from_slice(bytes)
+        let java_buffer = env
+            .new_byte_array(ANDROID_MEDIA_STORE_CHUNK_BYTES as i32)
             .map_err(|e| map_android_jni_error(&mut env, e))?;
-        env.call_method(&output_stream, "write", "([B)V", &[(&byte_array).into()])
+        copy_reader_in_chunks(reader, ANDROID_MEDIA_STORE_CHUNK_BYTES, |chunk| {
+            let chunk_len = i32::try_from(chunk.len())
+                .map_err(|_| "Android export chunk exceeds JNI array bounds".to_string())?;
+            env.set_byte_array_region(&java_buffer, 0, bytemuck::cast_slice::<u8, i8>(chunk))
+                .map_err(|e| map_android_jni_error(&mut env, e))?;
+            env.call_method(
+                &output_stream,
+                "write",
+                "([BII)V",
+                &[
+                    (&java_buffer).into(),
+                    JValue::from(0_i32),
+                    JValue::from(chunk_len),
+                ],
+            )
             .map_err(|e| map_android_jni_error(&mut env, e))?;
+            Ok(())
+        })?;
         env.call_method(&output_stream, "flush", "()V", &[])
             .map_err(|e| map_android_jni_error(&mut env, e))?;
         Ok(())
@@ -547,6 +600,47 @@ pub fn save_bytes_to_android_media_store(
 }
 
 #[cfg(target_os = "android")]
+pub fn save_bytes_to_android_media_store(
+    file_name: &str,
+    mime_type: &str,
+    relative_path: &str,
+    collection_class: &str,
+    bytes: &[u8],
+) -> Result<(), String> {
+    let mut cursor = Cursor::new(bytes);
+    save_reader_to_android_media_store(
+        file_name,
+        mime_type,
+        relative_path,
+        collection_class,
+        &mut cursor,
+    )
+}
+
+#[cfg(target_os = "android")]
+pub fn save_file_to_android_media_store(
+    file_name: &str,
+    mime_type: &str,
+    relative_path: &str,
+    collection_class: &str,
+    file_path: &Path,
+) -> Result<(), String> {
+    let mut file = fs::File::open(file_path).map_err(|error| {
+        format!(
+            "Failed to open staged Android export '{}': {error}",
+            file_path.display()
+        )
+    })?;
+    save_reader_to_android_media_store(
+        file_name,
+        mime_type,
+        relative_path,
+        collection_class,
+        &mut file,
+    )
+}
+
+#[cfg(target_os = "android")]
 pub fn save_image_bytes_to_android_gallery(
     file_name: &str,
     mime_type: &str,
@@ -558,6 +652,21 @@ pub fn save_image_bytes_to_android_gallery(
         "Pictures/RAW Editor",
         "android/provider/MediaStore$Images$Media",
         bytes,
+    )
+}
+
+#[cfg(target_os = "android")]
+pub fn save_file_to_android_gallery(
+    file_name: &str,
+    mime_type: &str,
+    file_path: &Path,
+) -> Result<(), String> {
+    save_file_to_android_media_store(
+        file_name,
+        mime_type,
+        "Pictures/RAW Editor",
+        "android/provider/MediaStore$Images$Media",
+        file_path,
     )
 }
 
@@ -574,6 +683,49 @@ pub fn save_file_bytes_to_android_downloads(
         "android/provider/MediaStore$Downloads",
         bytes,
     )
+}
+
+#[cfg(target_os = "android")]
+pub fn get_android_export_temp_dir() -> Result<PathBuf, String> {
+    let vm = unsafe { JavaVM::from_raw(android_context().vm().cast()) }
+        .map_err(|e| format!("Failed to access Android JVM: {}", e))?;
+    let mut env = vm
+        .attach_current_thread()
+        .map_err(|e| format!("Failed to attach current thread: {}", e))?;
+
+    let context = env
+        .new_local_ref(unsafe { JObject::from_raw(android_context().context().cast()) })
+        .map_err(|e| map_android_jni_error(&mut env, e))?;
+
+    let cache_dir_obj = env
+        .call_method(&context, "getCacheDir", "()Ljava/io/File;", &[])
+        .and_then(|v| v.l())
+        .map_err(|e| map_android_jni_error(&mut env, e))?;
+
+    if cache_dir_obj.is_null() {
+        return Err("Android application cache directory is unavailable".to_string());
+    }
+
+    let path_jstring = env
+        .call_method(
+            &cache_dir_obj,
+            "getAbsolutePath",
+            "()Ljava/lang/String;",
+            &[],
+        )
+        .and_then(|v| v.l())
+        .map_err(|e| map_android_jni_error(&mut env, e))?;
+
+    let path: String = env
+        .get_string(&path_jstring.into())
+        .map_err(|e| map_android_jni_error(&mut env, e))?
+        .into();
+
+    let export_tmp = PathBuf::from(path).join("export-tmp");
+    if !export_tmp.exists() {
+        fs::create_dir_all(&export_tmp).map_err(|e| e.to_string())?;
+    }
+    Ok(export_tmp)
 }
 
 #[cfg(target_os = "android")]
@@ -624,4 +776,67 @@ pub fn get_android_internal_library_root() -> Result<PathBuf, String> {
         fs::create_dir_all(&library_dir).map_err(|e| e.to_string())?;
     }
     Ok(library_dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ANDROID_MEDIA_STORE_CHUNK_BYTES, copy_reader_in_chunks};
+    use std::io::Cursor;
+
+    #[test]
+    fn chunked_android_media_store_copy_bounds_chunk_size_and_preserves_bytes() {
+        assert_eq!(ANDROID_MEDIA_STORE_CHUNK_BYTES, 64 * 1024);
+        let payload: Vec<u8> = (0..(ANDROID_MEDIA_STORE_CHUNK_BYTES * 2 + 137))
+            .map(|i| ((i * 31 + 7) & 0xff) as u8)
+            .collect();
+        let mut cursor = Cursor::new(payload.as_slice());
+        let mut collected = Vec::new();
+        let mut chunk_lengths = Vec::new();
+
+        let written =
+            copy_reader_in_chunks(&mut cursor, ANDROID_MEDIA_STORE_CHUNK_BYTES, |chunk| {
+                assert!(!chunk.is_empty());
+                assert!(chunk.len() <= ANDROID_MEDIA_STORE_CHUNK_BYTES);
+                chunk_lengths.push(chunk.len());
+                collected.extend_from_slice(chunk);
+                Ok(())
+            })
+            .expect("chunked copy should succeed");
+
+        assert_eq!(written as usize, payload.len());
+        assert_eq!(
+            chunk_lengths,
+            vec![
+                ANDROID_MEDIA_STORE_CHUNK_BYTES,
+                ANDROID_MEDIA_STORE_CHUNK_BYTES,
+                137,
+            ]
+        );
+        assert_eq!(collected, payload);
+
+        let mut empty = Cursor::new(&[][..]);
+        let mut calls = 0usize;
+        let empty_written =
+            copy_reader_in_chunks(&mut empty, ANDROID_MEDIA_STORE_CHUNK_BYTES, |_| {
+                calls += 1;
+                Ok(())
+            })
+            .expect("empty copy should succeed");
+        assert_eq!(empty_written, 0);
+        assert_eq!(calls, 0);
+
+        let mut failing_cursor = Cursor::new(payload.as_slice());
+        let mut seen = 0usize;
+        let err =
+            copy_reader_in_chunks(&mut failing_cursor, ANDROID_MEDIA_STORE_CHUNK_BYTES, |_| {
+                seen += 1;
+                if seen == 2 {
+                    return Err("simulated JNI write failure".to_string());
+                }
+                Ok(())
+            })
+            .expect_err("mid-stream error must propagate");
+        assert!(err.contains("simulated JNI write failure"));
+        assert_eq!(seen, 2);
+    }
 }

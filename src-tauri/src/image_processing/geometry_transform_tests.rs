@@ -1089,3 +1089,120 @@ fn inverse_transform_mask_native_gray_matches_legacy_pipeline() {
         );
     }
 }
+
+#[test]
+fn geometry_warp_rows_borrows_non_float_formats_zero_copy() {
+    let base = coordinate_gradient(41, 29);
+    let variants = [
+        DynamicImage::ImageRgb8(base.to_rgb8()),
+        DynamicImage::ImageRgba8(base.to_rgba8()),
+        DynamicImage::ImageRgb16(base.to_rgb16()),
+        DynamicImage::ImageRgba16(base.to_rgba16()),
+        DynamicImage::ImageLuma8(base.to_luma8()),
+        DynamicImage::ImageLuma16(base.to_luma16()),
+    ];
+    let params = GeometryParams {
+        distortion: 16.0,
+        vertical: 12.0,
+        horizontal: -9.0,
+        ..GeometryParams::default()
+    };
+    let crop =
+        serde_json::json!({ "unit": "px", "x": 3.0, "y": 2.0, "width": 20.0, "height": 28.0 });
+
+    for variant in &variants {
+        let rows =
+            GeometryWarpRows::try_new_transformed_borrowed(variant, params, 1, true, false, &crop)
+                .expect("all DynamicImage variants must be borrowable by GeometryWarpRows");
+        assert_eq!(rows.context.source.conversion_bytes(), 0);
+
+        let warped = warp_image_geometry(variant, params);
+        let oriented = apply_coarse_rotation(warped, 1);
+        let flipped = apply_flip(oriented, true, false);
+        let expected = apply_crop(flipped, &crop).into_owned().to_rgba32f();
+
+        assert_eq!(rows.dimensions(), expected.dimensions());
+        let (w, h) = rows.dimensions();
+        let stride = w as usize * 4;
+        let mut band = vec![half::f16::ZERO; stride * h as usize];
+        rows.write_rgba16f_band(0, h, stride, &mut band)
+            .expect("write band for non-float variant");
+        for (actual, &exp) in band.iter().zip(expected.as_raw().iter()) {
+            assert_eq!(
+                actual.to_bits(),
+                half::f16::from_f32(exp).to_bits(),
+                "non-float borrowed GeometryWarpRows diverged from reference"
+            );
+        }
+    }
+}
+
+#[test]
+fn geometry_warp_rows_identity_orthogonal_matches_materialized_with_zero_checkpoints() {
+    let base = coordinate_gradient(37, 25);
+    let rgb16 = DynamicImage::ImageRgb16(base.to_rgb16());
+    let cases = [
+        (1u8, false, false, serde_json::Value::Null),
+        (2u8, true, false, serde_json::Value::Null),
+        (3u8, false, true, serde_json::Value::Null),
+        (0u8, true, true, serde_json::Value::Null),
+        (
+            1u8,
+            true,
+            true,
+            serde_json::json!({ "unit": "px", "x": 2.0, "y": 4.0, "width": 23.0, "height": 33.0 }),
+        ),
+        (
+            0u8,
+            false,
+            false,
+            serde_json::json!({ "unit": "px", "x": 5.0, "y": 3.0, "width": 32.0, "height": 22.0 }),
+        ),
+    ];
+
+    for (steps, flip_h, flip_v, crop) in cases {
+        let rows = GeometryWarpRows::try_new_transformed_borrowed(
+            &rgb16,
+            GeometryParams::default(),
+            steps,
+            flip_h,
+            flip_v,
+            &crop,
+        )
+        .expect("pure orthogonal transform must stream via GeometryWarpRows");
+        assert_eq!(
+            rows.checkpoint_bytes(),
+            0,
+            "identity geometry must not allocate row checkpoints"
+        );
+
+        let oriented = apply_coarse_rotation(&rgb16, steps);
+        let flipped = apply_flip(oriented, flip_h, flip_v);
+        let expected = if crop.is_null() {
+            flipped.into_owned().to_rgba32f()
+        } else {
+            apply_crop(flipped, &crop).into_owned().to_rgba32f()
+        };
+
+        assert_eq!(rows.dimensions(), expected.dimensions());
+        let materialized = rows.materialize().to_rgba32f();
+        assert_eq!(
+            materialized.as_raw(),
+            expected.as_raw(),
+            "materialize mismatch for steps={steps} flip=({flip_h},{flip_v}) crop={crop}"
+        );
+
+        let (w, h) = rows.dimensions();
+        let stride = w as usize * 4;
+        let mut band = vec![half::f16::ZERO; stride * h as usize];
+        rows.write_rgba16f_band(0, h, stride, &mut band)
+            .expect("write band for pure orthogonal transform");
+        for (actual, &exp) in band.iter().zip(expected.as_raw().iter()) {
+            assert_eq!(
+                actual.to_bits(),
+                half::f16::from_f32(exp).to_bits(),
+                "band mismatch for steps={steps} flip=({flip_h},{flip_v}) crop={crop}"
+            );
+        }
+    }
+}

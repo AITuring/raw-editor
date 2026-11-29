@@ -71,12 +71,12 @@ pub use downscale::downscale_f32_image;
 
 mod geometry_sampling;
 
-#[cfg(test)]
-use geometry_sampling::{GeometrySampleData, interpolate_pixel};
 use geometry_sampling::{
     GeometryPixelSource, GeometrySampleContext, GeometryWarpBufferPlan, interpolate_geometry_pixel,
     interpolate_pixel_with_tca,
 };
+#[cfg(test)]
+use geometry_sampling::{GeometrySampleData, interpolate_pixel};
 
 mod geometry_projection;
 
@@ -110,7 +110,8 @@ mod color_transforms;
 use color_transforms::calculate_agx_matrices;
 pub use color_transforms::{
     apply_cpu_agx_tonemap, apply_cpu_default_raw_processing, apply_linear_to_srgb,
-    apply_srgb_to_linear, resolve_tonemapper_override, resolve_tonemapper_override_from_handle,
+    apply_srgb_to_linear, raw_default_display_channel, resolve_tonemapper_override,
+    resolve_tonemapper_override_from_handle,
 };
 
 mod adjustments;

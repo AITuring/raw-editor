@@ -70,8 +70,12 @@ pub async fn generate_manual_cleanup_patch(
 
     let range_source_image =
         resolve_range_mask_source_image(&state, std::slice::from_ref(&mask_def_for_generation));
-    let range_source = range_source_image.as_deref().map(|image| {
-        GeometryWarpSampler::new(image, get_geometry_params_from_json(&current_adjustments))
+    let range_source = range_source_image.as_ref().map(|(image, raw)| {
+        GeometryWarpSampler::new_with_raw_display(
+            image.as_ref(),
+            get_geometry_params_from_json(&current_adjustments),
+            *raw,
+        )
     });
 
     let mask_bitmap = generate_mask_bitmap(
@@ -384,8 +388,12 @@ pub async fn invoke_generative_replace_with_mask_def(
 
     let range_source_image =
         resolve_range_mask_source_image(&state, std::slice::from_ref(&mask_def_for_generation));
-    let range_source = range_source_image.as_deref().map(|image| {
-        GeometryWarpSampler::new(image, get_geometry_params_from_json(&current_adjustments))
+    let range_source = range_source_image.as_ref().map(|(image, raw)| {
+        GeometryWarpSampler::new_with_raw_display(
+            image.as_ref(),
+            get_geometry_params_from_json(&current_adjustments),
+            *raw,
+        )
     });
 
     let mask_bitmap = generate_mask_bitmap(

@@ -189,10 +189,10 @@ impl GeometryRowCheckpoints {
 
 /// A borrowed, row/band-addressable geometry result for the full-resolution export path.
 ///
-/// The source must already use float RGB/RGBA storage. Orthogonal orientation and flips are
-/// applied as exact coordinate permutations before the transformed crop is selected. Fine
-/// rotation and other transforms that require a second resampling pass deliberately use the
-/// materialized fallback.
+/// All `DynamicImage` storage variants are borrowed directly via `GeometryPixelSource::borrowed`.
+/// Orthogonal orientation, flips and crop are applied as exact coordinate permutations (including
+/// pure orthogonal transforms with identity geometry). Fine rotation and lens blur continue to
+/// use the materialized fallback until single-pass composition lands.
 pub struct GeometryWarpRows<'a> {
     pub(super) context: GeometryWarpContext<'a>,
     pub(super) transform: GeometryOrthogonalTransform,
@@ -210,17 +210,11 @@ impl<'a> GeometryWarpRows<'a> {
         flip_vertical: bool,
         crop_value: &Value,
     ) -> Option<Self> {
-        if !matches!(
-            image,
-            DynamicImage::ImageRgb32F(_) | DynamicImage::ImageRgba32F(_)
-        ) {
-            return None;
-        }
         let (width, height) = image.dimensions();
         let mask_crop_offset = serde_json::from_value::<Crop>(crop_value.clone())
             .map(|crop| (crop.x as f32, crop.y as f32))
             .unwrap_or((0.0, 0.0));
-        let context = GeometryWarpContext::new(image, params);
+        let context = GeometryWarpContext::new_borrowed(image, params);
         let transform = GeometryOrthogonalTransform::new(
             width,
             height,
@@ -229,7 +223,7 @@ impl<'a> GeometryWarpRows<'a> {
             flip_vertical,
         );
         let (output_width, output_height) = transform.dimensions();
-        let row_checkpoints = if transform.swaps_axes() {
+        let row_checkpoints = if transform.swaps_axes() && !context.is_identity {
             Some(GeometryRowCheckpoints::new(&context)?)
         } else {
             None
@@ -273,10 +267,19 @@ impl<'a> GeometryWarpRows<'a> {
                 let (geometry_x, geometry_y) = self
                     .transform
                     .map_output_to_geometry(self.crop.x + x as u32, output_y);
-                let current_vec = self.exact_row_start(geometry_y, geometry_x);
                 let mut pixel = [0.0_f32; 4];
-                self.context
-                    .sample_pixel(&sample_context, current_vec, &mut pixel);
+                if self.context.is_identity {
+                    self.context.sample_identity_pixel(
+                        &sample_context,
+                        geometry_x,
+                        geometry_y,
+                        &mut pixel,
+                    );
+                } else {
+                    let current_vec = self.exact_row_start(geometry_y, geometry_x);
+                    self.context
+                        .sample_pixel(&sample_context, current_vec, &mut pixel);
+                }
                 for (output, value) in output_pixel.iter_mut().zip(pixel) {
                     *output = f16::from_f32(value);
                 }
@@ -369,14 +372,19 @@ impl<'a> GeometryWarpRows<'a> {
             .enumerate()
             .try_for_each(|(row, output)| {
                 let geometry_y = geometry_y + row as u32;
-                let current_vec = self.exact_row_start(geometry_y, geometry_x);
-                self.context.write_rgba16f_row_from_current(
-                    geometry_y,
-                    geometry_x,
-                    rows as usize,
-                    output,
-                    current_vec,
-                )
+                if self.context.is_identity {
+                    self.context
+                        .write_rgba16f_row(geometry_y, geometry_x, rows as usize, output)
+                } else {
+                    let current_vec = self.exact_row_start(geometry_y, geometry_x);
+                    self.context.write_rgba16f_row_from_current(
+                        geometry_y,
+                        geometry_x,
+                        rows as usize,
+                        output,
+                        current_vec,
+                    )
+                }
             })?;
 
         output[..output_samples]

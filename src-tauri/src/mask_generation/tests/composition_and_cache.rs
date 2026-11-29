@@ -77,7 +77,7 @@ fn shared_mask_cache_keeps_one_60mp_pixel_allocation() {
 }
 
 #[test]
-fn range_mask_source_preparation_borrows_non_raw_and_preserves_raw_display_semantics() {
+fn range_mask_sampler_borrows_and_fuses_raw_display_without_cloning() {
     let source = DynamicImage::ImageRgb32F(image::Rgb32FImage::from_fn(7, 5, |x, y| {
         image::Rgb([
             (x + 1) as f32 / 8.0,
@@ -100,21 +100,38 @@ fn range_mask_source_preparation_borrows_non_raw_and_preserves_raw_display_seman
         )],
     };
 
-    assert!(prepare_range_mask_source_image(&source, false, &[]).is_none());
-    let borrowed =
-        prepare_range_mask_source_image(&source, false, std::slice::from_ref(&range_mask))
-            .expect("non-RAW range masks need a source");
-    assert!(matches!(borrowed, Cow::Borrowed(image) if std::ptr::eq(image, &source)));
+    let identity = GeometryParams::default();
+    let warped = GeometryParams {
+        distortion: 8.0,
+        vertical: 6.0,
+        rotate: 2.0,
+        ..GeometryParams::default()
+    };
 
-    let mut expected = source.clone();
-    apply_cpu_default_raw_processing(&mut expected);
-    let processed =
-        prepare_range_mask_source_image(&source, true, std::slice::from_ref(&range_mask))
-            .expect("RAW range masks need a display source")
-            .into_owned();
-    assert_eq!(processed, expected);
+    assert!(prepare_range_mask_sampler(&source, false, &[], identity).is_none());
+
+    let mut pre_processed_raw = source.clone();
+    apply_cpu_default_raw_processing(&mut pre_processed_raw);
+
+    for params in [identity, warped] {
+        let fused =
+            prepare_range_mask_sampler(&source, true, std::slice::from_ref(&range_mask), params)
+                .expect("RAW range masks need a fused sampler");
+        let reference = GeometryWarpSampler::new(&pre_processed_raw, params);
+
+        let points: Vec<(u32, u32)> = (0..5).flat_map(|y| (0..7).map(move |x| (x, y))).collect();
+        let mut fused_out = vec![Rgba([0, 0, 0, 0]); points.len()];
+        let mut ref_out = vec![Rgba([0, 0, 0, 0]); points.len()];
+        assert!(fused.sample_rgba8_points(&points, &mut fused_out));
+        assert!(reference.sample_rgba8_points(&points, &mut ref_out));
+        assert_eq!(
+            fused_out, ref_out,
+            "fused pointwise RAW display sampler must match pre-processed RAW source bit-for-bit"
+        );
+    }
+
     assert_eq!(
         source, original,
-        "RAW preparation must not mutate the source"
+        "RAW fused sampling must not mutate the source"
     );
 }

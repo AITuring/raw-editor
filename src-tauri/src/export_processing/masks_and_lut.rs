@@ -5,7 +5,6 @@ use crate::app_state::SharedMaskBitmap;
 use crate::apply_all_transformations;
 use crate::cache_utils::calculate_full_job_hash;
 use crate::image_processing::AllAdjustments;
-use crate::image_processing::GeometryWarpSampler;
 use crate::image_processing::GpuContext;
 use crate::image_processing::RenderRequest;
 use crate::image_processing::get_all_adjustments_from_json;
@@ -18,7 +17,7 @@ use crate::lut_processing::get_or_load_lut;
 use crate::mask_generation::MaskDefinition;
 use crate::mask_generation::RangeMaskSource;
 use crate::mask_generation::generate_mask_bitmap;
-use crate::mask_generation::prepare_range_mask_source_image;
+use crate::mask_generation::prepare_range_mask_sampler;
 use image::DynamicImage;
 use image::GenericImageView;
 use image::ImageBuffer;
@@ -75,10 +74,12 @@ pub(super) fn export_masks_for_image(
         .and_then(|m| serde_json::from_value(m.clone()).ok())
         .unwrap_or_default();
 
-    let range_source_image = prepare_range_mask_source_image(base_image, is_raw, &mask_definitions);
-    let range_source = range_source_image.as_deref().map(|image| {
-        GeometryWarpSampler::new(image, get_geometry_params_from_json(js_adjustments))
-    });
+    let range_source = prepare_range_mask_sampler(
+        base_image,
+        is_raw,
+        &mask_definitions,
+        get_geometry_params_from_json(js_adjustments),
+    );
     let mut mask_bitmaps = Vec::with_capacity(mask_definitions.len());
     for definition in &mask_definitions {
         ensure_export_not_cancelled(cancellation_token)?;

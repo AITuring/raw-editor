@@ -4,37 +4,24 @@
 //! encodes the rows as JPEG (mozjpeg) or PNG.
 
 use crate::color_management::srgb_v4_profile;
-#[cfg(not(target_os = "android"))]
 use mozjpeg::ColorSpace as MozjpegColorSpace;
-#[cfg(not(target_os = "android"))]
 use mozjpeg::Compress as MozjpegCompressor;
-#[cfg(not(target_os = "android"))]
 use mozjpeg::Marker as MozjpegMarker;
-#[cfg(not(target_os = "android"))]
 use png::BitDepth;
-#[cfg(not(target_os = "android"))]
 use png::ColorType as PngColorType;
-#[cfg(not(target_os = "android"))]
 use png::Encoder as PngStreamEncoder;
-#[cfg(not(target_os = "android"))]
 use png::Info as PngInfo;
 use std::borrow::Cow;
 use std::fs;
-#[cfg(not(target_os = "android"))]
 use std::io::BufWriter;
 use std::io::Write;
-#[cfg(not(target_os = "android"))]
 use zenresize::Filter as StreamingResizeFilter;
-#[cfg(not(target_os = "android"))]
 use zenresize::PixelDescriptor;
-#[cfg(not(target_os = "android"))]
 use zenresize::ResizeConfig;
-#[cfg(not(target_os = "android"))]
 use zenresize::StreamingResize;
 
 use super::{PreparedWatermark, WatermarkSettings, effective_export_bit_depth, prepare_watermark};
 
-#[cfg(not(target_os = "android"))]
 pub(super) fn validate_streamed_rgba_row(
     row: &[u8],
     width: u32,
@@ -60,7 +47,6 @@ pub(super) fn validate_streamed_rgba_row(
     Ok(())
 }
 
-#[cfg(not(target_os = "android"))]
 pub(super) struct StreamingRowOutput<'a> {
     pub(super) width: u32,
     pub(super) height: u32,
@@ -70,7 +56,6 @@ pub(super) struct StreamingRowOutput<'a> {
     pub(super) sink: &'a mut dyn FnMut(&[u8]) -> Result<(), String>,
 }
 
-#[cfg(not(target_os = "android"))]
 impl<'a> StreamingRowOutput<'a> {
     pub(super) fn new(
         width: u32,
@@ -130,7 +115,6 @@ impl<'a> StreamingRowOutput<'a> {
     }
 }
 
-#[cfg(not(target_os = "android"))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn transform_streaming_rgba_rows<F>(
     source_width: u32,
@@ -210,7 +194,6 @@ where
     output.finish()
 }
 
-#[cfg(not(target_os = "android"))]
 pub(crate) fn encode_streaming_jpeg<F>(
     output: &mut fs::File,
     width: u32,
@@ -303,7 +286,6 @@ where
     .map_err(|_| "Streaming JPEG encoder aborted while processing the image".to_string())?
 }
 
-#[cfg(not(target_os = "android"))]
 pub(super) fn encode_streaming_png<F>(
     output: &mut fs::File,
     width: u32,

@@ -10,7 +10,6 @@ use image::GenericImageView;
 #[cfg(test)]
 use image::ImageFormat;
 #[cfg(test)]
-#[cfg(not(target_os = "android"))]
 use image::Rgba;
 #[cfg(test)]
 use image::RgbaImage;
@@ -20,7 +19,6 @@ use serde_json::Value;
 use tauri::Emitter;
 use tauri::Manager;
 #[cfg(test)]
-#[cfg(not(target_os = "android"))]
 use zenresize::{Filter as StreamingResizeFilter, PixelDescriptor, ResizeConfig};
 
 use crate::AppState;
@@ -80,25 +78,24 @@ mod export_render;
 
 #[cfg(test)]
 use export_render::can_stream_geometry_output;
-#[cfg(not(target_os = "android"))]
 use export_render::process_and_save_streaming_export;
 use export_render::process_image_for_export;
 #[cfg(test)]
-#[cfg(not(target_os = "android"))]
 use export_render::{StreamingExportMetadata, encode_streaming_rgba_rows};
 
 mod file_output;
 
 #[cfg(not(target_os = "android"))]
-use file_output::{create_temporary_export, preserve_existing_export_permissions};
-use file_output::{save_image_with_metadata, set_timestamps_from_exif, supports_streaming_export};
+use file_output::preserve_existing_export_permissions;
+use file_output::{
+    create_temporary_export, save_image_with_metadata, set_timestamps_from_exif,
+    supports_streaming_export,
+};
 
 mod webp_output;
 
-#[cfg(not(target_os = "android"))]
 use webp_output::save_webp_with_bounded_output_with_profile;
 #[cfg(test)]
-#[cfg(not(target_os = "android"))]
 use webp_output::{
     WEBP_OUTPUT_COPY_BUFFER_BYTES, WebpFileWriterContext, WebpPictureGuard,
     check_webp_encoding_progress, rewrite_webp_icc_bounded, save_webp_with_bounded_output,
@@ -106,9 +103,7 @@ use webp_output::{
 
 mod streaming_encoders;
 
-#[cfg(not(target_os = "android"))]
 pub(crate) use streaming_encoders::encode_streaming_jpeg;
-#[cfg(not(target_os = "android"))]
 use streaming_encoders::{
     encode_streaming_png, transform_streaming_rgba_rows, validate_streamed_rgba_row,
 };
@@ -116,12 +111,10 @@ use streaming_encoders::{
 mod tiff_streaming;
 
 #[cfg(test)]
-#[cfg(not(target_os = "android"))]
 pub(crate) use tiff_streaming::encode_streaming_bigtiff_rgb8;
+use tiff_streaming::encode_streaming_tiff;
 #[cfg(not(target_os = "android"))]
-use tiff_streaming::{
-    encode_streaming_tiff, has_writable_tiff_metadata_group, write_tiff_metadata_group,
-};
+use tiff_streaming::{has_writable_tiff_metadata_group, write_tiff_metadata_group};
 
 mod tiff_writers;
 

@@ -375,6 +375,10 @@ flowchart LR
 
 - [ ] 2B.11 候选素材推进到 D3 并入复看队列（线B）
   - 目标：新合同下至少 2 套素材到 D3 并进入复看队列（总数≤3）。
+  - 进度 r1（2026-11-30，冻结 `v1-a9eb7289-r1`，含 2B.14）：快速层仅 `cargo fmt --check` 失败（2B.14 两个文件的导入顺序，已由 `faa877f0` 修正，复查通过），其余 6 项通过；中等层 5/5，TIFF 全不变。
+    - 睡觉45 scale=1：rejected，未到 D3。QG 只差 local-scale 两项，8 个 ROI 中两处 0.900/0.910（世界 [6216,3281] DSC_6469、[2376,3409] DSC_6490，与 2B.10 的 0.899/0.911 基本相同）；tone degraded max 2.463/7 处（2B.10 为 3.336/6）；峰值 RSS 12.07GiB，107 分钟。
+    - 赵佶 scale=1（首次）：rejected，未到 D3。QG 只差 local-scale 两项，8 个 ROI 中五处 0.873–0.926；tone 通过（0.283）；13 站闭环收敛；峰值 RSS 12.78GiB，183 分钟。
+    - 读法：低尺度 ROI 都在图内部，不在右缘带，所以不是 2B.14 的问题。两套的 density 都是 `nonidentity_world_residual` bypass（factor 1.0）；0.25 下 C1 生效时 factor 为 1.38/1.29 且 QG 通过。主要阻断转为 C7（residual-aware 密度规划进生产）。已启动两套的 test-only residual-density 诊断，为 C7 提供依据。
   - 做法：按 2B.10 结果排序候选（预计马远2、睡觉45、李嵩、赵佶），逐套 scale=1 原生运行，以 `run.py` 统一状态判定 D2/D3。达 D3 者：同冻结二进制重跑一次比较 SHA，为 D5 做准备；制作整图 + ≥6 张 1:1 原生裁片复看包并登记复看队列；L0 更新回归矩阵全量层。未达 D3 者写清具体判据回对应区域组，不追加 factor 扫描。
   - 资源：`run`/`exclusive`。依赖：2B.10；复看队列名额（2B.3 关闭兰亭批次后释放）。冲突：无。
   - 测试：每次运行有输入预检、内存门、输出合同记录；`npm run focus-stack-regression:check` 通过。

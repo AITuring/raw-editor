@@ -121,30 +121,13 @@ pub fn get_cached_full_warped_image(
         }
     };
     if let Some(cached_warped) = cached_warped {
-        if let Ok(mut range_source_cache) = state.range_mask_source_cache.lock() {
-            *range_source_cache = None;
-        }
         return Ok(cached_warped);
     }
 
     let (base_arc, is_raw) = get_original_image(state)?;
-    let cached_range_source = if is_raw {
-        state
-            .range_mask_source_cache
-            .lock()
-            .ok()
-            .and_then(|mut cache| cache.take())
-            .and_then(|(cached_base, cached_source)| {
-                Arc::ptr_eq(&cached_base, &base_arc).then_some(cached_source)
-            })
-    } else {
-        None
-    };
-    let mut cow_image = cached_range_source
-        .as_deref()
-        .map_or_else(|| Cow::Borrowed(base_arc.as_ref()), Cow::Borrowed);
+    let mut cow_image = Cow::Borrowed(base_arc.as_ref());
 
-    if is_raw && cached_range_source.is_none() {
+    if is_raw {
         apply_cpu_default_raw_processing(cow_image.to_mut());
     }
 
@@ -154,9 +137,6 @@ pub fn get_cached_full_warped_image(
     {
         let mut cache_lock = state.full_warped_cache.lock().unwrap();
         *cache_lock = Some((geo_hash, Arc::clone(&warped_arc)));
-    }
-    if let Ok(mut range_source_cache) = state.range_mask_source_cache.lock() {
-        *range_source_cache = None;
     }
 
     Ok(warped_arc)

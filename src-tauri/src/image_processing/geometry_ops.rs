@@ -21,13 +21,13 @@ use serde_json::Value;
 use std::borrow::Cow;
 use std::f32::consts::PI;
 
-#[cfg(test)]
-use super::{GeometryParams, interpolate_pixel};
 use super::{
     Crop, IntoCowImage, build_transform_matrices, get_geometry_params_from_json,
     is_geometry_identity, project_geometry_point, resolve_geometry_crop_rect,
     solve_generic_distortion_inv, unproject_geometry_point, warp_image_geometry,
 };
+#[cfg(test)]
+use super::{GeometryParams, interpolate_pixel};
 
 /// Computes the exact `(width, height)` produced by `apply_all_transformations`
 /// without materializing any full-resolution intermediate image.

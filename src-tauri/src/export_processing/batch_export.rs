@@ -28,7 +28,6 @@ use std::sync::atomic::Ordering;
 use tauri::Emitter;
 use tauri::Manager;
 
-#[cfg(not(target_os = "android"))]
 use super::process_and_save_streaming_export;
 use super::{
     ExportAdjustmentsMode, ExportSettings, ExportTaskEventScope, ExportTaskGuard,
@@ -402,7 +401,6 @@ pub(super) async fn export_images_impl(
                     }
 
                     if supports_streaming_export(&extension, &export_settings) {
-                        #[cfg(not(target_os = "android"))]
                         process_and_save_streaming_export(
                             &source_path_str,
                             &base_image,
@@ -416,9 +414,6 @@ pub(super) async fn export_images_impl(
                             &app_handle_clone,
                             &cancellation_token_clone,
                         )?;
-
-                        #[cfg(target_os = "android")]
-                        unreachable!("Android exports do not select the filesystem streaming path");
                     } else {
                         let final_image = process_image_for_export(
                             &source_path_str,

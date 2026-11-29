@@ -14,7 +14,6 @@ use crate::file_management::parse_virtual_path;
 use crate::file_management::read_file_mapped;
 use crate::formats::is_raw_file;
 use crate::image_loader::load_and_composite;
-use crate::image_processing::GeometryWarpSampler;
 use crate::image_processing::RenderRequest;
 use crate::image_processing::get_all_adjustments_from_json;
 use crate::image_processing::get_geometry_params_from_json;
@@ -26,7 +25,7 @@ use crate::mask_generation::MaskDefinition;
 use crate::mask_generation::RangeMaskSource;
 use crate::mask_generation::generate_mask_bitmap;
 use crate::mask_generation::get_cached_or_generate_mask;
-use crate::mask_generation::prepare_range_mask_source_image;
+use crate::mask_generation::prepare_range_mask_sampler;
 use crate::render_strategy::RenderTier;
 use image::GenericImageView;
 use mozjpeg_rs::Preset;
@@ -268,11 +267,12 @@ pub(super) async fn generate_preview_for_path(
             .and_then(|m| serde_json::from_value(m.clone()).ok())
             .unwrap_or_default();
 
-        let range_source_image =
-            prepare_range_mask_source_image(&base_image, is_raw, &mask_definitions);
-        let range_source = range_source_image.as_deref().map(|image| {
-            GeometryWarpSampler::new(image, get_geometry_params_from_json(&js_adjustments))
-        });
+        let range_source = prepare_range_mask_sampler(
+            &base_image,
+            is_raw,
+            &mask_definitions,
+            get_geometry_params_from_json(&js_adjustments),
+        );
         let mask_bitmaps: Vec<SharedMaskBitmap> = mask_definitions
             .iter()
             .filter_map(|def| {

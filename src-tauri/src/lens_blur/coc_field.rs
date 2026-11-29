@@ -3,10 +3,9 @@
 //! Maps depth to a signed blur radius between the focus range fades, refines
 //! it with an image-guided filter and removes isolated speckles.
 
-use image::Rgb32FImage;
 use rayon::prelude::*;
 
-use super::{dof_box_filter, dof_smoothstep};
+use super::{LensBlurSource, dof_box_filter, dof_smoothstep};
 
 #[inline(always)]
 pub(super) fn dof_soft_pow(x: f32) -> f32 {
@@ -34,7 +33,9 @@ pub(super) fn depth_to_signed_coc(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_coc_field(
-    src: &Rgb32FImage,
+    src: &LensBlurSource<'_>,
+    w: usize,
+    h: usize,
     depth: &image::GrayImage,
     min_depth: f32,
     max_depth: f32,
@@ -42,18 +43,17 @@ pub(super) fn build_coc_field(
     max_fade: f32,
     max_radius: f32,
 ) -> Vec<f32> {
-    let w = src.width() as usize;
-    let h = src.height() as usize;
-    let raw = src.as_raw();
+    let raw = src.raw();
+    let ch = src.channels();
 
     let mut luma_full = vec![0.0f32; w * h];
     luma_full
         .par_chunks_exact_mut(w)
         .enumerate()
         .for_each(|(y, row)| {
-            let base = y * w * 3;
+            let base = y * w * ch;
             for (x, out) in row.iter_mut().enumerate() {
-                let i = base + x * 3;
+                let i = base + x * ch;
                 *out = (0.2126 * raw[i] + 0.7152 * raw[i + 1] + 0.0722 * raw[i + 2])
                     .max(0.0)
                     .sqrt();
@@ -98,6 +98,8 @@ pub(super) fn build_coc_field(
     let depth_small = dof_depth_to_f32(depth, gw, gh);
     let radius = ((gw.max(gh) as f32) * 0.015).round().max(2.0) as usize;
     let packed = build_guided_model(&guide, &depth_small, gw, gh, radius);
+    drop(guide);
+    drop(depth_small);
 
     let mut coc = vec![0.0f32; w * h];
     let gx_scale = gw as f32 / w as f32;
@@ -137,6 +139,10 @@ pub(super) fn build_coc_field(
                 *out = depth_to_signed_coc(d, min_depth, max_depth, min_fade, max_fade, max_radius);
             }
         });
+
+    // Release luma_full (240.9 MB at 60MP) and guided coefficients before dof_despeckle scratch.
+    drop(luma_full);
+    drop(packed);
 
     dof_despeckle(&mut coc, w, h);
     coc
