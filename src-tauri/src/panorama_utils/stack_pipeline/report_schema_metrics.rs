@@ -246,6 +246,31 @@ pub(crate) struct OutputDensityReport {
     pub p01_scale: Option<f64>,
     pub median_scale: Option<f64>,
     pub bypass_reason: Option<String>,
+    /// C7 (2026-11-30): isolated probes left out of the residual-aware factor
+    /// (invalid Jacobians and composed scale < 0.5), at most 0.01% of probes.
+    /// Old reports predate these fields.
+    #[serde(default)]
+    pub excluded_probe_count: usize,
+    #[serde(default)]
+    pub excluded_probes: Vec<ExcludedDensityProbe>,
+    /// Factor by which the residual camera regions were moved into the
+    /// density-scaled output frame; 1.0 when no residual field was scaled.
+    #[serde(default = "unit_residual_world_scale")]
+    pub residual_region_world_scale: f64,
+}
+
+fn unit_residual_world_scale() -> f64 {
+    1.0
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct ExcludedDensityProbe {
+    pub station_index: usize,
+    pub source_id: usize,
+    pub station_point: [f64; 2],
+    /// Composed scale when it was measurable; `None` for an invalid Jacobian.
+    pub scale: Option<f64>,
+    pub reason: String,
 }
 
 impl Default for OutputDensityReport {
@@ -273,6 +298,9 @@ impl Default for OutputDensityReport {
             p01_scale: None,
             median_scale: None,
             bypass_reason: None,
+            excluded_probe_count: 0,
+            excluded_probes: Vec::new(),
+            residual_region_world_scale: 1.0,
         }
     }
 }

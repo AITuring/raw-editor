@@ -3600,11 +3600,12 @@ fn stitch_images_attempt<R: Runtime>(
                         )?;
                     }
                     if compositor_choice == StackCompositorChoice::LayeredVirtualTile {
-                        let mut density = super::output_density::plan_output_density(
+                        let density_residual = residual_warp::run_model_snapshot();
+                        let mut density = super::output_density::plan_output_density_with_residual(
                             &tile_infos.iter().map(|tile| tile.id).collect::<Vec<_>>(),
                             &tile_homographies,
                             &station_density_samples,
-                            residual_warp::run_model_snapshot().identity(),
+                            &density_residual,
                         )?;
                         if density.factor > 1.0 {
                             let closure_validation = super::output_density::validate_output_closure(
@@ -3622,6 +3623,13 @@ fn stitch_images_attempt<R: Runtime>(
                             &mut tile_homographies,
                             density.factor,
                         );
+                        // C7: the residual camera regions were solved in the
+                        // unscaled world; move them into the scaled output
+                        // frame together with the station poses.
+                        if density.factor > 1.0 && !density_residual.identity() {
+                            residual_warp::scale_run_model_regions(density.factor);
+                            density.residual_region_world_scale = density.factor;
+                        }
                         let density_tile_refs = tile_infos.iter().collect::<Vec<_>>();
                         let (density_width, density_height) = stitching::output_canvas_dimensions(
                             &density_tile_refs,

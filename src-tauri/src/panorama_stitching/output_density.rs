@@ -2,9 +2,10 @@
 //! This changes output sampling density only; pair evidence and station-local
 //! registration retain their original coordinates and thresholds.
 
-#[cfg(test)]
 use super::residual_warp::ResidualWarp;
-use crate::panorama_utils::stack_pipeline::report::{ClosureReport, OutputDensityReport};
+use crate::panorama_utils::stack_pipeline::report::{
+    ClosureReport, ExcludedDensityProbe, OutputDensityReport,
+};
 use crate::panorama_utils::stitching::FocusStackTileMasks;
 use nalgebra::{Matrix2, Matrix3, Point2, Point3, Vector2};
 #[cfg(test)]
@@ -15,6 +16,16 @@ use std::path::Path;
 use super::ImageInfo;
 
 const PROBE_STEP: u32 = 32;
+
+/// C7 option B (user decision 2026-11-30): with a non-identity residual
+/// field, probes whose composed scale is below this value are isolated
+/// outliers, not the lattice the output must resolve.
+pub(super) const ISOLATED_DENSITY_SCALE: f64 = 0.5;
+/// Largest share of probes (invalid Jacobians plus isolated outliers) that may
+/// be left out of the residual-aware factor; beyond it planning is bypassed.
+pub(super) const MAX_EXCLUDED_DENSITY_PROBE_FRACTION: f64 = 1e-4;
+/// Excluded probes listed individually when planning is bypassed.
+const EXCLUDED_PROBE_EXAMPLES: usize = 64;
 
 #[derive(Clone, Debug)]
 pub(super) struct DensitySample {
@@ -29,6 +40,8 @@ pub(super) struct StationDensitySamples {
     pub(super) source_count: usize,
     pub(super) unresolved_sources: usize,
     invalid_probes: usize,
+    /// Source and station point of every invalid native Jacobian probe.
+    invalid_probe_points: Vec<(usize, Point2<f64>)>,
     boundary_probes: usize,
 }
 
@@ -249,6 +262,7 @@ pub(super) fn native_density_samples(
                     });
                 } else {
                     result.invalid_probes += 1;
+                    result.invalid_probe_points.push((source_id, point));
                     #[cfg(test)]
                     record_invalid_probe(origin, source_id, refinement, &map, point);
                 }
@@ -264,7 +278,6 @@ pub(super) fn native_density_samples(
     result
 }
 
-#[cfg(test)]
 fn residual_composed_scale(
     pose: &Matrix3<f64>,
     residual: &ResidualWarp,
@@ -580,6 +593,118 @@ pub(super) fn plan_output_density(
     Ok(report)
 }
 
+/// Production density planning for every residual model (C7, 2026-11-30).
+/// An identity residual keeps the exact legacy planner. A non-identity
+/// residual samples the native Jacobian composed with the residual forward
+/// map; invalid Jacobians and composed scales below
+/// [`ISOLATED_DENSITY_SCALE`] are left out of the factor only while they are
+/// at most [`MAX_EXCLUDED_DENSITY_PROBE_FRACTION`] of all probes, and every
+/// excluded probe is reported with its station point.
+pub(super) fn plan_output_density_with_residual(
+    station_ids: &[usize],
+    poses: &HashMap<usize, Matrix3<f64>>,
+    evidence: &[StationDensitySamples],
+    residual: &ResidualWarp,
+) -> Result<OutputDensityReport, String> {
+    if residual.identity() {
+        return plan_output_density(station_ids, poses, evidence, true);
+    }
+    let mut report = OutputDensityReport {
+        status: "bypassed".into(),
+        factor: 1.0,
+        target_minimum_scale: 1.0,
+        probe_step_px: PROBE_STEP,
+        sampling_contract: "sampled_native_and_residual_jacobian_not_full_pixel_proof".into(),
+        source_count: evidence.iter().map(|s| s.source_count).sum(),
+        invalid_probe_count: evidence.iter().map(|s| s.invalid_probes).sum(),
+        boundary_probe_count: evidence.iter().map(|s| s.boundary_probes).sum(),
+        ..Default::default()
+    };
+    if evidence.len() != station_ids.len() || evidence.iter().any(|s| s.unresolved_sources > 0) {
+        report.bypass_reason = Some("native_sampling_evidence_incomplete".into());
+        return Ok(report);
+    }
+    let mut excluded = Vec::new();
+    let mut scales = Vec::new();
+    let mut minimum = f64::INFINITY;
+    for (station_index, (&id, station)) in station_ids.iter().zip(evidence).enumerate() {
+        let pose = poses
+            .get(&id)
+            .ok_or("output density station pose missing")?;
+        for &(source_id, point) in &station.invalid_probe_points {
+            excluded.push(ExcludedDensityProbe {
+                station_index,
+                source_id,
+                station_point: [point.x, point.y],
+                scale: None,
+                reason: "invalid_native_jacobian".into(),
+            });
+        }
+        for sample in &station.samples {
+            match residual_composed_scale(pose, residual, id, sample) {
+                None => excluded.push(ExcludedDensityProbe {
+                    station_index,
+                    source_id: sample.source_id,
+                    station_point: [sample.point.x, sample.point.y],
+                    scale: None,
+                    reason: "invalid_residual_jacobian".into(),
+                }),
+                Some(scale) if scale < ISOLATED_DENSITY_SCALE => {
+                    excluded.push(ExcludedDensityProbe {
+                        station_index,
+                        source_id: sample.source_id,
+                        station_point: [sample.point.x, sample.point.y],
+                        scale: Some(scale),
+                        reason: "isolated_low_scale".into(),
+                    })
+                }
+                Some(scale) => {
+                    if scale < minimum {
+                        minimum = scale;
+                        report.worst_station_index = Some(station_index);
+                        report.worst_source_id = Some(sample.source_id);
+                        report.worst_station_point = Some([sample.point.x, sample.point.y]);
+                    }
+                    scales.push(scale);
+                }
+            }
+        }
+    }
+    report.excluded_probe_count = excluded.len();
+    if scales.is_empty() {
+        excluded.truncate(EXCLUDED_PROBE_EXAMPLES);
+        report.excluded_probes = excluded;
+        report.bypass_reason = Some("residual_sampling_evidence_empty".into());
+        return Ok(report);
+    }
+    let probes = scales.len() + report.excluded_probe_count;
+    if report.excluded_probe_count as f64 > MAX_EXCLUDED_DENSITY_PROBE_FRACTION * probes as f64 {
+        excluded.truncate(EXCLUDED_PROBE_EXAMPLES);
+        report.excluded_probes = excluded;
+        report.sample_count = scales.len();
+        report.bypass_reason = Some("residual_density_excluded_probes_exceed_limit".into());
+        return Ok(report);
+    }
+    report.excluded_probes = excluded;
+    scales.sort_by(f64::total_cmp);
+    report.sample_count = scales.len();
+    report.minimum_scale = Some(scales[0]);
+    report.p01_scale = Some(scales[(scales.len() - 1) / 100]);
+    report.median_scale = Some(scales[scales.len() / 2]);
+    report.factor = ((1.0 / scales[0]).max(1.0) * 1024.0).ceil() / 1024.0;
+    report.pixel_count_multiplier = report.factor * report.factor;
+    if !report.factor.is_finite() || !report.pixel_count_multiplier.is_finite() {
+        return Err("output density factor is not finite".into());
+    }
+    report.status = if report.factor > 1.0 {
+        "applied"
+    } else {
+        "unchanged"
+    }
+    .into();
+    Ok(report)
+}
+
 pub(super) fn apply_output_density(poses: &mut HashMap<usize, Matrix3<f64>>, factor: f64) {
     let scale = Matrix3::new(factor, 0.0, 0.0, 0.0, factor, 0.0, 0.0, 0.0, 1.0);
     for pose in poses.values_mut() {
@@ -638,9 +763,157 @@ mod tests {
             source_count: 1,
             unresolved_sources: 0,
             invalid_probes: 0,
+            invalid_probe_points: Vec::new(),
             boundary_probes: 0,
         }
     }
+
+    /// One station region at world [100, 292]^2 with a uniform 2px x shift.
+    fn non_identity_residual() -> ResidualWarp {
+        let mut residual = ResidualWarp::new();
+        let observations = (0..4)
+            .flat_map(|row| {
+                (0..4).map(move |column| {
+                    WarpObservation::new(
+                        crate::panorama_utils::stack_pipeline::report::WorldPoint {
+                            x: 100.0 + column as f64 * 64.0,
+                            y: 200.0 + row as f64 * 64.0,
+                        },
+                        [2.0, 0.0],
+                        0.1,
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        residual
+            .add_observations(
+                OverlapResidual::new(
+                    0,
+                    0,
+                    crate::panorama_utils::stack_pipeline::report::WorldRect {
+                        left: 100.0,
+                        top: 200.0,
+                        width: 192.0,
+                        height: 192.0,
+                    },
+                    10.0,
+                ),
+                &observations,
+            )
+            .unwrap();
+        assert!(!residual.identity());
+        residual
+    }
+
+    /// `count` probes away from the residual region whose composed scale is
+    /// 0.8 except the `low` first ones (0.2), plus `invalid` native probes.
+    fn c7_evidence(count: usize, low: usize, invalid: usize) -> StationDensitySamples {
+        let samples = (0..count)
+            .map(|index| {
+                let scale = if index < low { 0.2 } else { 0.8 };
+                DensitySample {
+                    source_id: 7,
+                    point: Point2::new(
+                        1_000.0 + (index % 200) as f64 * 32.0,
+                        1_000.0 + (index / 200) as f64 * 32.0,
+                    ),
+                    source_per_station: Matrix2::identity() / scale,
+                }
+            })
+            .collect();
+        StationDensitySamples {
+            samples,
+            source_count: 1,
+            unresolved_sources: 0,
+            invalid_probes: invalid,
+            invalid_probe_points: (0..invalid)
+                .map(|index| (7, Point2::new(33.0 + index as f64, 65.0)))
+                .collect(),
+            boundary_probes: 0,
+        }
+    }
+
+    #[test]
+    fn identity_residual_keeps_the_legacy_density_plan() {
+        let poses = HashMap::from([(
+            0,
+            Matrix3::new(0.954, 0.0, 100.0, 0.0, 0.97, -20.0, 0.0, 0.0, 1.0),
+        )]);
+        let evidence = [evidence(Matrix2::new(1.1, 0.0, 0.0, 1.0))];
+        assert_eq!(
+            plan_output_density_with_residual(&[0], &poses, &evidence, &ResidualWarp::new())
+                .unwrap(),
+            plan_output_density(&[0], &poses, &evidence, true).unwrap()
+        );
+    }
+
+    #[test]
+    fn residual_density_excludes_isolated_probes_within_the_limit() {
+        let poses = HashMap::from([(0, Matrix3::identity())]);
+        let residual = non_identity_residual();
+        // 20,000 measurable probes + 1 invalid: two excluded probes are within
+        // 0.01% of 20,001.
+        let evidence = [c7_evidence(20_000, 1, 1)];
+        let plan = plan_output_density_with_residual(&[0], &poses, &evidence, &residual).unwrap();
+        assert_eq!(plan.status, "applied");
+        assert_eq!(plan.bypass_reason, None);
+        assert_eq!(plan.factor, (1024.0f64 / 0.8).ceil() / 1024.0);
+        assert_eq!(plan.excluded_probe_count, 2);
+        assert_eq!(plan.excluded_probes.len(), 2);
+        assert_eq!(plan.excluded_probes[0].reason, "invalid_native_jacobian");
+        assert_eq!(plan.excluded_probes[0].station_point, [33.0, 65.0]);
+        assert_eq!(plan.excluded_probes[1].reason, "isolated_low_scale");
+        assert!((plan.excluded_probes[1].scale.unwrap() - 0.2).abs() < 1e-9);
+        assert_eq!(plan.sample_count, 19_999);
+        assert!((plan.minimum_scale.unwrap() - 0.8).abs() < 1e-9);
+        // The legacy rule would bypass this evidence on the invalid probe.
+        assert_eq!(
+            plan_output_density(&[0], &poses, &evidence, true)
+                .unwrap()
+                .bypass_reason
+                .as_deref(),
+            Some("invalid_native_jacobian_probes")
+        );
+    }
+
+    #[test]
+    fn residual_density_bypasses_when_excluded_probes_exceed_the_limit() {
+        let poses = HashMap::from([(0, Matrix3::identity())]);
+        let residual = non_identity_residual();
+        let evidence = [c7_evidence(20_000, 2, 1)];
+        let plan = plan_output_density_with_residual(&[0], &poses, &evidence, &residual).unwrap();
+        assert_eq!(plan.status, "bypassed");
+        assert_eq!(plan.factor, 1.0);
+        assert_eq!(
+            plan.bypass_reason.as_deref(),
+            Some("residual_density_excluded_probes_exceed_limit")
+        );
+        assert_eq!(plan.excluded_probe_count, 3);
+        assert_eq!(plan.excluded_probes.len(), 3);
+    }
+
+    #[test]
+    fn scaled_residual_regions_follow_the_density_scaled_world() {
+        let base = non_identity_residual();
+        let mut unit = base.clone();
+        unit.scale_region_world(1.0);
+        let mut scaled = base.clone();
+        scaled.scale_region_world(1.5);
+        assert_eq!(scaled.region_world_scale(), 1.5);
+        for point in [
+            Point2::new(160.0, 260.0),
+            Point2::new(196.0, 296.0),
+            Point2::new(500.0, 500.0),
+        ] {
+            let forward = base.forward_world_for_station(point, 0);
+            assert_eq!(unit.forward_world_for_station(point, 0), forward);
+            let scaled_forward = scaled.forward_world_for_station(point * 1.5, 0);
+            assert!((scaled_forward - forward * 1.5).norm() < 1e-9);
+            let recovered = scaled.inverse_world_for_station(scaled_forward, 0);
+            assert!((recovered - point * 1.5).norm() < 0.02);
+        }
+    }
+
     #[test]
     fn preserves_finest_direction_and_scales_translation_before_render() {
         let original = Matrix3::new(0.954, 0.0, 100.0, 0.0, 0.97, -20.0, 0.0, 0.0, 1.0);
