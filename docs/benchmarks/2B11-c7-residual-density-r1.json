@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "task": "2B.11 / C7 evidence",
+  "date": "2026-11-30",
+  "binary": {"label": "v1-a9eb7289-r1", "sha256": "7460bc7c703045ea0ef75f8f2bb564196295ac81d7e42f76186b98021fda39db", "commit": "a9eb72892e2841ed6ad7f118bbae28cc84a6fe8c"},
+  "production_rule": "factor = ceil(1024 / min composed scale) / 1024; any invalid probe -> bypass (output_density.rs plan_output_density)",
+  "sleeping45_s1": {
+    "directory": "output/acceptance/2B.11/sleeping-sleeping-s1-residual-density",
+    "tiff_sha256_same_as_r1": true,
+    "samples": 1733251, "median": 0.9008, "p01": 0.7330, "q0_0001": 0.6531, "min": 0.1343,
+    "min_location": {"station": 9, "source": 9, "point": [8289, 5537]},
+    "below_0_5": 1, "below_0_75": 178976, "invalid_probes": 15,
+    "closure_direct_pair_p95_px": 2.6599,
+    "factor": {"production_min_rule": 7.4443, "exclude_isolated": 1.539, "p01": 1.3643}
+  },
+  "zhaoji_s1": {
+    "directory": "output/acceptance/2B.11/zhaoji-zhaoji-s1-residual-density",
+    "samples": 1999608, "median": 0.9004, "p01": 0.8091, "q0_00001": 0.6874, "min": 0.0222,
+    "below_0_5": 5, "below_0_5_locations": "all at right-edge band corners (station x 7841-8097, y 129-161 or 5409-5537)",
+    "below_0_75": 4989, "invalid_probes": 41,
+    "closure_direct_pair_p95_px": 2.0263,
+    "factor": {"production_min_rule": 45.0, "exclude_isolated": 1.456, "p01": 1.2363}
+  },
+  "mayuan2_s1_2B14_r2": {"samples": 1786413, "below_0_5": 3, "invalid_probes": 58, "min_excluding_isolated": 0.676, "factor_exclude_isolated": 1.48},
+  "medium_tier": "all 5 cases have identity residual, 0 invalid probes and factor 1.096-1.247; option B leaves them unchanged",
+  "scale1_qg_r1": {
+    "sleeping45": "fail only local_scale_median/pixel_ratio: ROIs 0.900 (DSC_6469) and 0.910 (DSC_6490); tone degraded 2.463/7",
+    "zhaoji": "fail only local_scale_median/pixel_ratio: five ROIs 0.873-0.926; tone 0.283 pass"
+  },
+  "options": "see docs/qg-contract-decisions-2026-11.md C7 update"
+}
