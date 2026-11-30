@@ -158,6 +158,11 @@ pub(crate) struct ResidualWarp {
     pub regions: Vec<WarpRegion>,
     pub(crate) line_layers: super::line_layers::LineLayers,
     station_aliases: BTreeMap<usize, usize>,
+    /// Uniform output-density factor between the world frame the camera
+    /// regions were solved in and the world frame queries arrive in (C7,
+    /// 2026-11-30). `None` is the exact legacy path. Line layers are fitted
+    /// by the compositor after density planning and are never rescaled.
+    region_world_scale: Option<f64>,
 }
 
 impl ResidualWarp {
@@ -262,6 +267,34 @@ impl ResidualWarp {
     /// unfaded field value with its smoothstep support weight, so entering or
     /// leaving a region cannot change the displacement discontinuously.
     fn composed_displacement_at(&self, point: Point2<f64>, station: usize) -> Option<[f64; 2]> {
+        let Some(scale) = self.region_world_scale else {
+            return self.composed_displacement_in_region_frame(point, station);
+        };
+        // Conjugate the field by the density scale: query in the solved
+        // frame, return the displacement in the scaled output frame.
+        self.composed_displacement_in_region_frame(point / scale, station)
+            .map(|displacement| [displacement[0] * scale, displacement[1] * scale])
+    }
+
+    /// Rescale the camera regions into an output frame that was uniformly
+    /// scaled by `factor` after the regions were solved. A factor of exactly
+    /// one, or a non-finite/non-positive factor, leaves the model unchanged.
+    pub(crate) fn scale_region_world(&mut self, factor: f64) {
+        if !factor.is_finite() || factor <= 0.0 || factor == 1.0 {
+            return;
+        }
+        self.region_world_scale = Some(self.region_world_scale.unwrap_or(1.0) * factor);
+    }
+
+    pub(crate) fn region_world_scale(&self) -> f64 {
+        self.region_world_scale.unwrap_or(1.0)
+    }
+
+    fn composed_displacement_in_region_frame(
+        &self,
+        point: Point2<f64>,
+        station: usize,
+    ) -> Option<[f64; 2]> {
         let station_region_count = self
             .regions
             .iter()
@@ -304,6 +337,7 @@ impl ResidualWarp {
     }
 
     fn has_residual_region_at(&self, point: Point2<f64>, station: usize) -> bool {
+        let point = self.region_world_scale.map_or(point, |scale| point / scale);
         self.regions.iter().any(|region| {
             region.right_station == station && contains(&region.world, point.x, point.y)
         })
@@ -377,6 +411,19 @@ pub(crate) fn replace_run_model(model: &ResidualWarp) {
     *RUN_RESIDUAL_WARP_IDENTITY
         .lock()
         .unwrap_or_else(|p| p.into_inner()) = model.identity();
+}
+
+/// Move the run model's camera regions into the density-scaled output frame
+/// (C7). Report records stay in the solved world frame; the scale is recorded
+/// with the output-density report.
+pub(crate) fn scale_run_model_regions(factor: f64) {
+    if let Some(model) = RUN_RESIDUAL_WARP_MODEL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_mut()
+    {
+        model.scale_region_world(factor);
+    }
 }
 
 /// Snapshot the run model for the compositor.  An empty snapshot is the

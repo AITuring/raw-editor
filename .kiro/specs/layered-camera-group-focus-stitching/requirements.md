@@ -392,6 +392,21 @@
    睡觉45（2.5386×1.37891）、马远2（2.6047×1.17676）、赵佶（2.768×1.29297）在基础闭环通过时被拒。密度
    放大只把输出网格加密到最细来源的采样率，相对源图像素的几何误差不变
    （`docs/qg-contract-decisions-2026-11.md` C1）。拒绝标识 `output_pixel_closure_limit_exceeded` 为兼容沿用原名。
+
+   输出密度规划与残差场（2026-11-30 修订，用户决定 C7 选项 B）：
+   (a) 残差场为恒等时，密度因子 = 1/全部原生雅可比探针的最小尺度，任一无效探针即旁路，与此前相同。
+   (b) 残差场非恒等时，THE 规划器 SHALL 在原生雅可比与残差正向映射的合成上采样尺度。无效雅可比
+   （原生或残差合成）与合成尺度 < 0.5 的探针视为孤立点，合计不超过全部探针的 0.01% 时不参与因子计算，
+   因子 = 1/其余探针的最小尺度；Stack_Report 的 `output_density.excluded_probe_count` 与
+   `excluded_probes` SHALL 记录每个孤立点的机位、来源、机位坐标、尺度和原因。孤立点超过 0.01% 时
+   SHALL 旁路（`residual_density_excluded_probes_exceed_limit`），因子为 1。
+   (c) 应用因子后，残差场的相机区域 SHALL 随机位位姿一起变换到放大后的输出坐标（共轭缩放），
+   缩放倍数记入 `output_density.residual_region_world_scale`；区域报告仍按求解时的世界坐标记录。
+   说明：此前非恒等残差一律旁路（`nonidentity_world_residual`）。睡觉45、赵佶 scale=1 因此只差 local-scale
+   两项，而 0.25 下 C1 生效时 QG 通过。合成尺度的大部分低值成片出现（输出网格确实比源像素粗），
+   孤立点在右缘带角部，见 `docs/benchmarks/2B11-c7-residual-density-r1.json`。被排除孤立点处的采样
+   不足由需求 11 的 local-scale 判据独立检查。
+
 9. IF 存在任一通过 Station_Relation 直接相连的 Capture_Station 对，其重叠区域重投影误差第 95 百分位
    超过 3.0 个世界坐标原生像素，THEN THE Closure_Optimizer SHALL 保留生成树初值，并在 Stack_Report 中
    把闭环状态记录为不可靠且列出该 Capture_Station 对的行列索引。
@@ -510,6 +525,7 @@
    出现该结论，失败帧（DSC_5434/5435、5422、5337、5426）不拥有像素、没有已验证的 footprint，其机位锚点
    覆盖同一视角（`docs/benchmarks/2B7-effective-pixel-root-cause-r1.json`）。拥有像素的来源缺元数据仍判
    证据不足，排除项逐条记录，不缩小可验证来源的分母。
+
 5. THE Quality_Gate SHALL 把满足以下全部条件的 ROI 判定为倾斜边 ROI：含至少 1 条长度不小于 128 个
    原生像素的直线边、该边与最近像素轴夹角在 3 度至 15 度之间、边两侧低频亮度对比度不小于满量程的
    20%、边两侧各 32 个原生像素内不存在其他满足上述对比度条件的边。
