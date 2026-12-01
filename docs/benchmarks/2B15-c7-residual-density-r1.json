@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "task": "2B.15 (C7 option B)",
+  "date": "2026-12-01",
+  "binary": {"label": "2B15-c7-residual-density-r1", "sha256": "1625f288e78255d87a8786c33588c217dbb4ad3f32bfd939703efdaa4f168022", "commit": "9051bd11215812d836ca07360e5d2216bb49cf09", "branch": "lane/2B.15/c7-residual-density (pushed)", "merged": false},
+  "tests": "27 passed / 0 failed (output_density incl. 4 new C7 tests, residual_warp, residual_jacobian, report_schema, right_edge_mapping)",
+  "regression": {
+    "quick": "fail only on cargo fmt --check of the main checkout: uncommitted third-party edits in src-tauri/src/image_processing/downscale.rs; the 2B.15 worktree passed cargo fmt --check before commit; all 6 other quick commands pass",
+    "medium": "pass, all 5 TIFFs identical (718a903d x2, 0011ce0a, 8ce0afa0, 29852099)",
+    "harness_note": "matrix.py runs cargo fmt/check against the main checkout instead of the candidate worktree, so uncommitted edits by others can fail the quick tier"
+  },
+  "sleeping45_s1": {
+    "directory": "output/acceptance/2B.15/sleeping-sleeping-s1-c7-r1",
+    "tiff_sha256": "2b1ac2fd9aca21ae33d724f195c4b2f4302a0820191c432c68a599b5145dc76e",
+    "density": {"status": "applied", "factor": 1.5390625, "pixel_count_multiplier": 2.3687, "canvas_px": [18645, 15824], "minimum_scale": 0.65, "p01": 0.733, "median": 0.9008, "excluded_probe_count": 16, "excluded": "15 invalid native Jacobians (stations 6, 7, 11, image bottom/right borders) + 1 isolated low scale 0.134 (station 9, source 9, [8289, 5537])", "residual_region_world_scale": 1.5390625},
+    "closure": "converged; direct-pair p95 2.66 world-native px (4.09 on the output lattice, recorded only)",
+    "quality_gate": "pass, all criteria; local_scale_median 1.39-1.64 on 8 ROIs (was 0.90/0.91 failing), pixel ratio 1.0 on 8/8",
+    "tone": "degraded: boundary Delta E00 max 2.818 (threshold 1.5), 10 violations, all on the station 10/13 boundary, one horizontal strip near the lower left",
+    "native_status": "rejected only on tone (native acceptance requires tone applied and max <= 1.5)",
+    "peak_rss_bytes": 8870264832,
+    "wall_minutes": 660,
+    "wall_note": "background QoS 14:00-18:00 and 09:00+, full speed 18:00-09:00",
+    "tone_history": {"2B.10 factor 1": "3.336 / 6", "2B.11 factor 1": "2.463 / 7", "2B.15 factor 1.539": "2.818 / 10"},
+    "visual_review": ".agents/artifacts/2B15-c7-review/ (overview, seam-zone, two 1:1 crops); no obvious step seen in the crops, exact pixel location of the boundary not established because the report has no canvas origin"
+  },
+  "zhaoji_s1": "running"
+}
