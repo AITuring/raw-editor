@@ -2,7 +2,7 @@
 
 [返回任务卡说明](README.md) · [当前任务](../../.kiro/specs/layered-camera-group-focus-stitching/tasks.md)
 
-当前已登记待看：**0 / 3套**。活跃批次：无。历史已关闭批次：**1**（R20261118-1，兰亭，用户通过，2026-11-23）。
+当前已登记待看：**1 / 3套**。活跃批次：R20261201-1（睡觉45）。历史已关闭批次：**1**（R20261118-1，兰亭，用户通过，2026-11-23）。
 
 这里只记录实际提交给用户的复看包；模板、准备中的素材、D3机器验收记录不自动算作已提交。队列数量不代表D4已完成：任务6的兰亭r2整图与6对原生裁片已提交，尚待用户确认；阆苑/文苑10张结论不能外推全量。相关机器验收见 [任务2记录](2-run-matrix.md)及[任务6记录](6-paper-seams.md)，机器pass和agent看图均不代替用户D4。
 
@@ -10,6 +10,7 @@
 
 | 批次 | 素材与输入范围 | 成片版本/TIFF SHA | 入队前等级 | 状态 | 整图路径 | 关键原生裁片及坐标 | 卡片/证据 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| R20261201-1 | 睡觉45 NEF，scale=1 | `2B15-c7-residual-density-r1`；TIFF `2b1ac2fd…` | QG pass；tone_review_required（C4-C）；同二进制复跑未做 | 待用户看 | `output/acceptance/2B.15/sleeping-sleeping-s1-c7-r1/review-d4/00-overview.jpg` | 10↔13 边界 01–03；面部、树叶、卷轴、脚、题签、右缘玻璃、鞋 04–10（坐标见包内 README） | [复看包](../../output/acceptance/2B.15/sleeping-sleeping-s1-c7-r1/review-d4/README.md) / [2B.15 摘要](../benchmarks/2B15-c7-residual-density-r1.json) |
 
 ## 批次 R20261118-1：兰亭纸面接缝修复
 
