@@ -10,7 +10,7 @@
 
 | 批次 | 素材与输入范围 | 成片版本/TIFF SHA | 入队前等级 | 状态 | 整图路径 | 关键原生裁片及坐标 | 卡片/证据 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| R20261201-1 | 睡觉45 NEF，scale=1 | `2B15-c7-residual-density-r1`；TIFF `2b1ac2fd…` | QG pass；tone_review_required（C4-C）；同二进制复跑未做 | 待用户看 | `output/acceptance/2B.15/sleeping-sleeping-s1-c7-r1/review-d4/00-overview.jpg` | 10↔13 边界 01–03；面部、树叶、卷轴、脚、题签、右缘玻璃、鞋 04–10（坐标见包内 README） | [复看包](../../output/acceptance/2B.15/sleeping-sleeping-s1-c7-r1/review-d4/README.md) / [2B.15 摘要](../benchmarks/2B15-c7-residual-density-r1.json) |
+| R20261201-1 | 睡觉45 NEF，scale=1 | `2B15-c7-residual-density-r1`；TIFF `2b1ac2fd…` | QG pass；tone_review_required（C4-C）；同二进制复跑未做 | **用户未通过（2026-12-01）**：10↔13 边界进入画心（用户红框），画心左缘在输出 y≈12950 处错位约 7 输出px（≈4.5 原生px），并有 tone 台阶；装裱纸面台阶本身可接受 | `output/acceptance/2B.15/sleeping-sleeping-s1-c7-r1/review-d4/00-overview.jpg` | 10↔13 边界 01–03；面部、树叶、卷轴、脚、题签、右缘玻璃、鞋 04–10（坐标见包内 README） | [复看包](../../output/acceptance/2B.15/sleeping-sleeping-s1-c7-r1/review-d4/README.md) / [2B.15 摘要](../benchmarks/2B15-c7-residual-density-r1.json) |
 
 ## 批次 R20261118-1：兰亭纸面接缝修复
 
