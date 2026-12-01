@@ -360,6 +360,12 @@ flowchart LR
     - 睡觉45 scale=1：density applied，factor 1.539（与预测一致），画布 18645×15824，排除 16 个孤立点；闭环世界原生 2.66px；**QG 全部通过**（local-scale 8 个 ROI 1.39–1.64）；峰值 RSS 8.26GiB。原生仍 rejected，**唯一原因是 tone**：10↔13 号机位一条接缝 max 2.818 ΔE00/10 处（阈值 1.5）。这属于 C4（硬拒 A / 降级交 D4 目视 C）。
     - 赵佶 scale=1：运行中。
 
+- [ ] 2B.16 C4 降级 tone 交 D4 目视（线B，L0；2026-12-01 用户批准选项 C）
+  - 做法（分支 `lane/2B.16/c4-tone-degraded`，基于 2B.15）：需求 9.11 增加原生验收修订；`verify_layered_native_acceptance` 对“降级且最大值有限”的 tone 不再报错，改为输出 `NATIVE_TONE_REVIEW_REQUIRED`；恒等/未运行/非有限仍拒绝；`run.py` 对此类结果记 `acceptance_state=tone_review_required`；`qg_whatif.py` 同步。阈值 1.5 不变。
+  - 测试：fixture 单元测试（降级→通过待复看，NaN/恒等/未运行/applied 超阈值→拒绝）；`test_runs.py` 新增 tone_degraded 用例（24 项通过）；`test_qg_whatif.py`（10 项通过）。
+  - 验证：只改验收判据，不改生产输出。排在 2B.15 赵佶之后：冻结、快速/中等层，再用新二进制跑一次睡觉45 scale=1，TIFF 应与 2B.15 的 `2b1ac2fd…` 相同（同一生产代码两次一致），判定应为 `tone_review_required`。之后做 D4 复看包（整图 + ≥6 张 1:1 裁片，含 10↔13 边界）。
+  - 说明：`run.py` 使用主目录的版本；在 2B.16 合入前，主目录 `run.py` 仍把此类结果记为 `accepted`，判读以 tone 状态为准。
+
 - [x] 2B.9 阆苑无效探针与 tone 内容匹配诊断（线B，test-only，2026-11-23）
   - 目标：为 C2、C4、C7 提供缺少的测量。
   - 做法：(a) 4C 的82个 `invalid_native_jacobian_probes` 的位置与原因（站点、来源、折叠/奇异、越界），优先用已有 Stack_Report 与 test-only 导出；(b) 在文苑34–39段、赤壁2↔5、阆苑0.25 的 tone 边界带上，分别统计“全部像素”与“两侧均为纸面平坦像素”的低频 ΔE，验证“witness 内容不匹配”是否为 ΔE 偏高主因。
