@@ -475,6 +475,12 @@
 11. IF 某相邻 Owner_Region 边界带内的低频均值 Delta_E00 超过 1.5，THEN THE Tone_Harmonizer SHALL 在
     Stack_Report 中记录该 Owner_Region 对标识、实测 Delta_E00 与该边界的世界坐标位置，并把色调
     协调状态标记为降级。
+    原生验收（2026-12-01 修订，用户决定 C4 选项 C）：色调状态为降级且边界最大值有限时，原生验收
+    SHALL NOT 因色调而拒绝，而是把结果标记为 `tone_review_required`（`run.py` 的 `acceptance_state`）；
+    该结果到 D4 时，用户 SHALL 看过每条超限边界的整图位置与 1:1 原生裁片，确认后才算 D4。色调状态为
+    恒等、未运行或最大值非有限时，仍按原规则拒绝。阈值 1.5 与降级记录不变。说明：此前任一降级都硬拒，
+    睡觉45 scale=1 在 QG 全部通过时仅因 10↔13 一条边界 max 2.818 被拒；只在纸面测量（选项 B）已被
+    2B.9 的数据否定（`docs/qg-contract-decisions-2026-11.md` C4）。
 
 ### Requirement 10: 机位级接缝与最终输出
 

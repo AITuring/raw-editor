@@ -43,6 +43,7 @@ const r={input:{source_count:files.length,sources:files.map(p=>({path:p,sha256_b
  output:{path:tiff,width:2,height:2,written:mode!=='missing_output',artifact_validation:'pass',bit_depth:16,alpha_preserved:true},
  performance:{source_preflight:{raw_decode_count:4},native_fusion_cache:{max_bytes:1073741824,peak_bytes:200,fusion_count:1},source_render_cache:{max_bytes:536870912,peak_bytes:100}}};
 if(mode==='bad_source')r.input.sources[0].sha256_after='0'.repeat(64);
+if(mode==='tone_degraded')r.tone={status:'degraded',boundary_delta_e:{max:2.8,threshold:1.5,violations:[{left:10,right:13,delta_e00:2.8}]}};
 if(mode==='excluded_source_contract'){
  const excludedPath=files[files.length-1];
  r.input.excluded_sources=[{path:excludedPath,decoded:false,sha256_before:'',sha256_after:sha(excludedPath)}];
@@ -134,6 +135,15 @@ class RunsTest(fixtures.ToolsTest):
         self.assertEqual(execution['slot']['caps']['RAYON_NUM_THREADS'],'5')
         self.assertEqual(len(execution['inputs']),2)
         self.assertEqual(self.run_one()[0][0],1)
+
+    def test_degraded_tone_is_accepted_only_for_d4_tone_review(self):
+        # C4 option C: native acceptance passes, but the run is marked for
+        # the user's review of every recorded tone boundary.
+        (code, _, err), dest = self.run_one('tone-review', 'tone_degraded')
+        self.assertEqual(code, 0, err)
+        actual = json.loads((dest/'analysis.json').read_text())
+        self.assertEqual(actual['status'], 'quality_accepted')
+        self.assertEqual(actual['acceptance_state'], 'tone_review_required')
 
     def test_streaming_diagnostics_export_is_explicit_and_recorded(self):
         (code, _, err), dest = self.run_one('diagnostics', None, '--streaming-diagnostics')
