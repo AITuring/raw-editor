@@ -96,6 +96,13 @@ class NativeAcceptanceTests(unittest.TestCase):
                 c.update(verdict='not_applicable', measurable=0)
         self.assertEqual(qg.evaluate(layered_report(criteria))['native'], 'accepted')
 
+    def test_degraded_tone_goes_to_tone_review(self):
+        report = layered_report(passing_criteria(), tone_max=2.8)
+        report['tone']['status'] = 'degraded'
+        self.assertEqual(qg.evaluate(report)['native'], 'tone_review_required')
+        report['tone']['boundary_delta_e']['max'] = float('nan')
+        self.assertEqual(qg.evaluate(report)['native'], 'rejected')
+
     def test_rejects_tone_and_diagnostic_local_scale(self):
         self.assertEqual(qg.evaluate(layered_report(passing_criteria(), tone_max=2.0))['native'], 'rejected')
         criteria = passing_criteria()

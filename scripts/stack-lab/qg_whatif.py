@@ -165,8 +165,11 @@ def native_acceptance(report, verdicts, criteria):
             return 'rejected', f'native quality criterion failed: {name}'
     tone = report.get('tone') or {}
     maximum = (tone.get('boundary_delta_e') or {}).get('max')
-    if tone.get('status') != 'applied' or not isinstance(maximum, (int, float)) or \
-            not math.isfinite(maximum) or maximum > TONE_BOUNDARY_DELTA_E_THRESHOLD:
+    finite = isinstance(maximum, (int, float)) and math.isfinite(maximum)
+    # C4 option C (2026-12-01): a recorded degraded boundary goes to D4 review.
+    if tone.get('status') == 'degraded' and finite and maximum > TONE_BOUNDARY_DELTA_E_THRESHOLD:
+        return 'tone_review_required', f'tone degraded: {maximum}'
+    if tone.get('status') != 'applied' or not finite or maximum > TONE_BOUNDARY_DELTA_E_THRESHOLD:
         return 'rejected', f'native tone boundary failed: {maximum}'
     return 'accepted', None
 

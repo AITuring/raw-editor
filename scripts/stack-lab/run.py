@@ -206,7 +206,11 @@ def analyse(dest, execution, build, directory, entry):
          'runner_exit_zero', 'native_child_exit_zero', 'runner_summary_present', 'runner_failures_empty'))
     status = ('cancelled' if cancelled else 'resource_failed' if not memory_ok else
               'quality_accepted' if passed else 'rendered_without_quality_acceptance' if preview_success else 'rejected')
+    # C4 option C (2026-12-01): a natively accepted run whose tone is degraded
+    # still needs the user's D4 review of every recorded boundary.
+    tone_review = passed and (report.get('tone') or {}).get('status') == 'degraded'
     acceptance_state = ('cancelled' if cancelled else 'resource_failed' if not memory_ok else
+                        'tone_review_required' if tone_review else
                         'accepted' if passed else 'preview_only' if preview_success else
                         'rejected' if status == 'rejected' else
                         'degraded' if (report.get('degradation') or {}).get('result') == 'degraded' else 'rejected')

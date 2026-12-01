@@ -41,6 +41,20 @@ fn verify_layered_native_acceptance(report: &stack_report::StackReport) -> Resul
         }
     }
     let maximum = report.tone.boundary_delta_e.max;
+    // C4 option C (2026-12-01): a degraded tone with a finite, recorded
+    // boundary maximum is handed to the user's D4 review instead of being a
+    // hard rejection. Identity/not-run tone and non-finite values still fail.
+    let tone_review = report.tone.status == ToneStatus::Degraded
+        && maximum.is_finite()
+        && maximum > stack_report::TONE_BOUNDARY_DELTA_E_THRESHOLD;
+    if tone_review {
+        println!(
+            "NATIVE_TONE_REVIEW_REQUIRED max={maximum:.6} boundaries={} threshold={}",
+            report.tone.boundary_delta_e.violations.len(),
+            stack_report::TONE_BOUNDARY_DELTA_E_THRESHOLD
+        );
+        return Ok(());
+    }
     if report.tone.status != ToneStatus::Applied
         || !maximum.is_finite()
         || maximum > stack_report::TONE_BOUNDARY_DELTA_E_THRESHOLD
@@ -53,7 +67,7 @@ fn verify_layered_native_acceptance(report: &stack_report::StackReport) -> Resul
 }
 
 #[test]
-fn native_acceptance_rejects_degraded_tone_even_when_all_quality_criteria_pass() {
+fn native_acceptance_sends_degraded_tone_to_review_and_rejects_missing_tone() {
     let mut report = stack_report::StackReport::default();
     report.station_relations.connectivity.components = 1;
     report.closure.status = stack_report::ClosureStatus::Converged;
@@ -68,13 +82,33 @@ fn native_acceptance_rejects_degraded_tone_even_when_all_quality_criteria_pass()
         .collect();
     report.tone.status = stack_report::ToneStatus::Applied;
     assert!(verify_layered_native_acceptance(&report).is_ok());
+    // C4 option C: a recorded degraded boundary is a D4 review item.
     report.tone.status = stack_report::ToneStatus::Degraded;
     report.tone.boundary_delta_e.max = 9.8;
+    assert!(verify_layered_native_acceptance(&report).is_ok());
+    // Non-finite evidence and tone that never ran are still rejections.
+    report.tone.boundary_delta_e.max = f64::NAN;
     assert!(
         verify_layered_native_acceptance(&report)
             .unwrap_err()
             .contains("tone boundary failed")
     );
+    for status in [
+        stack_report::ToneStatus::Identity,
+        stack_report::ToneStatus::NotRun,
+    ] {
+        report.tone.status = status;
+        report.tone.boundary_delta_e.max = 0.0;
+        assert!(
+            verify_layered_native_acceptance(&report)
+                .unwrap_err()
+                .contains("tone boundary failed")
+        );
+    }
+    // An applied tone above the threshold is inconsistent and still fails.
+    report.tone.status = stack_report::ToneStatus::Applied;
+    report.tone.boundary_delta_e.max = 2.0;
+    assert!(verify_layered_native_acceptance(&report).is_err());
     report.tone.status = stack_report::ToneStatus::Applied;
     report.tone.boundary_delta_e.max = 0.0;
     let mtf = report
@@ -785,8 +819,7 @@ fn real_focus_stack_fixture_from_env() {
         preview_path.display()
     );
     // Save diagnostics first, but successful file writes cannot establish
-    // acceptance. In particular, a degraded tone report must fail the run
-    // even when all nine independent quality criteria passed.
+    // acceptance. A degraded tone report is reported for D4 review (C4).
     if let Some(path) = stack_report_path {
         let report: stack_report::StackReport = serde_json::from_slice(
             &fs::read(&path).expect("native acceptance report should be readable"),
