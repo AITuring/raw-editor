@@ -230,6 +230,8 @@ pub use options::{AlignmentMode, BlendMode};
 
 mod output_density;
 mod source_prep;
+#[cfg(test)]
+mod station_pair_diagnostics;
 
 #[cfg(test)]
 use source_prep::load_prepared_stack_source;

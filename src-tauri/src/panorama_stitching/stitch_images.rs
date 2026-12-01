@@ -3543,6 +3543,20 @@ fn stitch_images_attempt<R: Runtime>(
                                 );
                             }
                             station_poses_replaced = true;
+                            #[cfg(test)]
+                            if let Some(directory) =
+                                std::env::var_os("RAW_EDITOR_TEST_STATION_PAIR_DIAGNOSTICS_DIR")
+                            {
+                                super::station_pair_diagnostics::write_station_pair_diagnostics(
+                                    &tile_infos,
+                                    &tile_homographies,
+                                    &selected_station_relations,
+                                    &station_relations,
+                                    pyramid.solver_coverages(),
+                                    &residual_warp::run_model_snapshot(),
+                                    Path::new(&directory),
+                                )?;
+                            }
                             println!(
                                 "  - Authoritative Virtual_Tile station solve accepted {} relation(s)",
                                 station_relations.accepted.len()
