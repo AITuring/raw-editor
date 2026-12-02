@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "task": "2B.17 test-only export",
+  "date": "2026-12-02",
+  "binary": {"label": "2B17-seam-diagnostics-r1", "sha256": "724086f81f6b75383fd056bd836f77c9ad7fbda00ec278f24a835c9108f3dd1a", "commit": "46fc3049"},
+  "run": "output/acceptance/2B.17/sleeping-sleeping-s1-seam-diag-r1 (factor 1; TIFF eb82421f, identical to 2B.11, so the export did not change the output)",
+  "exports": "output/acceptance/2B.17/exports-r1/{pairs,boundary}",
+  "pair_10_13": {
+    "accepted": false,
+    "scale_ratio": 1.175,
+    "inliers": 79,
+    "drawn_offset_px": {"median": 7.57, "p95": 9.35, "max": 15.06},
+    "offset_without_residual_px": {"median": 6.99, "p95": 8.65},
+    "bounded_scale_checks_failed": {
+      "region_counts_ge_6": "region counts [31, 5, 6, 4]",
+      "region_median_error_le_3": "region median errors [0.96, 121.3, 0.90, 135.0] px",
+      "refit_scale_difference_le_0_01": "0.029"
+    },
+    "bounded_scale_checks_passed": "fit/holdout counts, holdout median error 1.38 px, support 0.57, min/max scale 1.168/1.178, variation 1.009, anisotropy 1.010, positive Jacobians"
+  },
+  "findings": [
+    "Under the final poses the 10/13 correspondences land 7.6 px apart (median) over the whole overlap, not only at the silk edge; the user's red box shows the same offset",
+    "The residual field does not cause it: without the field the median offset is 7.0 px; the field makes it slightly worse (7.6 px). Hypothesis (b) from r1 (station 10 fade on the seam) is not the main cause",
+    "Station 10 is placed only by accepted pairs with 3, 6, 7, 8, 9. Its rejected pairs disagree with that placement: 2/10 median 12.4 px, 10/12 6.9 px, 10/13 7.6 px",
+    "10/13 is rejected by the bounded native-scale path because two quadrants hold only 5 and 4 correspondences whose median errors are 121 and 135 px (gross mismatches), plus a refit scale difference of 0.029; the other quadrants agree to about 1 px",
+    "22 relations were rejected for scale range; across them the most frequent failed bounded checks are region_median_error (20), region_counts (17), refit_scale_difference (16)",
+    "Accepted relations: median drawn p95 0.91 px"
+  ],
+  "boundary_candidates": "the 50,000-record export limit was reached at world y 3014, before the seam at y ~8500; whether the silk-edge crossing was a boundary candidate is still unknown",
+  "fix_options_for_user": "see tasks.md 2B.17"
+}
