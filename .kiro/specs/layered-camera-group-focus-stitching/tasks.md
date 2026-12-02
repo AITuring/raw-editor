@@ -358,7 +358,7 @@ flowchart LR
   - 禁止：调整 0.5/0.01% 以迁就某套素材；中等层 TIFF 变化未经说明即合入。
   - 结果 r1（2026-12-01，冻结 `2B15-c7-residual-density-r1`，提交 `9051bd11`，分支已推送，**未合入**）：定向测试 27/27；中等层 5/5，TIFF 全不变；快速层只因主目录他人未提交的 `downscale.rs` 格式失败（matrix 对主目录而非候选 worktree 跑 `cargo fmt`），其余 6 项通过。见[摘要](../../../docs/benchmarks/2B15-c7-residual-density-r1.json)。
     - 睡觉45 scale=1：density applied，factor 1.539（与预测一致），画布 18645×15824，排除 16 个孤立点；闭环世界原生 2.66px；**QG 全部通过**（local-scale 8 个 ROI 1.39–1.64）；峰值 RSS 8.26GiB。原生仍 rejected，**唯一原因是 tone**：10↔13 号机位一条接缝 max 2.818 ΔE00/10 处（阈值 1.5）。这属于 C4（硬拒 A / 降级交 D4 目视 C）。
-    - 赵佶 scale=1：运行中。
+    - 赵佶 scale=1：**原生验收通过（quality_accepted）**，D3 机器条件满足（同二进制复跑待做）。factor 1.456，画布 19892×14575，排除 46 个孤立点；QG 全部通过（local-scale 1.27–1.47）；闭环世界原生 2.03px；tone applied max 0.45；峰值 RSS 8.74GiB。耗时 1480 分钟，但该运行被后台 QoS 限在能效核上（`taskpolicy -b` 启动的进程无法撤销），不代表 C7 的真实耗时。复看包 R20261202-1。
 
 - [ ] 2B.16 C4 降级 tone 交 D4 目视（线B，L0；2026-12-01 用户批准选项 C）
   - 做法（分支 `lane/2B.16/c4-tone-degraded`，基于 2B.15）：需求 9.11 增加原生验收修订；`verify_layered_native_acceptance` 对“降级且最大值有限”的 tone 不再报错，改为输出 `NATIVE_TONE_REVIEW_REQUIRED`；恒等/未运行/非有限仍拒绝；`run.py` 对此类结果记 `acceptance_state=tone_review_required`；`qg_whatif.py` 同步。阈值 1.5 不变。
