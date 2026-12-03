@@ -44,5 +44,51 @@
     "verified": "all 79 correspondences fit the 10/13 polished model within 3.45 px (median 1.30). The bounded-scale holdout puts every point of a quadrant with <=6 points into the holdout, so the refit is estimated from one quadrant only (33 fit points) and extrapolates; the 121/135 px errors are that extrapolation, not bad correspondences",
     "consequence": "option A as offered (drop gross mismatches before the bounded-scale check) has nothing to drop and would not change the 10/13 decision",
     "also_seen": "station 10's five accepted relations agree with its final pose to 0.14-0.27 px, while 2/10 (12.4 px), 10/12 (6.9 px) and 10/13 (7.6 px) disagree; 0/10, 1/10, 5/10, 10/11 disagree by only 1.3-2.2 px"
+  },
+  "option_c_station10_2026_12_03": {
+    "method": "least-squares affine fit of the landing offset (right minus left, final poses, no residual) over each pair's correspondences: offset = t + B (world - centre)",
+    "pairs": {
+      "10/13 rejected": {
+        "t_px": [
+          -5.25,
+          3.89
+        ],
+        "y_scale": 0.0051,
+        "extent_px": [
+          6027,
+          2523
+        ],
+        "centre": [
+          1083,
+          6244
+        ]
+      },
+      "10/12 rejected": {
+        "t_px": [
+          -5.32,
+          3.88
+        ],
+        "y_scale": 0.0062,
+        "centre": [
+          1114,
+          6162
+        ]
+      },
+      "2/10 rejected": {
+        "t_px": [
+          2.74,
+          8.24
+        ],
+        "y_scale": 0.0087,
+        "centre": [
+          3238,
+          4889
+        ]
+      },
+      "3/10, 6/10, 7/10, 8/10, 9/10 accepted": "centres at world y 4307-4955; translation 0.4-2.2 px before the residual field (0.14-0.27 px after)"
+    },
+    "reading": "station 10 is constrained only by neighbours along its upper part (y ~4300-4950). Its pose carries a y-direction scale error of about 0.5-0.9 percent relative to 2, 12 and 13, which grows to ~7 px at its lower edge (y ~6200) where 12 and 13 meet it. The residual field is fitted from accepted relations only, so it corrects the upper side and nothing near 12/13.",
+    "why_10_13_is_rejected": "its scale ratio 1.175 needs the bounded native-scale path; that path's holdout puts quadrants with <=6 points entirely into the holdout, so the refit comes from one quadrant (33 points) and extrapolates (121/135 px quadrant errors); two quadrants also hold fewer than 6 points",
+    "implication": "admitting 10/12 and 10/13 would add the missing lower-side constraint; that needs the bounded-scale holdout (A2) or region-count rule to change, which is a contract decision"
   }
 }
