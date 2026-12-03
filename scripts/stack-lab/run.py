@@ -209,7 +209,12 @@ def analyse(dest, execution, build, directory, entry):
     # C4 option C (2026-12-01): a natively accepted run whose tone is degraded
     # still needs the user's D4 review of every recorded boundary.
     tone_review = passed and (report.get('tone') or {}).get('status') == 'degraded'
+    # Requirement 6.12 (2026-12-03): rejected relations that disagree with the
+    # final poses must be shown to the user at D4 as well.
+    pose_disagreements = (report.get('station_relations') or {}).get('rejected_pose_disagreements') or []
+    pose_review = passed and bool(pose_disagreements)
     acceptance_state = ('cancelled' if cancelled else 'resource_failed' if not memory_ok else
+                        'pose_review_required' if pose_review else
                         'tone_review_required' if tone_review else
                         'accepted' if passed else 'preview_only' if preview_success else
                         'rejected' if status == 'rejected' else
@@ -218,6 +223,7 @@ def analyse(dest, execution, build, directory, entry):
     input_report = report.get('input') or {}
     contention_with = contention(execution['slot'], time.time())
     return dict(schema=2, status=status, acceptance_state=acceptance_state,
+                rejected_pose_disagreements=pose_disagreements,
                 input_preflight=execution.get('input_preflight'), checks=checks, exit_code=execution['exit_code'], runner_failures=(summary or {}).get('failures'),
                 runner_verdict=(summary or {}).get('verdict'), binary_sha256=build['sha256'], commit=build['commit'],
                 selected_path=report.get('selected_path'), station_count=(report.get('grouping') or {}).get('station_count'),

@@ -3543,6 +3543,30 @@ fn stitch_images_attempt<R: Runtime>(
                                 );
                             }
                             station_poses_replaced = true;
+                            super::rejected_relation_check::check_rejected_relations(
+                                &tile_infos,
+                                &tile_homographies,
+                                &selected_station_relations,
+                                &mut station_relations,
+                                pyramid.solver_coverages(),
+                                &residual_warp::run_model_snapshot(),
+                            );
+                            for record in &station_relations.rejected_pose_disagreements {
+                                println!(
+                                    "  - Rejected relation {}/{} disagrees with the final poses: median {:.2}px, p95 {:.2}px ({:?})",
+                                    record.left,
+                                    record.right,
+                                    record.median_px,
+                                    record.p95_px,
+                                    record.rejection_reasons
+                                );
+                            }
+                            if let Some(recorder) = stack_report.as_ref() {
+                                recorder.update(|report| {
+                                    report.station_relations.rejected_pose_disagreements =
+                                        station_relations.rejected_pose_disagreements.clone();
+                                });
+                            }
                             println!(
                                 "  - Authoritative Virtual_Tile station solve accepted {} relation(s)",
                                 station_relations.accepted.len()

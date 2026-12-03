@@ -355,6 +355,13 @@
     Station_Relation 的机位对、内点数量、内点空间支持比例、尺度比和内点重投影误差中位数，
     以及被拒绝 Candidate_Adjacency 的数量与各拒绝原因标识符的计数。
 11. 对超出兼容范围的 Virtual_Tile 原生关系，允许 `bounded_native_magnification_v1`：9×9 原生网格尺度在 `[0.8,1.25]`、max/min ≤1.10、各向异性 ≤1.10；空间棋盘格 fit/test 各≥24，留出双向误差中位数≤3px、covered support≥20%，四区域各≥6且中位误差≤3px，refit尺度最大相对差≤1%。全部 Jacobian 必须为正。该扩展不适用于 Source_RAW 权威关系，不改变 6.4–6.10 的其他约束、修复增量边界或最终 Quality Gate。原生坐标、真实倍率及新增验证证据须进入报告；细则见 `docs/focus-stack-variable-magnification.md`。
+12. WHEN 机位位姿求解结束（2026-12-03 新增，用户决定 2B.17 方案 B），THE Station_Pose_Solver SHALL 对每个
+    被拒绝但自身证据可靠的 Virtual_Tile Candidate_Adjacency（内点 ≥24、内点重投影误差中位数 ≤3.0 世界坐标
+    原生像素、空间支持 ≥20%）用其原生对应点检查最终位姿：两侧对应点在最终位姿与残差场下的落点距离中位数
+    超过 3.0 个世界坐标原生像素时，在 `station_relations.rejected_pose_disagreements` 记录机位对、拒绝原因、
+    对应点数与距离中位数/p95/最大值，并记降级 `station_relation_rejected_pose_disagreement`。该检查不改变
+    位姿、所有权或像素。说明：睡觉45 的 10↔13 关系因尺度契约被拒，最终位姿下两侧相差中位 7.6px，闭环
+    指标覆盖不到，直到 D4 才被用户发现（`docs/benchmarks/2B17-sleeping45-seam-10-13-diagnosis-r2.json`）。
 
 ### Requirement 7: 鲁棒闭环联合优化
 
