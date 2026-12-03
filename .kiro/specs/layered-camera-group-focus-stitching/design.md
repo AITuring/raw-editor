@@ -2130,6 +2130,7 @@ _对于任意_ Stack_Report，Acceptance_Harness 判定该次运行为失败当�
 | `station_relation_edge_strength_mismatch`          | 边缘强度比 ∉ `[0.7, 1.4]`     | Degraded     |
 | `station_relation_edge_orientation_mismatch`       | 边缘方向中位差 >10°           | Degraded     |
 | `station_relation_non_convex_quad`                 | 四角投影非凸                  | Degraded     |
+| `station_relation_rejected_pose_disagreement`     | 被拒的可靠关系在最终位姿下中位相差 >3.0 世界像素（需求 6.12） | Degraded |
 | `station_relation_single_layer_evidence_discarded` | 未被共识确认的单源证据被丢弃  | Degraded     |
 | `station_pose_local_scale_exceeded`                | 瓦片内 Local_Scale 比值 >1.10 | Degraded     |
 | `geometry_disconnected`                            | 机位图存在不连通分量          | **Rejected** |

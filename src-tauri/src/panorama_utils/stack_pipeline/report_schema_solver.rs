@@ -675,6 +675,21 @@ pub(crate) struct StationRelationsReport {
     pub(crate) non_invertible_canonical_pairs: BTreeSet<(usize, usize)>,
     pub discarded_single_layer_evidence: Vec<DiscardedEvidenceRecord>,
     pub connectivity: ConnectivityReport,
+    /// Requirement 6.12: rejected but reliable relations that disagree with
+    /// the final poses. Old reports predate this field.
+    #[serde(default)]
+    pub rejected_pose_disagreements: Vec<RejectedPoseDisagreementRecord>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct RejectedPoseDisagreementRecord {
+    pub left: usize,
+    pub right: usize,
+    pub rejection_reasons: Vec<String>,
+    pub correspondences: usize,
+    pub median_px: f64,
+    pub p95_px: f64,
+    pub max_px: f64,
 }
 
 impl StationRelationsReport {

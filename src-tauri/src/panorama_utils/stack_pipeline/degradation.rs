@@ -133,6 +133,9 @@ pub const STATION_RELATION_EDGE_ORIENTATION_MISMATCH: &str =
     "station_relation_edge_orientation_mismatch";
 /// The fitted homography projects the tile corners to a non convex quad.
 pub const STATION_RELATION_NON_CONVEX_QUAD: &str = "station_relation_non_convex_quad";
+/// Requirement 6.12: a rejected but reliable relation disagrees with the final poses.
+pub const STATION_RELATION_REJECTED_POSE_DISAGREEMENT: &str =
+    "station_relation_rejected_pose_disagreement";
 /// Single source evidence that no Consensus_Feature confirmed was discarded.
 pub const STATION_RELATION_SINGLE_LAYER_EVIDENCE_DISCARDED: &str =
     "station_relation_single_layer_evidence_discarded";
@@ -484,6 +487,10 @@ pub const FAILURE_REASONS: &[(&str, Severity)] = &[
         Severity::Degraded,
     ),
     (STATION_RELATION_NON_CONVEX_QUAD, Severity::Degraded),
+    (
+        STATION_RELATION_REJECTED_POSE_DISAGREEMENT,
+        Severity::Degraded,
+    ),
     (
         STATION_RELATION_SINGLE_LAYER_EVIDENCE_DISCARDED,
         Severity::Degraded,

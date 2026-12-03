@@ -229,6 +229,7 @@ pub(crate) use options::StitchOutcome;
 pub use options::{AlignmentMode, BlendMode};
 
 mod output_density;
+mod rejected_relation_check;
 mod source_prep;
 
 #[cfg(test)]
@@ -579,7 +580,6 @@ use virtual_tile_hypothesis::{
     select_virtual_tile_relation_hypotheses, select_virtual_tile_relation_hypothesis,
     virtual_tile_provisional_authoritative_candidate,
 };
-#[cfg(test)]
 use virtual_tile_relations::virtual_tile_relation_measurements;
 
 mod virtual_tile_geometry_repair;

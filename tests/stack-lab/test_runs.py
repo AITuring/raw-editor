@@ -43,6 +43,7 @@ const r={input:{source_count:files.length,sources:files.map(p=>({path:p,sha256_b
  output:{path:tiff,width:2,height:2,written:mode!=='missing_output',artifact_validation:'pass',bit_depth:16,alpha_preserved:true},
  performance:{source_preflight:{raw_decode_count:4},native_fusion_cache:{max_bytes:1073741824,peak_bytes:200,fusion_count:1},source_render_cache:{max_bytes:536870912,peak_bytes:100}}};
 if(mode==='bad_source')r.input.sources[0].sha256_after='0'.repeat(64);
+if(mode==='pose_disagreement')r.station_relations={rejected_pose_disagreements:[{left:10,right:13,rejection_reasons:['station_relation_scale_out_of_range'],correspondences:79,median_px:7.6,p95_px:9.4,max_px:15.1}]};
 if(mode==='tone_degraded')r.tone={status:'degraded',boundary_delta_e:{max:2.8,threshold:1.5,violations:[{left:10,right:13,delta_e00:2.8}]}};
 if(mode==='excluded_source_contract'){
  const excludedPath=files[files.length-1];
@@ -144,6 +145,14 @@ class RunsTest(fixtures.ToolsTest):
         actual = json.loads((dest/'analysis.json').read_text())
         self.assertEqual(actual['status'], 'quality_accepted')
         self.assertEqual(actual['acceptance_state'], 'tone_review_required')
+
+    def test_rejected_relation_pose_disagreement_requires_d4_review(self):
+        (code, _, err), dest = self.run_one('pose-review', 'pose_disagreement')
+        self.assertEqual(code, 0, err)
+        actual = json.loads((dest/'analysis.json').read_text())
+        self.assertEqual(actual['status'], 'quality_accepted')
+        self.assertEqual(actual['acceptance_state'], 'pose_review_required')
+        self.assertEqual(actual['rejected_pose_disagreements'][0]['left'], 10)
 
     def test_streaming_diagnostics_export_is_explicit_and_recorded(self):
         (code, _, err), dest = self.run_one('diagnostics', None, '--streaming-diagnostics')
