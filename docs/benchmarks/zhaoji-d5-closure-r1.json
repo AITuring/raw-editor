@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "task": "2B.15 zhaoji D4 -> D5",
+  "date": "2026-12-03",
+  "dataset": "zhaoji",
+  "inputs": "47 NEF, full, scale=1",
+  "input_list_sha256": "d1c4d9d2925ee2d4d20445a789d38d9945d0ca5036772f00ba240fa8ad6265da",
+  "binary": {"label": "2B15-c7-residual-density-r1", "sha256": "1625f288e78255d87a8786c33588c217dbb4ad3f32bfd939703efdaa4f168022", "commit": "9051bd11", "branch": "lane/2B.15/c7-residual-density (not yet merged into v1)"},
+  "d3": "quality_accepted: QG pass on all criteria (local-scale 1.27-1.47), closure converged (2.03 world-native px), tone applied max 0.45, density factor 1.456 (C7 option B) with 46 excluded isolated probes",
+  "d4": {"review_batch": "R20261202-1", "package": "output/acceptance/2B.15/zhaoji-zhaoji-s1-c7-r1/review-d4/", "user_reply": "整图和裁片能接受，上方装裱边线的台阶和缺口实在不好做，也能接受", "date": "2026-12-02", "accepted_known_defect": "top mounting border: ~10 px step and ~40 px white gap, outside the painting"},
+  "d5": {
+    "same_binary_repeat": [
+      {"run": "output/acceptance/2B.15/zhaoji-zhaoji-s1-c7-r1", "sha256": "bbad663ac82da200a24df293ef4b0b148b85690de2bf43d53bb49f89d60f6273", "peak_rss_bytes": 9382559744},
+      {"run": "output/acceptance/2B.15/zhaoji-zhaoji-s1-c7-r2", "sha256": "bbad663ac82da200a24df293ef4b0b148b85690de2bf43d53bb49f89d60f6273", "peak_rss_bytes": 8972713984, "wall_minutes": 225}
+    ],
+    "memory_gate": "peak 8.74 GiB < 24 GiB",
+    "regression_protection": "frozen binary 2B15-c7-residual-density-r1; quick tier failed only on cargo fmt of third-party uncommitted downscale.rs in the main checkout, medium tier 5/5 with unchanged TIFFs"
+  },
+  "level": "D5",
+  "not_covered": "C7 is on an unmerged branch; D5 applies to this frozen binary and these inputs. The first run's 1480 min was throttled to efficiency cores; the repeat at full speed took 225 min (factor-1 run: 183 min)."
+}
