@@ -2,15 +2,26 @@
   "schema": 1,
   "task": "2B.17 test-only export",
   "date": "2026-12-02",
-  "binary": {"label": "2B17-seam-diagnostics-r1", "sha256": "724086f81f6b75383fd056bd836f77c9ad7fbda00ec278f24a835c9108f3dd1a", "commit": "46fc3049"},
+  "binary": {
+    "label": "2B17-seam-diagnostics-r1",
+    "sha256": "724086f81f6b75383fd056bd836f77c9ad7fbda00ec278f24a835c9108f3dd1a",
+    "commit": "46fc3049"
+  },
   "run": "output/acceptance/2B.17/sleeping-sleeping-s1-seam-diag-r1 (factor 1; TIFF eb82421f, identical to 2B.11, so the export did not change the output)",
   "exports": "output/acceptance/2B.17/exports-r1/{pairs,boundary}",
   "pair_10_13": {
     "accepted": false,
     "scale_ratio": 1.175,
     "inliers": 79,
-    "drawn_offset_px": {"median": 7.57, "p95": 9.35, "max": 15.06},
-    "offset_without_residual_px": {"median": 6.99, "p95": 8.65},
+    "drawn_offset_px": {
+      "median": 7.57,
+      "p95": 9.35,
+      "max": 15.06
+    },
+    "offset_without_residual_px": {
+      "median": 6.99,
+      "p95": 8.65
+    },
     "bounded_scale_checks_failed": {
       "region_counts_ge_6": "region counts [31, 5, 6, 4]",
       "region_median_error_le_3": "region median errors [0.96, 121.3, 0.90, 135.0] px",
@@ -27,5 +38,11 @@
     "Accepted relations: median drawn p95 0.91 px"
   ],
   "boundary_candidates": "the 50,000-record export limit was reached at world y 3014, before the seam at y ~8500; whether the silk-edge crossing was a boundary candidate is still unknown",
-  "fix_options_for_user": "see tasks.md 2B.17"
+  "fix_options_for_user": "see tasks.md 2B.17",
+  "correction_2026_12_03": {
+    "wrong_claim": "r2 called the 121/135 px quadrant errors gross mismatches",
+    "verified": "all 79 correspondences fit the 10/13 polished model within 3.45 px (median 1.30). The bounded-scale holdout puts every point of a quadrant with <=6 points into the holdout, so the refit is estimated from one quadrant only (33 fit points) and extrapolates; the 121/135 px errors are that extrapolation, not bad correspondences",
+    "consequence": "option A as offered (drop gross mismatches before the bounded-scale check) has nothing to drop and would not change the 10/13 decision",
+    "also_seen": "station 10's five accepted relations agree with its final pose to 0.14-0.27 px, while 2/10 (12.4 px), 10/12 (6.9 px) and 10/13 (7.6 px) disagree; 0/10, 1/10, 5/10, 10/11 disagree by only 1.3-2.2 px"
+  }
 }
