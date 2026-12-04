@@ -350,7 +350,7 @@ flowchart LR
   - 合入（2026-11-29，用户批准）：两次提交 rebase 到 v1 后为 `d901af24`、`a9eb7289`，已快进推送。中间 v1 有其他人的 `src-tauri` 改动，所以用合入后的提交重新冻结 `v1-a9eb7289-r1`，重跑快速/中等层，再做睡觉45、赵佶 scale=1（2B.11）。
   - 暂缓（用户决定）：马远2 剩余 940 个低尺度样本（source 34/35，原生细化或残差合成）与 owner 证据不足一起放到之后处理；本项因此暂不勾选。
 
-- [ ] 2B.15 C7 residual-aware 密度规划进生产（线B，L0；2026-11-30 用户批准选项 B）
+- [x] 2B.15 C7 residual-aware 密度规划进生产（线B，L0；2026-11-30 用户批准选项 B）
   - 目标：残差非恒等的素材也按局部尺度放大输出网格，解除睡觉45、赵佶 scale=1 的 local-scale 阻断。
   - 做法（分支 `lane/2B.15/c7-residual-density`）：需求 8.8 增加 (a)–(c) 修订；`plan_output_density_with_residual` 在残差恒等时调用原规划器（逐位不变），非恒等时在原生雅可比与残差正向映射的合成上取尺度；无效雅可比与合成尺度 <0.5 的孤立点合计 ≤0.01% 时排除并逐个记入 `output_density.excluded_probes`，超过则旁路；应用因子后用 `scale_run_model_regions` 把相机残差区域共轭缩放到放大后的输出坐标（line layers 在密度之后拟合，不缩放）。
   - 测试：恒等残差与原规划器结果相同；限额内排除并按其余最小值定因子；超限旁路；缩放后的区域在放大坐标下与原映射一致、逆映射往返 <0.02px。快速层；中等层（5 套均为恒等残差）TIFF 必须不变。
@@ -359,13 +359,15 @@ flowchart LR
   - 结果 r1（2026-12-01，冻结 `2B15-c7-residual-density-r1`，提交 `9051bd11`，分支已推送，**未合入**）：定向测试 27/27；中等层 5/5，TIFF 全不变；快速层只因主目录他人未提交的 `downscale.rs` 格式失败（matrix 对主目录而非候选 worktree 跑 `cargo fmt`），其余 6 项通过。见[摘要](../../../docs/benchmarks/2B15-c7-residual-density-r1.json)。
     - 睡觉45 scale=1：density applied，factor 1.539（与预测一致），画布 18645×15824，排除 16 个孤立点；闭环世界原生 2.66px；**QG 全部通过**（local-scale 8 个 ROI 1.39–1.64）；峰值 RSS 8.26GiB。原生仍 rejected，**唯一原因是 tone**：10↔13 号机位一条接缝 max 2.818 ΔE00/10 处（阈值 1.5）。这属于 C4（硬拒 A / 降级交 D4 目视 C）。
     - 赵佶 scale=1：**原生验收通过（quality_accepted）**，D3 机器条件满足（同二进制复跑待做）。factor 1.456，画布 19892×14575，排除 46 个孤立点；QG 全部通过（local-scale 1.27–1.47）；闭环世界原生 2.03px；tone applied max 0.45；峰值 RSS 8.74GiB。耗时 1480 分钟，但该运行被后台 QoS 限在能效核上（`taskpolicy -b` 启动的进程无法撤销），不代表 C7 的真实耗时。复看包 R20261202-1。**用户通过 D4（2026-12-02）**，原话：“整图和裁片能接受，上方装裱边线的台阶和缺口实在不好做，也能接受”。D5 待同一冻结二进制复跑比对 SHA。
+  - 合入（2026-12-04，用户批准）：2B.15/2B.16/2B.18 三个提交 rebase 到 v1 后为 `bbe00fa7`、`c5170fe0`、`252feff3`，已快进推送；期间 v1 无他人生产代码改动，`src-tauri/src`、`scripts/stack-lab`、`tests` 与冻结的 `2B18-rejected-relation-check-r1`（`ea6a5df1`）逐字节相同，验证结果直接适用。
 
-- [ ] 2B.16 C4 降级 tone 交 D4 目视（线B，L0；2026-12-01 用户批准选项 C）
+- [x] 2B.16 C4 降级 tone 交 D4 目视（线B，L0；2026-12-01 用户批准选项 C）
   - 做法（分支 `lane/2B.16/c4-tone-degraded`，基于 2B.15）：需求 9.11 增加原生验收修订；`verify_layered_native_acceptance` 对“降级且最大值有限”的 tone 不再报错，改为输出 `NATIVE_TONE_REVIEW_REQUIRED`；恒等/未运行/非有限仍拒绝；`run.py` 对此类结果记 `acceptance_state=tone_review_required`；`qg_whatif.py` 同步。阈值 1.5 不变。
   - 测试：fixture 单元测试（降级→通过待复看，NaN/恒等/未运行/applied 超阈值→拒绝）；`test_runs.py` 新增 tone_degraded 用例（24 项通过）；`test_qg_whatif.py`（10 项通过）。
   - 验证：只改验收判据，不改生产输出。排在 2B.15 赵佶之后：冻结、快速/中等层，再用新二进制跑一次睡觉45 scale=1，TIFF 应与 2B.15 的 `2b1ac2fd…` 相同（同一生产代码两次一致），判定应为 `tone_review_required`。之后做 D4 复看包（整图 + ≥6 张 1:1 裁片，含 10↔13 边界）。
   - 说明：`run.py` 使用主目录的版本；在 2B.16 合入前，主目录 `run.py` 仍把此类结果记为 `accepted`，判读以 tone 状态为准。
   - D4 结果（2026-12-01，R20261201-1）：用户未通过。用户原话：“左下装裱纸面上那条 tone 台阶，你要是也指红框处不能接受，你要是不影响画面，那可以接受”。红框处 1:1 复查：10↔13 边界在输出 y≈12950 横穿画心左缘，绢边左右错位约 7 输出px（≈4.5 原生px），画心内同一高度也有 tone 台阶，所以影响画面。QG 的 `boundary_stroke_alignment` 在该运行为 not_applicable（0 个可测样本），没有测到这处错位。已取消 2B.16 的睡觉45复跑（保留测试、冻结、快速/中等层）。转 2B.17。
+  - 合入（2026-12-04，用户批准）：2B.15/2B.16/2B.18 三个提交 rebase 到 v1 后为 `bbe00fa7`、`c5170fe0`、`252feff3`，已快进推送；期间 v1 无他人生产代码改动，`src-tauri/src`、`scripts/stack-lab`、`tests` 与冻结的 `2B18-rejected-relation-check-r1`（`ea6a5df1`）逐字节相同，验证结果直接适用。
 
 - [ ] 2B.17 睡觉45 10↔13 边界进入画心的错位与色调（线B，L0；待用户确认后开始）
   - 现象：见 2B.16 D4 结果。三次运行（2B.10/2B.11/2B.15）tone 超限都只在 10↔13 这条边界。
@@ -383,10 +385,11 @@ flowchart LR
     - 待用户决定修法（会改需求 6 的关系接纳合同）。
     - **更正（2026-12-03）**：r2 把 121/135px 说成“错配”是错的。79 个对应点在 10/13 自己的模型下全部 ≤3.45px（中位 1.30）。有界尺度检查的留出法把点数 ≤6 的象限整个放进留出集，refit 只用一个象限的 33 个点拟合，在另外两个象限外推出 121/135px 的误差。因此用户选的 A（先剔除错配点）没有可剔除的点，不会改变 10/13 的判定；已停在实现前，重新请用户决定。
 
-- [ ] 2B.18 被拒可靠关系的位姿核查（需求 6.12，线B，L0；2026-12-03 用户批准 2B.17 方案 B）
+- [x] 2B.18 被拒可靠关系的位姿核查（需求 6.12，线B，L0；2026-12-03 用户批准 2B.17 方案 B）
   - 做法（分支 `lane/2B.18/rejected-relation-check`，基于 2B.16，提交 `ea6a5df1`，已推送，**未合入**）：求解后对被拒但内点 ≥24、误差中位 ≤3px、空间支持 ≥20% 的 Virtual_Tile 关系，计算其对应点在最终位姿与残差场下的落点距离；中位 >3px 记入 `station_relations.rejected_pose_disagreements` 并记降级 `station_relation_rejected_pose_disagreement`；不改位姿、owner 或像素。`run.py` 对此类原生验收通过的结果记 `pose_review_required`。需求 6.12、design 降级表同步。
   - 验证（冻结 `2B18-rejected-relation-check-r1`）：Rust 57/57，`test_runs.py` 25/25；中等层 5/5，TIFF 全不变，5 套都没有新记录；快速层仅因主目录他人未提交的 `downscale.rs` 格式失败。睡觉45 scale=1：TIFF 与 2B.15 相同（`2b1ac2fd…`），查出 2/10（中位 12.43px）、10/12（6.91px）、10/13（7.57px），三者都因尺度契约被拒；峰值 RSS 7.93GiB。
   - 2B.17 方案 C 结论：10 号站只被上半部邻站约束，y 向比例误差约 0.5–0.9%，下缘累积约 7px；要修好需要接纳 10/12、10/13，即改有界尺度检查的留出法（A2）或象限点数规则，待用户决定。
+  - 合入（2026-12-04，用户批准）：2B.15/2B.16/2B.18 三个提交 rebase 到 v1 后为 `bbe00fa7`、`c5170fe0`、`252feff3`，已快进推送；期间 v1 无他人生产代码改动，`src-tauri/src`、`scripts/stack-lab`、`tests` 与冻结的 `2B18-rejected-relation-check-r1`（`ea6a5df1`）逐字节相同，验证结果直接适用。
 
 - [ ] 2B.19 文苑126 scale=1 闭环回退定位（线B，L0；只读 + 二分运行）
   - 现象：2026-12-03 用 `2B16-c4-tone-review-r1` 跑文苑126 scale=1，闭环 unreliable（`closure_unreliable_pair_p95`，18↔21 p95 6.73px），balanced retry 未被接受；任务14 的 `01eaf132` 同输入闭环 converged（max direct p95 1.83px），当时唯一阻断是 tone。
