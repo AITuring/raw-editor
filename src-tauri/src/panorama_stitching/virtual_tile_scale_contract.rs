@@ -5,6 +5,19 @@ use super::*;
 use crate::panorama_utils::stack_pipeline::report as stack_report;
 use nalgebra::{Matrix3, Point2};
 
+/// Median x and median y of `points`, the split centre for the four regions
+/// (requirement 6.11, 2026-12-04). A bounding-box centre leaves regions almost
+/// empty when the correspondences cluster in one corner of the overlap.
+fn median_split_centre(points: impl Iterator<Item = Point2<f64>>) -> Point2<f64> {
+    let (mut xs, mut ys): (Vec<f64>, Vec<f64>) = points.map(|p| (p.x, p.y)).unzip();
+    if xs.is_empty() {
+        return Point2::new(f64::NAN, f64::NAN);
+    }
+    xs.sort_by(f64::total_cmp);
+    ys.sort_by(f64::total_cmp);
+    Point2::new(xs[xs.len() / 2], ys[ys.len() / 2])
+}
+
 /// Split the measured overlap itself into four regions before selecting held
 /// points. Whole-image checkerboard cells collapse a narrow overlap into one
 /// row and can leave a physically populated region almost absent from holdout.
@@ -15,19 +28,8 @@ fn overlap_stratified_holdout(
     Vec<(Point2<f64>, Point2<f64>)>,
     Vec<(Point2<f64>, Point2<f64>)>,
 ) {
-    let (mut min_x, mut min_y, mut max_x, mut max_y) = (
-        f64::INFINITY,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-        f64::NEG_INFINITY,
-    );
-    for (p, _) in points {
-        min_x = min_x.min(p.x);
-        min_y = min_y.min(p.y);
-        max_x = max_x.max(p.x);
-        max_y = max_y.max(p.y);
-    }
-    let (cx, cy) = ((min_x + max_x) * 0.5, (min_y + max_y) * 0.5);
+    let centre = median_split_centre(points.iter().map(|(p, _)| *p));
+    let (cx, cy) = (centre.x, centre.y);
     let mut regions: [Vec<_>; 4] = std::array::from_fn(|_| Vec::new());
     for &pair in points {
         regions[usize::from(pair.0.x >= cx) + 2 * usize::from(pair.0.y >= cy)].push(pair);
@@ -108,19 +110,7 @@ pub(super) fn measure_virtual_tile_scale_evidence(
         measurements.scale_evidence = Some(evidence);
         return;
     };
-    let mut bounds = [
-        f64::INFINITY,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-        f64::NEG_INFINITY,
-    ];
-    for (p, _) in &held {
-        bounds[0] = bounds[0].min(p.x);
-        bounds[1] = bounds[1].min(p.y);
-        bounds[2] = bounds[2].max(p.x);
-        bounds[3] = bounds[3].max(p.y);
-    }
-    let center = Point2::new((bounds[0] + bounds[2]) * 0.5, (bounds[1] + bounds[3]) * 0.5);
+    let center = median_split_centre(held.iter().map(|(p, _)| *p));
     let mut regions: [Vec<_>; 4] = std::array::from_fn(|_| Vec::new());
     for pair in held {
         regions[usize::from(pair.0.x >= center.x) + 2 * usize::from(pair.0.y >= center.y)]
@@ -202,6 +192,52 @@ mod tests {
         }
         assert!(regions.iter().all(|&n| n >= 6), "{regions:?}");
     }
+    #[test]
+    fn clustered_correspondences_are_split_into_four_populated_regions() {
+        // 79 exact correspondences like sleeping45 10/13: 64 in one corner and
+        // 5/6/4 elsewhere. A bounding-box centre leaves three regions with at
+        // most six points (all held out); median quadrants keep all four
+        // populated and the refit no longer extrapolates.
+        let h = Matrix3::new(0.9, 0.0, 30.0, 0.0, 0.9, 20.0, 0.0, 0.0, 1.0);
+        let mut sources = Vec::new();
+        for y in 0..8 {
+            for x in 0..8 {
+                sources.push(Point2::new(60.0 + x as f64 * 40.0, 60.0 + y as f64 * 40.0));
+            }
+        }
+        for i in 0..5 {
+            sources.push(Point2::new(700.0 + i as f64 * 40.0, 80.0 + i as f64 * 60.0));
+        }
+        for i in 0..6 {
+            sources.push(Point2::new(80.0 + i as f64 * 50.0, 700.0 + i as f64 * 30.0));
+        }
+        for i in 0..4 {
+            sources.push(Point2::new(
+                700.0 + i as f64 * 50.0,
+                720.0 + i as f64 * 50.0,
+            ));
+        }
+        let pairs = sources
+            .into_iter()
+            .map(|p| (p, transformed_point(&h, p).unwrap()))
+            .collect::<Vec<_>>();
+        assert_eq!(pairs.len(), 79);
+        let m = evaluate(&h, &pairs);
+        let evidence = m.scale_evidence.unwrap();
+        assert!(
+            evidence.region_counts.iter().all(|&n| n >= 6),
+            "{evidence:?}"
+        );
+        assert!(
+            evidence
+                .region_median_error_px
+                .iter()
+                .all(|v| v.is_some_and(|e| e < 1e-6)),
+            "{evidence:?}"
+        );
+        assert!(evidence.passes, "{evidence:?}");
+    }
+
     fn measured(scale: f64) -> StationRelationMeasurements {
         StationRelationMeasurements {
             scale_evidence: None,
