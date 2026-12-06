@@ -39,11 +39,22 @@ pub(super) struct StationRelationMeasurements {
 }
 
 /// Fail closed on missing/non-finite evidence. No other gate is waived.
+///
+/// Requirement 6.11 revision (2026-12-06, user approved, 2B.26): the 9×9 grid
+/// scale itself is no longer bounded to `[0.8, 1.25]`. 文苑 stations span
+/// 0.72–1.59 in tile→world scale; relations between magnification levels
+/// were rejected only for that window although their holdout evidence was
+/// good, leaving a near-tree pose graph whose chained scale drift 6.12
+/// reports. Every other condition (holdout, four regions, variation,
+/// anisotropy, refit agreement, positive Jacobians) still applies.
 pub(super) fn bounded_native_scale_is_accepted(
     e: &stack_report::StationScaleEvidenceRecord,
 ) -> bool {
     fn within(value: Option<f64>, low: f64, high: f64) -> bool {
         value.is_some_and(|v| v.is_finite() && (low..=high).contains(&v))
+    }
+    fn positive(value: Option<f64>) -> bool {
+        value.is_some_and(|v| v.is_finite() && v > 0.0)
     }
     e.contract_version == 1
         && e.fit_count >= 24
@@ -56,8 +67,8 @@ pub(super) fn bounded_native_scale_is_accepted(
             .all(|&v| within(v, 0.0, 3.0))
         && e.grid_probe_count == 81
         && e.positive_jacobians
-        && within(e.minimum_scale, 0.8, 1.25)
-        && within(e.maximum_scale, 0.8, 1.25)
+        && positive(e.minimum_scale)
+        && positive(e.maximum_scale)
         && within(e.scale_variation, 1.0, 1.10)
         && within(e.maximum_anisotropy, 1.0, 1.10)
         && within(e.maximum_refit_scale_difference, 0.0, 0.01)
