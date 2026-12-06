@@ -423,7 +423,7 @@ flowchart LR
     - 李嵩、夏圭 r2 被 run.py 以“lane 2B.21 输出满 20 GiB”拒绝，改到 lane 2B.23 重排（`/tmp/2b26-queue.sh`，排在 2B.26 文苑之后）。
   - D4：用户 2026-12-06 回复“这三套可以”，R20261206-1/2/3 全部通过（含画心外装裱/玻璃方块）。
   - D5：睡觉45 已记（2026-12-07，独立 shasum 复算 r1/r2 均为 `23cf88d4…`，[收口](../../../docs/benchmarks/sleeping45-d5-closure-r1.json)）；李嵩、夏圭待 lane 2B.23 r2 TIFF 与 r1 比对。
-- [ ] 2B.26 取消 6.11 网格尺度窗口 `[0.8,1.25]`（2026-12-06 用户选 2B.25 方案 a；分支 `lane/2B.26/cross-magnification`）
+- [x] 2B.26 取消 6.11 网格尺度窗口 `[0.8,1.25]`（2026-12-06 用户选 2B.25 方案 a；分支 `lane/2B.26/cross-magnification`；2026-12-07 用户批准合入，v1 `728a483c`）
   - 做法：`bounded_native_scale_is_accepted` 只要求网格尺度为有限正值；max/min、各向异性、留出、四区域、refit、正 Jacobian 及 6.4–6.10 其他判据（含边缘强度比）不变。需求 6.11 与 `docs/focus-stack-variable-magnification.md` 同步修订。新增单元测试：0.5/0.79/1.26/1.6 倍证据良好的关系通过。
   - 离线预估（按现有 Stack_Report 重算该条件，选中假设可能变化，仅供参考）：文苑 +120 条（另有边缘强度不符的仍被拒）；马远2 +18；阆苑 +4；睡觉45 +3（(7,12) 1.247、(6,13) 1.262、(7,14) 0.768），TIFF 预计会变；赵佶、李嵩、夏圭、中等层 5 个用例均 0 条。
   - 验证（`/tmp/2b26-queue.sh`）：单元测试 → 冻结 `2B26-cross-magnification-r1` → 快速/中等层 → 文苑 scale=1 → 睡觉45 scale=1（看 TIFF 变化）。合入须用户批准；若合入，睡觉45 的 D4（2B.20 TIFF）不覆盖 v1。
@@ -433,6 +433,8 @@ flowchart LR
   - 同期复跑：赵佶 `zhaoji-s1-mq-r2` TIFF `2800c489…` 与 2B.20 r1 一致。
   - 文苑 D4 复看包 R20261207-1（2026-12-07，[README](../../../output/acceptance/2B.26/wenyuan-wenyuan-s1-cm-r1/review-d4/README.md)）：整图、底部带 1:4、34–39 号站 tone 超限 1:1、位姿分歧集中区 1:3。51 处 tone 超限全部在画心下方展柜（y 12032–13056）。Stack_Report 不记录 6.12 分歧的输出位置，06/07 为估计范围。**用户通过 D4（2026-12-07）**，原话：“看起来还行，都接受”。
   - D5 路径：v1 自分叉点 `6b685de9` 以来只有文档提交，合入后 v1 代码与冻结 `2B26-cross-magnification-r1` 相同。同冻结二进制复跑 `wenyuan-s1-cm-r2`（lane 2B.27，`/tmp/2b27-followup.sh`，排在 `/tmp/2b26-queue.sh` 之后）TIFF 与 `41259858…` 一致才记 D5；合入仍须用户批准。
+  - 合入（2026-12-07，用户“合并 2B.26 到 v1”）：cherry-pick 为 v1 `728a483c`；v1 的 `src-tauri` 树与 `b3b1f62a` 相同（tree `65e8f52d…`），冻结 `2B26-cross-magnification-r1` 即当前 v1 构建。主目录他人未提交改动（`virtual_tile_scale_contract.rs` 删一行 clippy allow）合入前 stash、合入后原样恢复，备份在 `.agents/backups/uncommitted-2026-12-07/`。
+  - 合入影响：此前 2B.20 二进制上的 D4/D5 不自动覆盖 v1。v1 复跑队列 `/tmp/2b27-queue.sh`（计划文件 `/tmp/2b27-plan.txt`）：文苑 r2 → 赵佶 v1 r1 → 睡觉45 cm-r1 → 李嵩、夏圭 v1 r1 → 赵佶、睡觉45、李嵩、夏圭第二次 → 赤壁、李东。原 2B.20 二进制的夏圭 r2 和赤壁/李东重跑取消。
 - [ ] 2B.25 文苑 6.12 报警分析（只读，2026-12-06，[记录](../../../docs/benchmarks/2B25-wenyuan-6.12-analysis-r1.md)）：308 条全部是尺度比超范围被拒、自身几何良好（留出中位误差 1.1–1.6px）的关系；43 站尺度跨 0.72–1.59，接受关系 44 条近乎一棵树，闭环只验 2 个环。报警大多是链端站点的真实位姿误差（落点差中位 25.6px，176 条 ≥20px），最大 tone 超限 (35,42) 与之重合。是否放宽跨放大率关系待用户决定。
 - [x] 2B.24 runner 取最后一条 Stack_Report（2026-12-06，v1 `f0561c9c`，已推送）：被拒的 layered 尝试后有重试时，原先读到第一条报告，导致赤壁/李东报“TIFF 尺寸不符”。`focus-stack-regression-verdict` 14/14。
 
