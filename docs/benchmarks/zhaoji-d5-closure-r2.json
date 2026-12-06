@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "task": "2B.20 zhaoji D4 -> D5 (replaces the 2B.15 closure r1 for the v1 2B.20 output)",
+  "date": "2026-12-07",
+  "dataset": "zhaoji",
+  "inputs": "47 NEF, full, scale=1",
+  "input_list_sha256": "d1c4d9d2925ee2d4d20445a789d38d9945d0ca5036772f00ba240fa8ad6265da",
+  "binary": {
+    "label": "2B20-median-quadrants-r1",
+    "sha256": "ef2ffdeb1f98b5c72e92411f6bfec1bae648eebed3af89b8541ff4da08bc106a",
+    "commit": "bb75fbf2",
+    "branch": "merged into v1 on 2026-12-06 as e62d54ba (2B.20 median quadrants, requirement 6.11 revision)"
+  },
+  "d3": "quality_accepted: QG pass on 8 ROI (mtf50 and boundary stroke not_applicable), closure converged (residual p95 1.04 px, max direct-pair p95 2.02 px), tone applied max 0.165 with 0 violations, 6.12 rejected-pose disagreements 0, 73 participating constraints, density factor 1.463, canvas 20002x14684",
+  "d4": {
+    "review_batch": "R20261207-2",
+    "package": "output/acceptance/2B.20/zhaoji-zhaoji-s1-mq-r1/review-d4/",
+    "user_reply": "可以，通过",
+    "date": "2026-12-07",
+    "replaces": "R20261202-1 (2B.15 TIFF bbad663a..., passed; superseded on v1 by the 2B.20 output)",
+    "accepted_known_defect": "top mounting border: white gap widened from ~40 px to ~75 px, the earlier ~10 px step is no longer visible; outside the painting"
+  },
+  "d5": {
+    "same_binary_repeat": [
+      {
+        "run": "output/acceptance/2B.20/zhaoji-zhaoji-s1-mq-r1",
+        "sha256": "2800c489fe5e05cd8fea6c18fef4b176b56bf249d663466375e32ef12d413273",
+        "peak_rss_bytes": 12456099840,
+        "wall_minutes": 200
+      },
+      {
+        "run": "output/acceptance/2B.20/zhaoji-zhaoji-s1-mq-r2",
+        "sha256": "2800c489fe5e05cd8fea6c18fef4b176b56bf249d663466375e32ef12d413273",
+        "peak_rss_bytes": 12294422528,
+        "wall_minutes": 200
+      }
+    ],
+    "independent_sha_check": "shasum -a 256 on both TIFFs, 2026-12-07",
+    "memory_gate": "peak 11.60 GiB < 24 GiB",
+    "regression_protection": "frozen binary 2B20-median-quadrants-r1; medium tier 5/5 with unchanged TIFFs; quick tier failed only on cargo fmt/check of the main checkout (third-party uncommitted edits), not on branch code"
+  },
+  "level": "D5",
+  "not_covered": "D5 applies to this frozen binary and these inputs. v1 now includes 2B.26 (728a483c, frozen as 2B26-cross-magnification-r1); 2B.26 is predicted to add 0 relations for zhaoji, but the v1 runs zhaoji-s1-v1-r1/r2 are still queued and v1 coverage is recorded only after both match 2800c489."
+}
