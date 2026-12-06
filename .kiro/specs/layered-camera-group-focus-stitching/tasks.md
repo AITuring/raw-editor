@@ -396,6 +396,9 @@ flowchart LR
   - 做法（分支 `lane/2B.20/median-quadrants`）：`overlap_stratified_holdout` 与留出误差统计改用对应点 x、y 中位数切分四区域（原为包围盒中心）；“各≥6、中位误差≤3px、refit 尺度差≤1%”等阈值不变。新增单元测试：79 个点 64/5/6/4 聚集时四区域都 ≥6、误差为 0、通过。
   - 验证：快速/中等层（中等层 TIFF 若变须逐项说明，即有关系被新接纳）；睡觉45 scale=1（看 10/12、10/13 是否接纳、6.12 是否不再报警、接缝是否消失，再做 D4 复看包）；赵佶 scale=1（已有 D5 不应受影响，TIFF 若变须说明）。排在 2B.19 第二次二分之后。
   - 风险：区域不再保证铺满重叠区，点集中的关系也可能通过；由现有“留出空间覆盖≥20%”与 6.12 位姿核查兜底。
+  - 结果 r1（2026-12-05，冻结 `2B20-median-quadrants-r1`，提交 `bb75fbf2`，分支已推送，**未合入**）：测试 31/31；中等层 5/5，TIFF 全不变。
+    - 睡觉45 scale=1：接受关系 58→67，新接纳 (0,10)、(1,9)、(2,7)、(2,10)、(4,8)、(5,8)、(5,9)、(10,12)、(10,13)；6.12 不再报警；tone 由 degraded 2.818/10处变为 applied 0.321/0处；QG 全部通过；闭环 converged，但 p95 2.978px，离 3px 上限很近。TIFF `23cf88d4…`。红框处 1:1 复查：绢边不再错位，纸面横向台阶消失。待 D4。
+    - 赵佶 scale=1：新接纳 (1,11) 一条，TIFF 由 `bbad663a…` 变为 `2800c489…`，QG 通过、tone 0.165。若合入，赵佶 v1 输出改变，需重新复看并复跑。
 
 - [ ] 2B.19 文苑126 scale=1 闭环回退定位（线B，L0；只读 + 二分运行）
   - 现象：2026-12-03 用 `2B16-c4-tone-review-r1` 跑文苑126 scale=1，闭环 unreliable（`closure_unreliable_pair_p95`，18↔21 p95 6.73px），balanced retry 未被接受；任务14 的 `01eaf132` 同输入闭环 converged（max direct p95 1.83px），当时唯一阻断是 tone。
@@ -403,6 +406,15 @@ flowchart LR
   - 嫌疑：`01eaf132` 之后改变求解输入的提交，首先是 2B.14（`focus_layers.rs` 映射同时用于原生配准；马远2 的站点求解随之移动）。另有 2B.8（重叠残差区域）、2B.13（owner 规则回退）、他人对 v1 的提交。
   - 做法：用已冻结的 `v1-a9eb7289-r1`（含 2B.14，不含 C7）与 `2B8-residual-jacobian-l0-r1`（不含 2B.14）各跑一次文苑 scale=1，判定回退落在哪一段；排在 2B.18 验证之后、夜间全速时段。
   - 二分 r1（2026-12-04）：`2B8-residual-jacobian-l0-r1`（`e4567e1c`）闭环 converged、p95 1.833、接受 43 条，与任务14 相同（原生拒绝仅因 tone 5.448/52处）；`v1-a9eb7289-r1` 闭环 unreliable、p95 6.726、接受 42 条，TIFF 与 2B.16 相同（`314879fa…`）。回退在 `e4567e1c`..`a9eb7289` 之间，这一段包含 2B.14 的两个提交和他人推到 v1 的生产改动（BR.5/BR.6 接缝、CL.2/CL.3 色彩等）。已排 `2B14-right-edge-r2`（`bd74d46a`，2B.14 未 rebase、不含他人改动）再跑一次，以区分两者。
+  - 二分 r2（2026-12-04）：`2B14-right-edge-r2` 闭环同样 unreliable，TIFF 与 `a9eb7289` 相同（`314879fa…`）。**回退由 2B.14 引起**，与他人改动无关。2B.20（中位数分区）下文苑闭环重新 converged（p95 1.43px），见 2B.21。
+
+- [ ] 2B.21 周末 scale=1 普查（`2B20-median-quadrants-r1`，2026-12-05/06）
+  - quality_accepted：**李嵩**（factor 1.717，闭环 1.55px，tone 0.09，RSS 11.8GiB，258min）、**夏圭**（factor 1.406，闭环 1.93px，tone 0.32，RSS 10.4GiB，234min）。两者为新的 D3 候选，待复跑比 SHA 与 D4。
+  - 马远2：只差 owner（insufficient_evidence），boundary 已通过；tone 1.07；6.12 报 (6,17) 21px。
+  - 文苑126：闭环 converged 1.43px，但 tone degraded 17.9/59处、noise_sigma fail；6.12 报出约 300 对，多数相差 10–130px，可能是重复纹理上的错配关系也满足“可靠”条件，6.12 在该素材上的报警需要另查。
+  - 阆苑84：闭环 unreliable 3.53px、local-scale fail、参考图配准失败；6.12 报 11 对。
+  - 赤壁、李东：harness 报“无已验证 TIFF / 尺寸不符”，34/27 分钟结束，待查。枫鹰：只用到 90/104 个输入，owner fail。
+- [x] 2B.22 修复 v1 正式构建（2026-12-06，`8e846d9a`）：C7 合入后 `output_density.rs` 引用了只在测试下存在的 `super::residual_warp`，非测试构建编译失败（快速层 `cargo check` 发现；此前各分支的快速层对主目录跑 `cargo check`，没覆盖到分支代码）。改为完整路径；另把 6.12 测试里的常量断言改为 `const` 断言以过 clippy。release `cargo check` 通过。`cargo clippy --all-targets -D warnings` 仍有 3 处既有报错（`panorama_station_solver.rs:155`、`focus_stack_order.rs:305`、`source_visual_capture.rs:491`，10–11 月他人代码，rust 1.97 新 lint），未改。
 
 - [x] 2B.9 阆苑无效探针与 tone 内容匹配诊断（线B，test-only，2026-11-23）
   - 目标：为 C2、C4、C7 提供缺少的测量。
