@@ -333,10 +333,18 @@ mod tests {
         );
     }
     #[test]
+    fn well_evidenced_cross_magnification_is_no_longer_bounded_by_the_scale_window() {
+        // 需求 6.11 修订（2026-12-06，2B.26）：文苑 0↔2 一类 0.66/1.5 倍关系。
+        for scale in [0.5, 0.79, 1.26, 1.6] {
+            let h = Matrix3::new(scale, 0.0, 30.0, 0.0, scale, 20.0, 0.0, 0.0, 1.0);
+            let m = evaluate(&h, &points(&h));
+            assert!(station_relation_rejection_reasons(&m).is_empty(), "{m:?}");
+            assert!(m.scale_evidence.unwrap().passes);
+        }
+    }
+    #[test]
     fn bounded_scale_rejects_envelope_anisotropy_folding_and_missing_support() {
         for h in [
-            Matrix3::new(0.79, 0.0, 0.0, 0.0, 0.79, 0.0, 0.0, 0.0, 1.0),
-            Matrix3::new(1.26, 0.0, 0.0, 0.0, 1.26, 0.0, 0.0, 0.0, 1.0),
             Matrix3::new(1.3, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 1.0),
             Matrix3::new(-0.9, 0.0, 800.0, 0.0, 0.9, 0.0, 0.0, 0.0, 1.0),
         ] {
