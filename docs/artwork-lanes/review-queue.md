@@ -2,16 +2,19 @@
 
 [返回任务卡说明](README.md) · [当前任务](../../.kiro/specs/layered-camera-group-focus-stitching/tasks.md)
 
-当前已登记待看：**0 / 3套**。R20261202-1（赵佶）用户通过 D4，2026-12-03 同二进制复跑一致，D5；R20261201-1（睡觉45）用户未通过。历史已关闭批次：**1**（R20261118-1，兰亭，用户通过，2026-11-23）。
+当前已登记待看：**3 / 3套**（R20261206-1 睡觉45、R20261206-2 李嵩、R20261206-3 夏圭，2026-12-06 提交）。R20261202-1（赵佶）用户通过 D4，2026-12-03 同二进制复跑一致，D5（仅覆盖 2B.15 TIFF `bbad663a…`；v1 合入 2B.20 后赵佶成片变为 `2800c489…`，须另行复看，待有空位再入队）；R20261201-1（睡觉45）用户未通过，由 R20261206-1 替换。历史已关闭批次：**1**（R20261118-1，兰亭，用户通过，2026-11-23）。
 
 这里只记录实际提交给用户的复看包；模板、准备中的素材、D3机器验收记录不自动算作已提交。队列数量不代表D4已完成：任务6的兰亭r2整图与6对原生裁片已提交，尚待用户确认；阆苑/文苑10张结论不能外推全量。相关机器验收见 [任务2记录](2-run-matrix.md)及[任务6记录](6-paper-seams.md)，机器pass和agent看图均不代替用户D4。
 
 ## 当前待看
 
-| 批次 | 素材与输入范围 | 成片版本/TIFF SHA | 入队前等级 | 状态 | 整图路径 | 关键原生裁片及坐标 | 卡片/证据 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| R20261202-1 | 赵佶47 NEF，scale=1 | `2B15-c7-residual-density-r1`；TIFF `bbad663a…` | 原生验收通过（quality_accepted）；同二进制复跑未做 | **用户通过 D4（2026-12-02）**：整图与裁片可接受；上方装裱边线约 10px 台阶与约 40px 白缺口位于画心外，用户接受 | `output/acceptance/2B.15/zhaoji-zhaoji-s1-c7-r1/review-d4/00-overview.jpg` | 标题、首字、政和印、中缝、杯字红痕、上方装裱边线、左下印章、對、逕 01–09（坐标见包内 README） | [复看包](../../output/acceptance/2B.15/zhaoji-zhaoji-s1-c7-r1/review-d4/README.md) |
-| R20261201-1 | 睡觉45 NEF，scale=1 | `2B15-c7-residual-density-r1`；TIFF `2b1ac2fd…` | QG pass；tone_review_required（C4-C）；同二进制复跑未做 | **用户未通过（2026-12-01）**：10↔13 边界进入画心（用户红框），画心左缘在输出 y≈12950 处错位约 7 输出px（≈4.5 原生px），并有 tone 台阶；装裱纸面台阶本身可接受 | `output/acceptance/2B.15/sleeping-sleeping-s1-c7-r1/review-d4/00-overview.jpg` | 10↔13 边界 01–03；面部、树叶、卷轴、脚、题签、右缘玻璃、鞋 04–10（坐标见包内 README） | [复看包](../../output/acceptance/2B.15/sleeping-sleeping-s1-c7-r1/review-d4/README.md) / [2B.15 摘要](../benchmarks/2B15-c7-residual-density-r1.json) |
+| 批次        | 素材与输入范围      | 成片版本/TIFF SHA                               | 入队前等级                                              | 状态                                                                                                                                                                                | 整图路径                                                                       | 关键原生裁片及坐标                                                                            | 卡片/证据                                                                                                                                             |
+| ----------- | ------------------- | ----------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R20261206-1 | 睡觉45 NEF，scale=1 | `2B20-median-quadrants-r1`（`bb75fbf2`）；TIFF `23cf88d4…` | 原生验收通过（quality_accepted）；闭环直接对 p95 最大 2.978px（门限 3px）；同二进制复跑进行中 | **待看**：重点复看上次红框 10↔13 画心左缘（y≈12950）是否已连续 | `output/acceptance/2B.20/sleeping-sleeping-s1-mq-r1/review-d4/00-overview.jpg` | 10↔13 边界 01–02；面部、树叶、桌上器物、脚、题签、鞋、右缘玻璃 03–09（坐标见包内 README） | [复看包](../../output/acceptance/2B.20/sleeping-sleeping-s1-mq-r1/review-d4/README.md) |
+| R20261206-2 | 李嵩46 NEF，scale=1 | `2B20-median-quadrants-r1`（`bb75fbf2`）；TIFF `d6ea9761…` | 原生验收通过；闭环 1.55px；tone max 0.091；同二进制复跑排队 | **待看**：上方装裱纸面 y≈150–1350、x≈4650–6750 马赛克状方块（画心外） | `output/acceptance/2B.21/lisong-lisong-s1-weekend-r1/review-d4/00-overview.jpg` | 款识印、花篮、芙蓉、白牡丹、红花、画心左缘、上方装裱、右缘玻璃 01–08；方块上下文 09（1:3） | [复看包](../../output/acceptance/2B.21/lisong-lisong-s1-weekend-r1/review-d4/README.md) |
+| R20261206-3 | 夏圭48 NEF，scale=1 | `2B20-median-quadrants-r1`（`bb75fbf2`）；TIFF `32d5bc12…` | 原生验收通过；闭环 1.93px；tone max 0.318；同二进制复跑排队 | **待看**：左缘玻璃反光带 y≈4060–4450、x≈2040–2790 马赛克状方块（画心外） | `output/acceptance/2B.21/xiagui-xiagui-s1-weekend-r1/review-d4/00-overview.jpg` | 款识、屋顶、雪枝、松树、船、左岸、左上装裱、画心上缘 01–08；方块上下文 09（1:3） | [复看包](../../output/acceptance/2B.21/xiagui-xiagui-s1-weekend-r1/review-d4/README.md) |
+| R20261202-1 | 赵佶47 NEF，scale=1 | `2B15-c7-residual-density-r1`；TIFF `bbad663a…` | 原生验收通过（quality_accepted）；同二进制复跑未做      | **用户通过 D4（2026-12-02）**：整图与裁片可接受；上方装裱边线约 10px 台阶与约 40px 白缺口位于画心外，用户接受                                                                       | `output/acceptance/2B.15/zhaoji-zhaoji-s1-c7-r1/review-d4/00-overview.jpg`     | 标题、首字、政和印、中缝、杯字红痕、上方装裱边线、左下印章、對、逕 01–09（坐标见包内 README） | [复看包](../../output/acceptance/2B.15/zhaoji-zhaoji-s1-c7-r1/review-d4/README.md)                                                                    |
+| R20261201-1 | 睡觉45 NEF，scale=1 | `2B15-c7-residual-density-r1`；TIFF `2b1ac2fd…` | QG pass；tone_review_required（C4-C）；同二进制复跑未做 | **用户未通过（2026-12-01）；已替换为 R20261206-1**：10↔13 边界进入画心（用户红框），画心左缘在输出 y≈12950 处错位约 7 输出px（≈4.5 原生px），并有 tone 台阶；装裱纸面台阶本身可接受 | `output/acceptance/2B.15/sleeping-sleeping-s1-c7-r1/review-d4/00-overview.jpg` | 10↔13 边界 01–03；面部、树叶、卷轴、脚、题签、右缘玻璃、鞋 04–10（坐标见包内 README）         | [复看包](../../output/acceptance/2B.15/sleeping-sleeping-s1-c7-r1/review-d4/README.md) / [2B.15 摘要](../benchmarks/2B15-c7-residual-density-r1.json) |
 
 ## 批次 R20261118-1：兰亭纸面接缝修复
 
@@ -24,13 +27,13 @@
 - 需看：整图纸面和色调；C1–C3来源边界与印章；C4细笔画；C5印章/织纹；C6真实硬件反光保留。机器纸面P95 4→3，max7→6，>6处2→0；纸面RGB残差仍6/1/1。画面MAE artwork4.05→3.99，bottom5.41→5.23，wall6.59→6.66，rail5.53→5.57，非所有区都下降。
 - 原始r2/v3拒绝只因预期TIFF摘要变化，记录未改写；本素材v4严格保护另存 `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/r2-v4-strict.json`，通过。v4未改其他素材或共享质量阈值，旧sharpness floor未重设。集成中等层5/5通过；兰亭同冻结二进制两次TIFF及纸面审计一致。
 
-| 裁片 / output x,y,w,h | 基线原生TIFF（来源SHA见上） | 候选原生TIFF（来源SHA见上） |
-| --- | --- | --- |
-| C1-paper-owner14-9 `[17354, 8205, 512, 512]` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/before-001.tiff` SHA `07ffcdcb0a188c15891a1d0a6164ed423a81e3e03061f3349f83466bede2e59e` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/after-001.tiff` SHA `5ffee801b2a0b4c4bfea6dc45fc92a5fa94377fb20750c75434794cad33a5f44` |
-| C2-paper-left-seals `[1809, 7719, 512, 512]` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/before-002.tiff` SHA `4bc8f13ef4a53b79abd660e67bb31480103fa9dcf16a7c60e4e1206479636cac` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/after-002.tiff` SHA `c77f80ecd2d7b865d0b878ee9d46ad66d7a4aeeae18207268ec0f72711ffeaf9` |
-| C3-top-paper-ink `[26583, 2382, 512, 512]` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/before-003.tiff` SHA `aecb80ffdfd483e1e5ae151165b6aae5ac6d8b81d05036b4e10a73f57ea8ac6d` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/after-003.tiff` SHA `2aa36a884ccf328e923d367cfd02deb3a091ad2bfecb2944e0859d3d24296fd8` |
-| C4-central-ink `[14925, 5051, 512, 512]` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/before-004.tiff` SHA `86a32c9d18a7846e29ad5b7dc1cdaf09587363860c2f72045d2390917c678754` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/after-004.tiff` SHA `1940e2fd17317e8d5ca8eef31da5e6e929103b1ff90ff60e3c038c9572d22ddb` |
-| C5-right-seals `[29954, 6567, 512, 512]` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/before-005.tiff` SHA `4fd6ac07c25a337980b683251ad8109493292a60ad5fa9c86e17a3e38459414c` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/after-005.tiff` SHA `fbac0ffeca704b6abbd8e54db28f8f41a5a7bdf34ad137b2fa711a40dd11567c` |
+| 裁片 / output x,y,w,h                                | 基线原生TIFF（来源SHA见上）                                                                                                                              | 候选原生TIFF（来源SHA见上）                                                                                                                             |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1-paper-owner14-9 `[17354, 8205, 512, 512]`         | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/before-001.tiff` SHA `07ffcdcb0a188c15891a1d0a6164ed423a81e3e03061f3349f83466bede2e59e` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/after-001.tiff` SHA `5ffee801b2a0b4c4bfea6dc45fc92a5fa94377fb20750c75434794cad33a5f44` |
+| C2-paper-left-seals `[1809, 7719, 512, 512]`         | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/before-002.tiff` SHA `4bc8f13ef4a53b79abd660e67bb31480103fa9dcf16a7c60e4e1206479636cac` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/after-002.tiff` SHA `c77f80ecd2d7b865d0b878ee9d46ad66d7a4aeeae18207268ec0f72711ffeaf9` |
+| C3-top-paper-ink `[26583, 2382, 512, 512]`           | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/before-003.tiff` SHA `aecb80ffdfd483e1e5ae151165b6aae5ac6d8b81d05036b4e10a73f57ea8ac6d` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/after-003.tiff` SHA `2aa36a884ccf328e923d367cfd02deb3a091ad2bfecb2944e0859d3d24296fd8` |
+| C4-central-ink `[14925, 5051, 512, 512]`             | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/before-004.tiff` SHA `86a32c9d18a7846e29ad5b7dc1cdaf09587363860c2f72045d2390917c678754` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/after-004.tiff` SHA `1940e2fd17317e8d5ca8eef31da5e6e929103b1ff90ff60e3c038c9572d22ddb` |
+| C5-right-seals `[29954, 6567, 512, 512]`             | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/before-005.tiff` SHA `4fd6ac07c25a337980b683251ad8109493292a60ad5fa9c86e17a3e38459414c` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/after-005.tiff` SHA `fbac0ffeca704b6abbd8e54db28f8f41a5a7bdf34ad137b2fa711a40dd11567c` |
 | C6-real-bottom-reflection `[17202, 10206, 512, 512]` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/before-006.tiff` SHA `cda35a3e1a60e3cb87ee6021d74107d4014c7c1927ca27dd5bba54b7a1a95346` | `/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/after-006.tiff` SHA `e44355eff06bead69732f2fcd748fbd51c8f0210aa8e37252d99b1ca6f1b8c68` |
 
 - 所有PNG路径、SHA、逐字节RGBA证明和ICC摘要：[manifest.json](/Users/dp/Desktop/raw-editor/output/acceptance/task-6/review-r2/manifest.json)。PNG与裁片均512×512、16位、无重采样；1-based裁切坐标与0-based窗口已由独立解码校验。
@@ -68,9 +71,9 @@
 - 对照：<旧版本/只读参考路径和SHA；没有参考则明确写无>。
 - 需看问题：<位置、观察内容、已知反光/色阶、需要用户确认的范围>。
 
-| 原生裁片绝对路径 | 来源TIFF SHA | 取样方式/坐标域 | x,y,w,h与crop原点 | 需看内容 |
-| --- | --- | --- | --- | --- |
-| <逐一填写真实路径及裁片SHA> | <填写> | <1:1无重采样、output或source> | <填写；保证能对应整图> | <笔画/印章/软区/owner边界/色调等> |
+| 原生裁片绝对路径            | 来源TIFF SHA | 取样方式/坐标域               | x,y,w,h与crop原点      | 需看内容                          |
+| --------------------------- | ------------ | ----------------------------- | ---------------------- | --------------------------------- |
+| <逐一填写真实路径及裁片SHA> | <填写>       | <1:1无重采样、output或source> | <填写；保证能对应整图> | <笔画/印章/软区/owner边界/色调等> |
 
 - 用户记录：<日期、消息/讨论定位、原话；尚未回复就写尚无>。
 - 分项确认：整图<填写>；关键原生裁片<填写>；颜色/细节/接缝<填写>。
