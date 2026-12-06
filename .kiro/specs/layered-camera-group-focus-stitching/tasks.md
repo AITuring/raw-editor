@@ -425,6 +425,10 @@ flowchart LR
   - 做法：`bounded_native_scale_is_accepted` 只要求网格尺度为有限正值；max/min、各向异性、留出、四区域、refit、正 Jacobian 及 6.4–6.10 其他判据（含边缘强度比）不变。需求 6.11 与 `docs/focus-stack-variable-magnification.md` 同步修订。新增单元测试：0.5/0.79/1.26/1.6 倍证据良好的关系通过。
   - 离线预估（按现有 Stack_Report 重算该条件，选中假设可能变化，仅供参考）：文苑 +120 条（另有边缘强度不符的仍被拒）；马远2 +18；阆苑 +4；睡觉45 +3（(7,12) 1.247、(6,13) 1.262、(7,14) 0.768），TIFF 预计会变；赵佶、李嵩、夏圭、中等层 5 个用例均 0 条。
   - 验证（`/tmp/2b26-queue.sh`）：单元测试 → 冻结 `2B26-cross-magnification-r1` → 快速/中等层 → 文苑 scale=1 → 睡觉45 scale=1（看 TIFF 变化）。合入须用户批准；若合入，睡觉45 的 D4（2B.20 TIFF）不覆盖 v1。
+  - 结果 r1（2026-12-06，提交 `b3b1f62a`，冻结 SHA `7f508907…`，**未合入**）：单元测试 61/61；中等层 5/5，TIFF 全不变；快速层只有主目录 `cargo fmt --check` 失败（他人未提交改动，分支 fmt 通过）。
+    - 文苑126 scale=1：rejected → **quality_accepted，acceptance `pose_review_required`**。QG 全部通过（noise_sigma 由 fail 转 pass）；闭环 converged，p95 2.95px（门限 3px）；tone degraded 5.06/51 处（原 17.9/59），集中在 34–39 号站；6.12 报 189 条（原 308）。TIFF `41259858…`，24234×13320，RSS 14.5 GiB，331 min。
+    - 接受关系仍是 44 条：新进 16 条跨倍率关系（0.72–1.49 倍，误差 0.9–1.7px），同时 16 条旧关系被闭环剪掉；`closure_unreliable_pair_p95` 237→348。图仍近乎一棵树，剩余 6.12 中 130 条只因边缘强度不符被拒。
+  - 同期复跑：赵佶 `zhaoji-s1-mq-r2` TIFF `2800c489…` 与 2B.20 r1 一致。
 - [ ] 2B.25 文苑 6.12 报警分析（只读，2026-12-06，[记录](../../../docs/benchmarks/2B25-wenyuan-6.12-analysis-r1.md)）：308 条全部是尺度比超范围被拒、自身几何良好（留出中位误差 1.1–1.6px）的关系；43 站尺度跨 0.72–1.59，接受关系 44 条近乎一棵树，闭环只验 2 个环。报警大多是链端站点的真实位姿误差（落点差中位 25.6px，176 条 ≥20px），最大 tone 超限 (35,42) 与之重合。是否放宽跨放大率关系待用户决定。
 - [x] 2B.24 runner 取最后一条 Stack_Report（2026-12-06，v1 `f0561c9c`，已推送）：被拒的 layered 尝试后有重试时，原先读到第一条报告，导致赤壁/李东报“TIFF 尺寸不符”。`focus-stack-regression-verdict` 14/14。
 
