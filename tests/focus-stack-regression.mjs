@@ -193,7 +193,10 @@ function parseLog(text) {
     (unionOwnership && unionOwnership[3] === unionOwnership[4] && Number(unionOwnership[3]) > 0
       ? unionOwnership
       : null);
-  const report = text.match(/Stack report written to (\S+\.json)/);
+  // A rejected layered attempt writes its own Stack_Report before the run
+  // retries on another compositor path; the final result belongs to the last
+  // report written, not the first (chibi/lidong 2026-12-05).
+  const report = [...text.matchAll(/Stack report written to (\S+\.json)/g)].at(-1) ?? null;
   const seconds = text.match(/Stitching completed in ([\d.]+)s/);
   // Preserve the reason even when the native gate rejects after export.
   // A rejection is always a hard failure, including without a baseline.

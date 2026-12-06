@@ -56,6 +56,13 @@ if (scenario === 'source-owned' || scenario === 'source-unresolved') {
 if (scenario === 'missing-report-export') report.output.written = false;
 if (scenario === 'unverified-report-export') delete report.output.artifact_validation;
 if (scenario === 'missing-alpha-tag') report.output.tiff_extra_samples = null;
+if (scenario === 'retry-after-layered') {
+  // A layered attempt rejected for disconnected geometry writes a report
+  // without an export, then the run retries on the legacy compositor.
+  const rejected = path.join(env.RAW_EDITOR_STACK_REPORT_DIR, 'rejected-layered.json');
+  fs.writeFileSync(rejected, JSON.stringify({quality_gate:{verdict:'fail'}, output:{written:false}}));
+  console.log('Stack report written to '+rejected);
+}
 if (!previewOnly) fs.writeFileSync(output, 'fake TIFF: CLI contract test only');
 fs.writeFileSync(reportPath, JSON.stringify(report));
 const metrics = {inputs:{ordered:2,missing_from_order:[]},self:{}};
@@ -133,6 +140,15 @@ test('an unregistrable reference fails explicitly but keeps the native verdict',
   assert.ok(!result.failures.includes('no focus-stack result line in the log'));
   assert.equal(result.summary.metrics.reference.status, 'registration_failed');
   assert.equal(result.summary.artifactContract, 'pass');
+});
+
+test('the final Stack_Report decides the export after a rejected layered attempt', (t) => {
+  const f = fixture(t);
+  const run = f.invoke('retry-after-layered');
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  const result = f.result();
+  assert.equal(result.summary.artifactContract, 'pass', result.failures.join('; '));
+  assert.ok(!result.failures.some((failure) => failure.includes('TIFF')), result.failures.join('; '));
 });
 
 test('preview-only does not claim a verified TIFF export', (t) => {
