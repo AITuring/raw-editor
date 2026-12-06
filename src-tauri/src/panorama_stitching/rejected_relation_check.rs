@@ -180,7 +180,7 @@ mod tests {
         let (_, median, _, _) =
             landing_distances(&pairs(7.0), &identity, &right, 0, 1, &ResidualWarp::new()).unwrap();
         assert!(median.abs() < 1e-9);
-        assert!(REJECTED_RELATION_MAX_MEDIAN_DISAGREEMENT_PX == 3.0);
+        const { assert!(REJECTED_RELATION_MAX_MEDIAN_DISAGREEMENT_PX == 3.0) };
     }
 
     #[test]

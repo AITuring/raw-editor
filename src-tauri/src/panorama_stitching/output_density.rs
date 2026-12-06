@@ -2,10 +2,10 @@
 //! This changes output sampling density only; pair evidence and station-local
 //! registration retain their original coordinates and thresholds.
 
-use super::residual_warp::ResidualWarp;
 use crate::panorama_utils::stack_pipeline::report::{
     ClosureReport, ExcludedDensityProbe, OutputDensityReport,
 };
+use crate::panorama_utils::stack_pipeline::residual_warp::ResidualWarp;
 use crate::panorama_utils::stitching::FocusStackTileMasks;
 use nalgebra::{Matrix2, Matrix3, Point2, Point3, Vector2};
 #[cfg(test)]
