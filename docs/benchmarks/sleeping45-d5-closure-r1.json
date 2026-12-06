@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "task": "2B.23 sleeping45 D4 -> D5",
+  "date": "2026-12-06",
+  "dataset": "sleeping",
+  "inputs": "45 NEF, full, scale=1",
+  "inputs_sha256": "f3ab1237ccedf7c23c5e34bc0d53c43bcac210de33c070538304859ebe9681df",
+  "binary": {
+    "label": "2B20-median-quadrants-r1",
+    "sha256": "ef2ffdeb1f98b5c72e92411f6bfec1bae648eebed3af89b8541ff4da08bc106a",
+    "commit": "bb75fbf2",
+    "branch": "merged into v1 on 2026-12-06 as e62d54ba (2B.20 median quadrants, requirement 6.11 revision)"
+  },
+  "d3": "quality_accepted: QG pass on all criteria, closure converged (max direct-pair p95 2.978 px, limit 3 px), tone applied max 0.321 with 0 violations, 6.12 rejected-pose disagreements 0, 67 accepted relations including 10/12 and 10/13, density factor 1.539",
+  "d4": {
+    "review_batch": "R20261206-1",
+    "package": "output/acceptance/2B.20/sleeping-sleeping-s1-mq-r1/review-d4/",
+    "user_reply": "这三套可以",
+    "date": "2026-12-06",
+    "replaces": "R20261201-1 (2B.15 TIFF 2b1ac2fd..., rejected for the 10/13 seam inside the painting)",
+    "accepted_known_defect": "small step on the outer left mounting edge in crop 01, outside the painting"
+  },
+  "d5": {
+    "same_binary_repeat": [
+      {
+        "run": "output/acceptance/2B.20/sleeping-sleeping-s1-mq-r1",
+        "sha256": "23cf88d49b03014bf1628fc18fdef92f4f05b9493069d3f89ec77450c28ffb59",
+        "peak_rss_bytes": 11600101376,
+        "wall_minutes": 135
+      },
+      {
+        "run": "output/acceptance/2B.20/sleeping-sleeping-s1-mq-r2",
+        "sha256": "23cf88d49b03014bf1628fc18fdef92f4f05b9493069d3f89ec77450c28ffb59",
+        "peak_rss_bytes": 12117327872,
+        "wall_minutes": 140
+      }
+    ],
+    "memory_gate": "peak 11.28 GiB < 24 GiB",
+    "regression_protection": "frozen binary 2B20-median-quadrants-r1; medium tier 5/5 with unchanged TIFFs; quick tier failed only on cargo fmt/check of the main checkout (third-party uncommitted edits and the pre-2B.22 release-build break), not on branch code"
+  },
+  "level": "D5",
+  "not_covered": "D5 applies to this frozen binary and these inputs. 2B.26 (requirement 6.11 scale window, not merged) is predicted to accept 3 more relations for sleeping45 and change the TIFF; if merged, v1 needs a new D4."
+}
