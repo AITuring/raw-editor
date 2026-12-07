@@ -40,5 +40,5 @@
     "regression_protection": "frozen binary 2B20-median-quadrants-r1; medium tier 5/5 with unchanged TIFFs; quick tier failed only on cargo fmt/check of the main checkout (third-party uncommitted edits), not on branch code"
   },
   "level": "D5",
-  "not_covered": "D5 applies to this frozen binary and these inputs. v1 now includes 2B.26 (728a483c, frozen as 2B26-cross-magnification-r1); 2B.26 is predicted to add 0 relations for zhaoji, but the v1 runs zhaoji-s1-v1-r1/r2 are still queued and v1 coverage is recorded only after both match 2800c489."
+  "not_covered": "D5 applies to this frozen binary and these inputs. v1 now includes 2B.26 (728a483c, frozen as 2B26-cross-magnification-r1); 2B.26 is predicted to add 0 relations for zhaoji, the v1 run zhaoji-s1-v1-r1 is running; under the user's 2026-12-07 rule, one v1 run with TIFF equal to 2800c489... extends this D5 to v1."
 }

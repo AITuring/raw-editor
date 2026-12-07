@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "task": "2B.26 wenyuan D4 -> D5",
+  "date": "2026-12-07",
+  "dataset": "wenyuan",
+  "inputs": "126 NEF, full, scale=1",
+  "inputs_sha256": "2a60b4edac325ef6f2613b93205d7d0fbacafe1fe15f9e7384f84ff2523f8ca2",
+  "binary": {
+    "label": "2B26-cross-magnification-r1",
+    "sha256": "7f508907947dc44be21cbc104a7e806dacf70cf44e6c34d49c47e0e97b15ea05",
+    "commit": "b3b1f62a",
+    "branch": "cherry-picked into v1 on 2026-12-07 as 728a483c; v1 src-tauri tree identical to b3b1f62a (65e8f52d...)"
+  },
+  "d3": "quality_accepted with acceptance_state pose_review_required: QG pass on all criteria, closure converged (residual p95 2.95 px, limit 3 px), tone degraded max 5.06 dE00 with 51 violations all in the display cabinet below the painting (output y 12032-13056, stations 34-39 and 42), 6.12 rejected-pose disagreements 189 (130 edge-strength only), 44 accepted relations (16 new cross-magnification, 16 pruned by closure), canvas 24234x13320",
+  "d4": {
+    "review_batch": "R20261207-1",
+    "package": "output/acceptance/2B.26/wenyuan-wenyuan-s1-cm-r1/review-d4/",
+    "user_reply": "看起来还行，都接受",
+    "date": "2026-12-07",
+    "accepted_known_defect": "bottom glass rail steps of ~10-40 px and rectangular brightness/noise blocks on the black display cabinet, outside the painting; 6.12 disagreement locations are not recorded in the Stack_Report, crops 06/07 are estimated areas"
+  },
+  "d5": {
+    "same_binary_repeat": [
+      {
+        "run": "output/acceptance/2B.26/wenyuan-wenyuan-s1-cm-r1",
+        "sha256": "41259858709147e67425f7ce18af4ace7a8c1dee031abbf88eacf4dc57217fb3",
+        "peak_rss_bytes": 15564619776,
+        "wall_minutes": 331
+      },
+      {
+        "run": "output/acceptance/2B.27/wenyuan-wenyuan-s1-cm-r2",
+        "sha256": "41259858709147e67425f7ce18af4ace7a8c1dee031abbf88eacf4dc57217fb3",
+        "peak_rss_bytes": 16484712448,
+        "wall_minutes": 334
+      }
+    ],
+    "independent_sha_check": "shasum -a 256 on both TIFFs, 2026-12-07",
+    "memory_gate": "peak 15.35 GiB < 24 GiB",
+    "regression_protection": "frozen binary 2B26-cross-magnification-r1; unit tests 61/61; medium tier 5/5 with unchanged TIFFs; quick tier failed only on cargo fmt --check of the main checkout (third-party uncommitted edits), branch fmt passes"
+  },
+  "level": "D5",
+  "covers_v1": "yes: the frozen binary is built from the same src-tauri tree as v1 728a483c",
+  "not_covered": "D5 applies to these inputs and this code. acceptance_state stays pose_review_required; the 6.12 disagreements were accepted visually, not resolved."
+}

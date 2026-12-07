@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "task": "2B.23 lisong D4 -> D5",
+  "date": "2026-12-07",
+  "dataset": "lisong",
+  "inputs": "46 NEF, full, scale=1",
+  "inputs_sha256": "f2706eae9b25a54dc7650f484f5b2410977544b2bd6d3546b435d4e84ce9c7db",
+  "binary": {
+    "label": "2B20-median-quadrants-r1",
+    "sha256": "ef2ffdeb1f98b5c72e92411f6bfec1bae648eebed3af89b8541ff4da08bc106a",
+    "commit": "bb75fbf2",
+    "branch": "merged into v1 on 2026-12-06 as e62d54ba (2B.20 median quadrants, requirement 6.11 revision)"
+  },
+  "d3": "quality_accepted: QG pass, closure converged 1.55 px, tone max 0.091",
+  "d4": {
+    "review_batch": "R20261206-2",
+    "package": "output/acceptance/2B.21/lisong-lisong-s1-weekend-r1/review-d4/",
+    "user_reply": "这三套可以",
+    "date": "2026-12-06",
+    "accepted_known_defect": "mosaic-like blocks on the upper mounting paper (y~150-1350, x~4650-6750), outside the painting"
+  },
+  "d5": {
+    "same_binary_repeat": [
+      {
+        "run": "output/acceptance/2B.21/lisong-lisong-s1-weekend-r1",
+        "sha256": "d6ea97615baec43e26fac784a1f14f07e3d3e1efcc09062003d7f20a5d3dc32d",
+        "peak_rss_bytes": 12661063680,
+        "wall_minutes": 258
+      },
+      {
+        "run": "output/acceptance/2B.23/lisong-lisong-s1-mq-r2",
+        "sha256": "d6ea97615baec43e26fac784a1f14f07e3d3e1efcc09062003d7f20a5d3dc32d",
+        "peak_rss_bytes": 13373456384,
+        "wall_minutes": 260
+      }
+    ],
+    "independent_sha_check": "shasum -a 256 on both TIFFs, 2026-12-07",
+    "memory_gate": "peak 12.45 GiB < 24 GiB",
+    "regression_protection": "frozen binary 2B20-median-quadrants-r1; medium tier 5/5 with unchanged TIFFs; quick tier failed only on cargo fmt/check of the main checkout (third-party uncommitted edits)"
+  },
+  "level": "D5",
+  "covers_v1": "pending: v1 now includes 2B.26 (728a483c). Under the user's 2026-12-07 rule, one v1 run (lisong-s1-v1-r1, queued) whose TIFF equals d6ea9761... extends this D5 to v1.",
+  "not_covered": "D5 applies to this frozen binary and these inputs until the v1 run matches."
+}
