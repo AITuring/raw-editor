@@ -81,6 +81,7 @@
 
 ### 3.1 基础版本与素材
 
+- **分支（2026-12-07 用户决定）**：堆栈开发移到 `focus-stack` 分支（worktree `.worktrees/focus-stack`，自 v1 `918380a7` 分出），`v1` 留给主站开发。堆栈的代码、文档、tasks.md 只提交到 `focus-stack`；需要主站改动时把 v1 合并进来，回合 v1 须用户批准。堆栈编译用独立 target 目录，不与主站共用 `src-tauri/target`。
 - **基础版本**：`v1` 上的标签 `base-2026-11-12`（I1 + codex 移植，回归输出与 I1 逐字节相同，见 [base-p1 摘要](../../../docs/benchmarks/base-p1-codex-port.json)）。之后每次 L0 合入并冻结的版本都直接落在 `v1` 上；其他历史分支不作开发起点。
 - 素材目录 `/Users/dp/Downloads/书画拼图`（只读），清单 `tests/acceptance/focus-stack-datasets.json`。
 
@@ -437,6 +438,8 @@ flowchart LR
   - 赵佶 2B.20 成片复看包 R20261207-2（2026-12-07）：用户回复“可以，通过”（D4）；`zhaoji-s1-mq-r1/r2` 独立 shasum 均为 `2800c489…`，记 D5（[收口 r2](../../../docs/benchmarks/zhaoji-d5-closure-r2.json)）。
   - 文苑 D5（2026-12-07）：`wenyuan-s1-cm-r2`（lane 2B.27）TIFF `41259858…` 与 r1 一致，独立 shasum 复算，[收口](../../../docs/benchmarks/wenyuan-d5-closure-r1.json)。
   - D5 跨版本规则（用户 2026-12-07 批准）后，队列删去赵佶、李嵩、夏圭的 v1 第二次运行；睡觉45 预计成片会变，保留 cm-r1/cm-r2。
+  - 2026-12-07 用户在 v1 提交 `9bc211d5`、`918380a7`（CI 与 Rust 1.96 lint）：堆栈相关改动只有 `panorama_station_solver.rs` 与 `focus_stack_order.rs` 的布尔表达式等价改写、`patch_refine.rs` 类型标注、`source_visual_capture.rs` 的 `is_none_or` 改写，逐条核对逻辑等价，并把 `tests/focus-stack-quality-contract.mjs` 更新为 2B.26 的新合同（L0 合入 2B.26 时漏改）。v1 `src-tauri` 树不再与 `b3b1f62a` 相同，但行为等价，`2B26-cross-magnification-r1` 仍作为当前堆栈代码的冻结版本。
+  - 2026-12-07 17:08 队列改从 `.worktrees/focus-stack` 运行（`/tmp/2b28-queue.sh`，计划文件不变，输出仍在主目录 `output/acceptance`）；加入马远2、阆苑 v1 诊断运行（lane 2B.30）。
   - D5 路径：v1 自分叉点 `6b685de9` 以来只有文档提交，合入后 v1 代码与冻结 `2B26-cross-magnification-r1` 相同。同冻结二进制复跑 `wenyuan-s1-cm-r2`（lane 2B.27，`/tmp/2b27-followup.sh`，排在 `/tmp/2b26-queue.sh` 之后）TIFF 与 `41259858…` 一致才记 D5；合入仍须用户批准。
   - 合入（2026-12-07，用户“合并 2B.26 到 v1”）：cherry-pick 为 v1 `728a483c`；v1 的 `src-tauri` 树与 `b3b1f62a` 相同（tree `65e8f52d…`），冻结 `2B26-cross-magnification-r1` 即当前 v1 构建。主目录他人未提交改动（`virtual_tile_scale_contract.rs` 删一行 clippy allow）合入前 stash、合入后原样恢复，备份在 `.agents/backups/uncommitted-2026-12-07/`。
   - 合入影响：此前 2B.20 二进制上的 D4/D5 不自动覆盖 v1。v1 复跑队列 `/tmp/2b27-queue.sh`（计划文件 `/tmp/2b27-plan.txt`）：文苑 r2 → 赵佶 v1 r1 → 睡觉45 cm-r1 → 李嵩、夏圭 v1 r1 → 赵佶、睡觉45、李嵩、夏圭第二次 → 赤壁、李东。原 2B.20 二进制的夏圭 r2 和赤壁/李东重跑取消。
@@ -496,6 +499,7 @@ flowchart LR
 - [ ] 20. 来源锁定修图实现（N5.5，按任务 9 的设计）
 - [ ] 21. 对齐复核视图与失败说明 UI
 - [ ] 22. 确定性矩阵（N8.2）：线程数、改名乱序、取消、内存超限、并发负载
+  - 设计 r1（2026-12-07，[22-determinism-matrix.md](../../../docs/artwork-lanes/22-determinism-matrix.md)），待用户批准。只读核对发现：`determinism.py` 的内存超限探针设置的 `RAW_EDITOR_STACK_MEMORY_THRESHOLD_BYTES` 没有 Rust 代码读取；取消探针是杀进程，不走应用协作取消；并发负载只有单核哈希进程。
 - 桌面完整流程与发布在 [engineering.md](../../../docs/tasks/engineering.md) 的 ENG.3、ENG.4 跟踪。
 
 ## 5. 储备任务（原 PF、N3–N9 中尚未排进 §4 的未完成项）
