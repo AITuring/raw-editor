@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -26,6 +26,8 @@ import {
   AI_SUB_MASK_COMPONENT_TYPES,
   formatMaskTypeName,
   getSubMaskName,
+  isManualCleanup,
+  isStandaloneCleanup,
 } from './Masks';
 import { Adjustments, AiPatch } from '../../../utils/adjustments';
 import { OPTION_SEPARATOR } from '../../ui/AppProperties';
@@ -43,7 +45,10 @@ import { ConnectionStatus } from './AIPanel/ConnectionStatus';
 import { SUB_MASK_CONFIG } from './AIPanel/subMaskConfig';
 import { SettingsPanel } from './AIPanel/SettingsPanel';
 
-export default function AIPanel() {
+const LINE_REMOVAL_TYPES = AI_MANUAL_CLEANUP_TYPES.filter((entry) => entry.type === Mask.RemoveLine);
+const isLineRemoval = (patch: AiPatch) => patch.subMasks.some((mask) => mask.type === Mask.RemoveLine);
+
+export default function AIPanel({ lineRemovalOnly = false }: { lineRemovalOnly?: boolean }) {
   const { t } = useTranslation();
   const activePatchContainerId = useEditorStore((s) => s.activeAiPatchContainerId);
   const activeSubMaskId = useEditorStore((s) => s.activeAiSubMaskId);
@@ -103,7 +108,12 @@ export default function AIPanel() {
   const { showContextMenu } = useContextMenu();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
-  const activeContainer = (adjustments.aiPatches || []).find((p) => p.id === activePatchContainerId);
+  const manualTypes = lineRemovalOnly ? LINE_REMOVAL_TYPES : AI_MANUAL_CLEANUP_TYPES;
+  const panelPatches = useMemo(
+    () => (lineRemovalOnly ? (adjustments.aiPatches || []).filter(isLineRemoval) : adjustments.aiPatches || []),
+    [adjustments.aiPatches, lineRemovalOnly],
+  );
+  const activeContainer = panelPatches.find((p) => p.id === activePatchContainerId);
   const activeSubMaskData = activeContainer?.subMasks.find((sm) => sm.id === activeSubMaskId);
   const isAiMask =
     activeSubMaskData && [Mask.AiSubject, Mask.AiForeground, Mask.AiSky].includes(activeSubMaskData.type);
@@ -124,25 +134,21 @@ export default function AIPanel() {
 
   useEffect(() => {
     if (activePatchContainerId) {
-      const patchExists = adjustments.aiPatches?.some((p) => p.id === activePatchContainerId);
+      const patchExists = panelPatches.some((p) => p.id === activePatchContainerId);
       if (!patchExists) {
         onSelectPatchContainer(null);
         onSelectSubMask(null);
       } else if (!activeSubMaskId) {
-        const container = adjustments.aiPatches?.find((p) => p.id === activePatchContainerId);
-        if (
-          container &&
-          container.subMasks.length === 1 &&
-          [Mask.Clone, Mask.Heal].includes(container.subMasks[0].type)
-        ) {
+        const container = panelPatches.find((p) => p.id === activePatchContainerId);
+        if (container && isStandaloneCleanup(container.subMasks)) {
           onSelectSubMask(container.subMasks[0].id);
         }
       }
     }
-  }, [adjustments.aiPatches, activePatchContainerId, activeSubMaskId, onSelectPatchContainer, onSelectSubMask]);
+  }, [panelPatches, activePatchContainerId, activeSubMaskId, onSelectPatchContainer, onSelectSubMask]);
 
   useEffect(() => {
-    const hasPatches = (adjustments.aiPatches || []).length > 0;
+    const hasPatches = panelPatches.length > 0;
 
     if (hasPatches) {
       setIsSettingsPanelEverOpened(true);
@@ -159,7 +165,7 @@ export default function AIPanel() {
       hasPerformedInitialSelection.current = true;
       setIsSettingsPanelEverOpened(true);
     }
-  }, [activePatchContainerId, activeSubMaskId, adjustments.aiPatches, onSelectPatchContainer, onSelectSubMask]);
+  }, [activePatchContainerId, activeSubMaskId, panelPatches, onSelectPatchContainer, onSelectSubMask]);
 
   useEffect(() => {
     const handler = () => {
@@ -198,7 +204,10 @@ export default function AIPanel() {
   const handleResetAllAiEdits = () => {
     if (isGeneratingAi) return;
     handleDeselect();
-    setAdjustments((prev: Adjustments) => ({ ...prev, aiPatches: [] }));
+    setAdjustments((prev: Adjustments) => ({
+      ...prev,
+      aiPatches: lineRemovalOnly ? prev.aiPatches.filter((patch) => !isLineRemoval(patch)) : [],
+    }));
   };
 
   const createMaskLogic = (type: Mask, mode: SubMaskMode = SubMaskMode.Additive) => {
@@ -258,6 +267,9 @@ export default function AIPanel() {
         (adjustments.aiPatches || []).filter((p: AiPatch) => p.subMasks.some((sm: SubMask) => sm.type === Mask.Heal))
           .length + 1;
       name = t('editor.ai.patches.heal', { count });
+    } else if (type === Mask.RemoveLine) {
+      const count = (adjustments.aiPatches || []).filter(isLineRemoval).length + 1;
+      name = `${formatMaskTypeName(type)} ${count}`;
     } else {
       const count = (adjustments.aiPatches || []).length + 1;
       name = t('editor.ai.patches.aiEdit', { count });
@@ -277,14 +289,14 @@ export default function AIPanel() {
     setAdjustments((prev: Adjustments) => ({ ...prev, aiPatches: [...(prev.aiPatches || []), newContainer] }));
     onSelectPatchContainer(newContainer.id);
 
-    const isStandalone = [Mask.Clone, Mask.Heal].includes(type);
+    const isStandalone = isManualCleanup(type);
 
     onSelectSubMask(subMask.id);
     if (!isStandalone) {
       setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
     }
 
-    if (type === Mask.Brush || type === Mask.Clone || type === Mask.Heal) {
+    if (type === Mask.Brush || isManualCleanup(type)) {
       selectBrushToolForNewMask();
     }
 
@@ -314,7 +326,7 @@ export default function AIPanel() {
     onSelectSubMask(subMask.id);
     setExpandedContainers((prev) => new Set(prev).add(containerId));
 
-    if (type === Mask.Brush || type === Mask.Clone || type === Mask.Heal) {
+    if (type === Mask.Brush || isManualCleanup(type)) {
       selectBrushToolForNewMask();
     }
     if (type === Mask.AiForeground) handleGenerateAiForegroundMask(subMask.id);
@@ -326,8 +338,7 @@ export default function AIPanel() {
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
 
     const container = targetContainerId ? adjustments.aiPatches.find((m) => m.id === targetContainerId) : null;
-    const isStandalone =
-      container && container.subMasks.length === 1 && [Mask.Clone, Mask.Heal].includes(container.subMasks[0].type);
+    const isStandalone = container && isStandaloneCleanup(container.subMasks);
 
     if (isStandalone && targetContainerId) {
       return;
@@ -335,7 +346,7 @@ export default function AIPanel() {
 
     const buildMenu = (types: MaskType[], mode: SubMaskMode = SubMaskMode.Additive) =>
       types
-        .filter((mt) => !mt.disabled && (!targetContainerId || ![Mask.Clone, Mask.Heal].includes(mt.type)))
+        .filter((mt) => !mt.disabled && (!targetContainerId || !isManualCleanup(mt.type)))
         .map((maskType: MaskType) => ({
           label: formatMaskTypeName(maskType.type),
           icon: maskType.icon,
@@ -353,7 +364,7 @@ export default function AIPanel() {
     let options: any[];
 
     if (!targetContainerId) {
-      options = buildMenu(AI_MANUAL_CLEANUP_TYPES, SubMaskMode.Additive);
+      options = buildMenu(manualTypes, SubMaskMode.Additive);
     } else {
       options = buildMenu(AI_SUB_MASK_COMPONENT_TYPES, SubMaskMode.Additive);
 
@@ -451,8 +462,7 @@ export default function AIPanel() {
     });
 
     onSelectPatchContainer(container.id);
-    const isStandalone =
-      container.subMasks.length === 1 && [Mask.Clone, Mask.Heal].includes(container.subMasks[0].type);
+    const isStandalone = isStandaloneCleanup(container.subMasks);
 
     if (isStandalone) {
       onSelectSubMask(container.subMasks[0].id);
@@ -486,6 +496,7 @@ export default function AIPanel() {
   const handleDuplicatePatchContainer = (container: AiPatch) => {
     const patchIndex = (adjustments.aiPatches || []).findIndex((patch) => patch.id === container.id);
     const duplicatedContainer = clonePatchData(container, { rename: true });
+    if (isLineRemoval(container)) duplicatedContainer.patchData = container.patchData;
 
     insertPatchContainer(duplicatedContainer, patchIndex >= 0 ? patchIndex + 1 : undefined);
   };
@@ -546,11 +557,13 @@ export default function AIPanel() {
       return;
     }
 
-    const manualSubMenu = AI_MANUAL_CLEANUP_TYPES.filter((maskType) => !maskType.disabled).map((maskType) => ({
-      label: formatMaskTypeName(maskType.type),
-      icon: maskType.icon,
-      onClick: () => handleAddAiPatchContainer(maskType.type),
-    }));
+    const manualSubMenu = manualTypes
+      .filter((maskType) => !maskType.disabled)
+      .map((maskType) => ({
+        label: formatMaskTypeName(maskType.type),
+        icon: maskType.icon,
+        onClick: () => handleAddAiPatchContainer(maskType.type),
+      }));
 
     showContextMenu(e.clientX, e.clientY, [
       {
@@ -582,14 +595,13 @@ export default function AIPanel() {
 
     if (dragData.type === 'Creation' && dragData.maskType) {
       const creationFn = () => {
-        const isCreationStandalone = [Mask.Clone, Mask.Heal].includes(dragData.maskType!);
+        const isCreationStandalone = isManualCleanup(dragData.maskType);
 
         if (isCreationStandalone) {
           handleAddAiPatchContainer(dragData.maskType!);
         } else if (overData?.type === 'Container') {
           const overContainer = adjustments.aiPatches.find((p) => p.id === overData.item!.id);
-          const isOverStandalone =
-            overContainer?.subMasks.length === 1 && [Mask.Clone, Mask.Heal].includes(overContainer.subMasks[0].type);
+          const isOverStandalone = overContainer && isStandaloneCleanup(overContainer.subMasks);
 
           if (isOverStandalone) {
             handleAddAiPatchContainer(dragData.maskType!);
@@ -598,8 +610,7 @@ export default function AIPanel() {
           }
         } else if (overData?.type === 'SubMask') {
           const container = adjustments.aiPatches.find((p) => p.id === overData.parentId);
-          const isTargetStandalone =
-            container?.subMasks.length === 1 && [Mask.Clone, Mask.Heal].includes(container.subMasks[0].type);
+          const isTargetStandalone = container && isStandaloneCleanup(container.subMasks);
 
           if (container && !isTargetStandalone) {
             const targetIndex = container.subMasks.findIndex((sm) => sm.id === over!.id);
@@ -650,10 +661,9 @@ export default function AIPanel() {
 
       if (targetContainerId) {
         const targetContainer = adjustments.aiPatches.find((p) => p.id === targetContainerId);
-        const isTargetStandalone =
-          targetContainer?.subMasks.length === 1 && [Mask.Clone, Mask.Heal].includes(targetContainer.subMasks[0].type);
+        const isTargetStandalone = targetContainer && isStandaloneCleanup(targetContainer.subMasks);
 
-        const isSourceStandalone = [Mask.Clone, Mask.Heal].includes((dragData.item as SubMask).type);
+        const isSourceStandalone = isManualCleanup((dragData.item as SubMask).type);
 
         if ((isTargetStandalone || isSourceStandalone) && sourceContainerId !== targetContainerId) {
           return;
@@ -762,7 +772,7 @@ export default function AIPanel() {
           ) : (
             <>
               <AnimatePresence mode="wait">
-                {(adjustments.aiPatches || []).length === 0 ? (
+                {panelPatches.length === 0 ? (
                   <motion.div
                     key="ai-grid"
                     initial={{ opacity: 0 }}
@@ -772,13 +782,13 @@ export default function AIPanel() {
                     className="z-10 shrink-0"
                     onClick={handleDeselect}
                   >
-                    <ConnectionStatus />
+                    {!lineRemovalOnly && <ConnectionStatus />}
 
                     <Text variant={TextVariants.heading} className="mb-2 mt-6">
                       {t('editor.ai.manualCleanupTitle')}
                     </Text>
                     <div className="grid grid-cols-3 gap-2 mb-6" onClick={(e) => e.stopPropagation()}>
-                      {AI_MANUAL_CLEANUP_TYPES.map((maskType: MaskType) => (
+                      {manualTypes.map((maskType: MaskType) => (
                         <DraggableGridItem
                           key={maskType.type}
                           maskType={maskType}
@@ -792,7 +802,7 @@ export default function AIPanel() {
                   <AiListRoot
                     onClick={handleDeselect}
                     activeDragItem={activeDragItem}
-                    hasPatches={(adjustments.aiPatches || []).length > 0}
+                    hasPatches={panelPatches.length > 0}
                   >
                     <Text variant={TextVariants.heading} className="mb-2">
                       {t('editor.ai.editsTitle')}
@@ -808,7 +818,7 @@ export default function AIPanel() {
                         }
                       }}
                     >
-                      {(adjustments.aiPatches || []).map((container) => (
+                      {panelPatches.map((container) => (
                         <ContainerRow
                           key={container.id}
                           container={container}
@@ -881,6 +891,7 @@ export default function AIPanel() {
                     </Text>
                     <SettingsPanel
                       container={activeContainer || null}
+                      lineRemovalOnly={lineRemovalOnly}
                       activeSubMask={activeSubMaskData || null}
                       aiModelDownloadStatus={aiModelDownloadStatus}
                       brushSettings={brushSettings}
@@ -913,8 +924,7 @@ export default function AIPanel() {
               >
                 {(() => {
                   const item = activeDragItem.item as AiPatch;
-                  const isStandalone =
-                    item.subMasks.length === 1 && [Mask.Clone, Mask.Heal].includes(item.subMasks[0].type);
+                  const isStandalone = isStandaloneCleanup(item.subMasks);
                   const Icon = isStandalone ? MASK_ICON_MAP[item.subMasks[0].type] || Circle : Wand2;
                   return <Icon size={18} className={TEXT_COLOR_KEYS[TextColors.secondary]} />;
                 })()}

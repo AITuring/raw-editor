@@ -493,6 +493,7 @@
         "invertSelection": "選択範囲を反転",
         "placeholder": "例: お花畑",
         "quickEraseDesc": "選択範囲を塗りつぶしてオブジェクトを削除します。",
+        "removeLineDesc": "線の幅全体をなぞると、周囲の背景になじむように補正します。",
         "selectionPropertiesTitle": "選択範囲のプロパティ",
         "useBasicInpaint": "簡易インペインティングを使用"
       }
@@ -1269,6 +1270,7 @@
       "quickErase": "クイック消去",
       "quickEraser": "クイック消しゴム",
       "radial": "円形",
+      "removeLine": "線を除去",
       "sky": "空",
       "subject": "被写体"
     }

@@ -14,6 +14,7 @@ import {
   Sun,
   Stamp,
   Bandage,
+  Minus,
 } from 'lucide-react';
 import i18n from 'i18next';
 
@@ -32,6 +33,7 @@ export enum Mask {
   Radial = 'radial',
   Clone = 'clone',
   Heal = 'heal',
+  RemoveLine = 'remove-line',
 }
 
 export enum SubMaskMode {
@@ -67,6 +69,18 @@ export interface SubMask {
   visible: boolean;
 }
 
+export function isSampledCleanup(type: Mask | undefined) {
+  return type === Mask.Clone || type === Mask.Heal;
+}
+
+export function isManualCleanup(type: Mask | undefined) {
+  return isSampledCleanup(type) || type === Mask.RemoveLine;
+}
+
+export function isStandaloneCleanup(subMasks: SubMask[]) {
+  return subMasks.length === 1 && isManualCleanup(subMasks[0].type);
+}
+
 export function formatMaskTypeName(type: string) {
   if (type === Mask.AiDepth) return i18n.t('masks.types.depth');
   if (type === Mask.AiSubject) return i18n.t('masks.types.subject');
@@ -82,6 +96,7 @@ export function formatMaskTypeName(type: string) {
   if (type === Mask.Radial) return i18n.t('masks.types.radial');
   if (type === Mask.Clone) return i18n.t('masks.types.clone');
   if (type === Mask.Heal) return i18n.t('masks.types.heal');
+  if (type === Mask.RemoveLine) return i18n.t('masks.types.removeLine');
   return type.charAt(0).toUpperCase() + type.slice(1);
 }
 
@@ -112,6 +127,7 @@ export const MASK_ICON_MAP: Record<Mask, any> = {
   [Mask.Radial]: Circle,
   [Mask.Clone]: Stamp,
   [Mask.Heal]: Bandage,
+  [Mask.RemoveLine]: Minus,
 };
 
 export const MASK_PANEL_CREATION_TYPES: Array<MaskType> = [
@@ -166,6 +182,12 @@ export const AI_MANUAL_CLEANUP_TYPES: Array<MaskType> = [
     icon: Bandage,
     name: 'Heal',
     type: Mask.Heal,
+  },
+  {
+    disabled: false,
+    icon: Minus,
+    name: 'Remove Line',
+    type: Mask.RemoveLine,
   },
 ];
 

@@ -495,6 +495,7 @@
         "invertSelection": "Invert Selection",
         "placeholder": "e.g., a field of flowers",
         "quickEraseDesc": "Fill selection to remove the object.",
+        "removeLineDesc": "Brush over the full width of the line to blend it into the surrounding background.",
         "selectionPropertiesTitle": "Selection Properties",
         "useBasicInpaint": "Use basic inpainting"
       }
@@ -1282,6 +1283,7 @@
       "quickErase": "Quick Erase",
       "quickEraser": "Quick Eraser",
       "radial": "Radial",
+      "removeLine": "Remove Line",
       "sky": "Sky",
       "subject": "Subject"
     }

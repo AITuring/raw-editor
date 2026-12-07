@@ -3,7 +3,6 @@ import { Crop, Download, Eraser, Info, Layers, SlidersHorizontal, SwatchBook, ty
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 
-import { BASIC_MODE } from '../../basic/runtime';
 import { useUIStore } from '../../store/useUIStore';
 import { Panel } from '../ui/AppProperties';
 import DevelopHistogram from './DevelopHistogram';
@@ -27,9 +26,7 @@ const PRIMARY_TOOLS: ToolDefinition[] = [
   { panel: Panel.Adjustments, icon: SlidersHorizontal, titleKey: 'editor.switcher.tooltips.adjust' },
   { panel: Panel.Crop, icon: Crop, titleKey: 'editor.switcher.tooltips.crop' },
   { panel: Panel.Masks, icon: Layers, titleKey: 'editor.switcher.tooltips.masks' },
-  ...(!BASIC_MODE
-    ? [{ panel: Panel.Ai, icon: Eraser, titleKey: 'editor.switcher.tooltips.inpaint' } satisfies ToolDefinition]
-    : []),
+  { panel: Panel.Ai, icon: Eraser, titleKey: 'editor.switcher.tooltips.inpaint' },
   { panel: Panel.Presets, icon: SwatchBook, titleKey: 'editor.switcher.tooltips.presets' },
 ];
 

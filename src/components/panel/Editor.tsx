@@ -136,7 +136,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     [debouncedSetHistory, setEditor],
   );
 
-  const { handleGenerateAiMask, handleQuickErase, handleManualCleanup } = useAiMasking();
+  const { handleGenerateAiMask, handleQuickErase, handleManualCleanup, handleRemoveLine } = useAiMasking();
 
   const [crop, setCrop] = useState<Crop | null>(null);
   const prevCropParams = useRef<PreviousCropParams | null>(null);
@@ -833,6 +833,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         activeSubMask?.type === Mask.Flow ||
         activeSubMask?.type === Mask.Clone ||
         activeSubMask?.type === Mask.Heal ||
+        activeSubMask?.type === Mask.RemoveLine ||
         activeSubMask?.type === Mask.AiSubject ||
         activeSubMask?.type === Mask.QuickEraser ||
         activeSubMask?.type === Mask.Color ||
@@ -2413,6 +2414,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
             onSelectMaskContainer={(id) => setEditor({ activeMaskContainerId: id })}
             onLiveMaskPreview={handleLiveMaskPreview}
             onManualCleanup={handleManualCleanup}
+            onRemoveLine={handleRemoveLine}
             onQuickErase={handleQuickErase}
             onSelectAiSubMask={(id) => setEditor({ activeAiSubMaskId: id })}
             onSelectMask={(id) => setEditor({ activeMaskId: id })}

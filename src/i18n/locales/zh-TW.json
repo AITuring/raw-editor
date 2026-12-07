@@ -493,6 +493,7 @@
         "invertSelection": "反轉選區",
         "placeholder": "例如，一片花海",
         "quickEraseDesc": "填充選區以移除物件。",
+        "removeLineDesc": "沿線刷過，讓筆刷蓋住整條線。放開後會用周圍背景修補。",
         "selectionPropertiesTitle": "選區屬性",
         "useBasicInpaint": "使用基礎影像修復"
       }
@@ -1280,6 +1281,7 @@
       "quickErase": "快速擦除",
       "quickEraser": "快速橡皮擦",
       "radial": "徑向",
+      "removeLine": "去除線條",
       "sky": "天空",
       "subject": "主體"
     }

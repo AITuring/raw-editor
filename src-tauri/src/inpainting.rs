@@ -16,6 +16,45 @@ use crate::mask_generation::{
     resolve_range_mask_source_image,
 };
 
+mod line_removal;
+
+#[tauri::command]
+pub async fn generate_line_cleanup_patch(
+    image_path: String,
+    patch_definition: AiPatchDefinition,
+    mut current_adjustments: Value,
+    state: tauri::State<'_, AppState>,
+) -> Result<String, String> {
+    let (base_image, is_raw) = {
+        let image = state.original_image.lock().unwrap();
+        let loaded = image
+            .as_ref()
+            .filter(|image| image.path == image_path)
+            .ok_or("The image changed before line repair could start.")?;
+        (loaded.image.clone(), loaded.is_raw)
+    };
+    crate::adjustment_utils::hydrate_adjustments(&state, &mut current_adjustments);
+    tokio::task::spawn_blocking(move || {
+        if let Some(patches) = current_adjustments
+            .get_mut("aiPatches")
+            .and_then(Value::as_array_mut)
+        {
+            // Replay a patch against the edits before it, just as the compositor does.
+            if let Some(index) = patches.iter().position(|patch| {
+                patch.get("id").and_then(Value::as_str) == Some(&patch_definition.id)
+            }) {
+                patches.truncate(index);
+            }
+        }
+        let source = composite_patches_on_image_cow(&base_image, &current_adjustments)
+            .map_err(|error| error.to_string())?;
+        line_removal::build_patch(&source, is_raw, &patch_definition, &current_adjustments)
+            .map(|patch| patch.unwrap_or(Value::Null).to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 pub async fn generate_manual_cleanup_patch(
     patch_definition: AiPatchDefinition,

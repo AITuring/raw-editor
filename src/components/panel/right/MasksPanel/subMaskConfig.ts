@@ -8,6 +8,7 @@ export const SUB_MASK_CONFIG: Record<Mask, any> = {
   [Mask.Flow]: { showBrushTools: true, showFlowControl: true },
   [Mask.Clone]: { showBrushTools: true },
   [Mask.Heal]: { showBrushTools: true },
+  [Mask.RemoveLine]: { showBrushTools: true },
   [Mask.Linear]: { parameters: [] },
   [Mask.Color]: {
     parameters: [

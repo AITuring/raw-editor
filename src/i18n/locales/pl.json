@@ -535,6 +535,7 @@
         "invertSelection": "Odwróć zaznaczenie",
         "placeholder": "np. pole pełne kwiatów",
         "quickEraseDesc": "Wypełnij zaznaczenie, aby usunąć obiekt.",
+        "removeLineDesc": "Zamaluj linię na całej szerokości, aby wtopić ją w otaczające tło.",
         "selectionPropertiesTitle": "Właściwości zaznaczenia",
         "useBasicInpaint": "Użyj podstawowego inpaintingu"
       }
@@ -1319,6 +1320,7 @@
       "quickErase": "Szybkie wymazanie",
       "quickEraser": "Szybka gumka",
       "radial": "Radialny",
+      "removeLine": "Usuń linię",
       "sky": "Niebo",
       "subject": "Temat"
     }

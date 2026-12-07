@@ -7,6 +7,7 @@ export const SUB_MASK_CONFIG: any = {
   [Mask.Brush]: { showBrushTools: true },
   [Mask.Clone]: { showBrushTools: true },
   [Mask.Heal]: { showBrushTools: true },
+  [Mask.RemoveLine]: { showBrushTools: true },
   [Mask.Linear]: { parameters: [] },
   [Mask.AiSubject]: {
     parameters: [

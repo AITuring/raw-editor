@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, memo } from 'react';
 import { Ellipse, Line, Transformer, Group, Circle, Rect } from 'react-konva';
 import { Adjustments, Coord } from '../../../../utils/adjustments';
-import { Mask, SubMask, SubMaskMode } from '../../right/Masks';
+import { Mask, SubMask, SubMaskMode, isManualCleanup, isSampledCleanup } from '../../right/Masks';
 import type { DrawnLine } from './types';
 import { OptimizedBrushLine, SourcePreviewLine } from './BrushLines';
 
@@ -527,24 +527,14 @@ export const MaskOverlay = memo(
       return null;
     }
 
-    if (
-      subMask.type === Mask.Brush ||
-      subMask.type === Mask.Flow ||
-      subMask.type === Mask.Clone ||
-      subMask.type === Mask.Heal
-    ) {
+    if (subMask.type === Mask.Brush || subMask.type === Mask.Flow || isManualCleanup(subMask.type)) {
       const { lines = [], sourceX, sourceY } = p;
 
       let dx = 0;
       let dy = 0;
       let hasSource = false;
 
-      if (
-        (subMask.type === Mask.Clone || subMask.type === Mask.Heal) &&
-        sourceX !== undefined &&
-        sourceY !== undefined &&
-        lines.length > 0
-      ) {
+      if (isSampledCleanup(subMask.type) && sourceX !== undefined && sourceY !== undefined && lines.length > 0) {
         let minX = Infinity,
           minY = Infinity,
           maxX = -Infinity,

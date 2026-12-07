@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 
 import { useContextMenu } from '../../../../context/ContextMenuContext';
-import { Mask, SubMask, MASK_ICON_MAP } from '../Masks';
+import { Mask, SubMask, MASK_ICON_MAP, isStandaloneCleanup } from '../Masks';
 import { OPTION_SEPARATOR } from '../../../ui/AppProperties';
 import Text from '../../../ui/Text';
 import { TextColors, TextWeights } from '../../../../types/typography';
@@ -69,7 +69,7 @@ export function ContainerRow({
   } = useDraggable({ id: container.id, data: { type: 'Container', item: container } });
   const { showContextMenu } = useContextMenu();
 
-  const isStandalone = container.subMasks.length === 1 && [Mask.Clone, Mask.Heal].includes(container.subMasks[0].type);
+  const isStandalone = isStandaloneCleanup(container.subMasks);
   const firstSubMask = container.subMasks[0];
   const isRowSelected = isStandalone ? container.id === activePatchContainerId : isSelected;
 
@@ -113,6 +113,10 @@ export function ContainerRow({
       },
       { type: OPTION_SEPARATOR },
     ];
+
+    if (firstSubMask?.type === Mask.RemoveLine) {
+      menuOptions.splice(2, 2); // A line patch uses pixels from this image and has no inverse.
+    }
 
     if (!isStandalone) {
       menuOptions.push({

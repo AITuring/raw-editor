@@ -60,7 +60,7 @@ pub(super) fn generate_sub_mask_bitmap(
                 (0, 0),
             ))
         }
-        "brush" | "clone" | "heal" => {
+        "brush" | "clone" | "heal" | "remove-line" => {
             let parameters =
                 serde_json::from_value(sub_mask.parameters.clone()).unwrap_or_default();
             Some(generate_brush_bitmap(
@@ -138,7 +138,7 @@ impl TiledSubMaskRasterizer {
             "linear" => Some(Self::Linear(
                 serde_json::from_value(sub_mask.parameters.clone()).unwrap_or_default(),
             )),
-            "brush" | "clone" | "heal" => Some(Self::Brush(
+            "brush" | "clone" | "heal" | "remove-line" => Some(Self::Brush(
                 serde_json::from_value(sub_mask.parameters.clone()).unwrap_or_default(),
             )),
             "flow" => Some(Self::Flow(
@@ -338,7 +338,7 @@ pub(super) fn should_generate_sub_mask_in_tiles(
     }
     match sub_mask.mask_type.as_str() {
         // Brush and flow generators otherwise hold their full-frame result plus a stroke layer.
-        "brush" | "clone" | "heal" => {
+        "brush" | "clone" | "heal" | "remove-line" => {
             serde_json::from_value::<BrushMaskParameters>(sub_mask.parameters.clone())
                 .is_ok_and(|parameters| parameters.lines.iter().any(|line| !line.points.is_empty()))
         }

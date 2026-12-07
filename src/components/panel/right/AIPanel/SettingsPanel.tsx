@@ -7,7 +7,7 @@ import Slider from '../../../ui/Slider';
 import Button from '../../../ui/Button';
 import TaskProgress from '../../../ui/TaskProgress';
 
-import { Mask, SubMask, getSubMaskName } from '../Masks';
+import { Mask, SubMask, getSubMaskName, isManualCleanup, isStandaloneCleanup } from '../Masks';
 import { AiPatch } from '../../../../utils/adjustments';
 import Text from '../../../ui/Text';
 import { TextVariants } from '../../../../types/typography';
@@ -27,6 +27,7 @@ const PLACEHOLDER_PATCH: AiPatch = {
 
 export function SettingsPanel({
   container,
+  lineRemovalOnly,
   activeSubMask,
   aiModelDownloadStatus,
   brushSettings,
@@ -44,11 +45,8 @@ export function SettingsPanel({
   const isComponentMode = !!activeSubMask;
   const displayContainer = container || PLACEHOLDER_PATCH;
   const isQuickErasePatch = displayContainer.subMasks?.some((sm: SubMask) => sm.type === Mask.QuickEraser);
-  const isCloneOrHealPatch = displayContainer.subMasks?.some(
-    (sm: SubMask) => sm.type === Mask.Clone || sm.type === Mask.Heal,
-  );
-  const isStandalone =
-    displayContainer?.subMasks?.length === 1 && [Mask.Clone, Mask.Heal].includes(displayContainer.subMasks[0].type);
+  const isManualPatch = displayContainer.subMasks.some((sm: SubMask) => isManualCleanup(sm.type));
+  const isStandalone = isStandaloneCleanup(displayContainer.subMasks);
 
   const subMaskConfig = activeSubMask ? SUB_MASK_CONFIG[activeSubMask.type] || {} : {};
   const isAiMask =
@@ -70,7 +68,7 @@ export function SettingsPanel({
       className={`space-y-2 transition-opacity duration-300 ${!isActive ? 'opacity-50 pointer-events-none' : ''}`}
       onClick={(e) => e.stopPropagation()}
     >
-      {!isCloneOrHealPatch && (
+      {!lineRemovalOnly && !isManualPatch && (
         <CollapsibleSection
           title={t('editor.ai.settings.generativeReplaceTitle')}
           isOpen={collapsibleState.generative}
@@ -134,7 +132,7 @@ export function SettingsPanel({
         isContentVisible={true}
       >
         <div className="space-y-4 pt-2">
-          {!isCloneOrHealPatch && (
+          {!lineRemovalOnly && !isManualPatch && (
             <Switch
               checked={!!(isComponentMode ? activeSubMask.invert : displayContainer.invert)}
               label={
@@ -190,6 +188,9 @@ export function SettingsPanel({
                 />
               ))}
 
+              {activeSubMask.type === Mask.RemoveLine && (
+                <Text variant={TextVariants.small}>{t('editor.ai.settings.removeLineDesc')}</Text>
+              )}
               {subMaskConfig.showBrushTools && brushSettings && (
                 <BrushTools settings={brushSettings} onSettingsChange={setBrushSettings} />
               )}

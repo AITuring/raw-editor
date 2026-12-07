@@ -1,10 +1,11 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { message } from '../components/ui/messageApi';
 import { useEditorStore } from '../store/useEditorStore';
 import { useEditorActions } from './useEditorActions';
 import { Adjustments, AiPatch, MaskContainer, Coord } from '../utils/adjustments';
-import { SubMask } from '../components/panel/right/Masks';
+import { Mask, SubMask } from '../components/panel/right/Masks';
+import type { DrawnLine } from '../components/panel/editor/ImageCanvas/types';
 import { Invokes } from '../components/ui/AppProperties';
 
 const getTransformAdjustments = (adj: Adjustments) => ({
@@ -91,6 +92,51 @@ export function useAiMasking() {
       }
     },
     [setAdjustments],
+  );
+
+  const lineCleanupQueue = useRef(Promise.resolve());
+  const handleRemoveLine = useCallback(
+    (subMaskId: string, line: DrawnLine) => {
+      const path = useEditorStore.getState().selectedImage?.path;
+      if (!path) return;
+
+      lineCleanupQueue.current = lineCleanupQueue.current.then(async () => {
+        const { selectedImage, adjustments } = useEditorStore.getState();
+        if (selectedImage?.path !== path || !selectedImage.isReady) return;
+        const patch = adjustments.aiPatches.find((entry) =>
+          entry.subMasks.some((mask) => mask.type === Mask.RemoveLine && mask.id === subMaskId),
+        );
+        if (!patch) return;
+        const subMasks = patch.subMasks.map((mask) =>
+          mask.id === subMaskId
+            ? { ...mask, parameters: { ...mask.parameters, lines: [...(mask.parameters?.lines ?? []), line] } }
+            : mask,
+        );
+
+        const updatePatch = (prev: Adjustments, changes: Partial<AiPatch>) => {
+          if (useEditorStore.getState().selectedImage?.path !== path) return prev;
+          const index = prev.aiPatches.findIndex((entry) => entry.id === patch.id && entry.subMasks === patch.subMasks);
+          if (index < 0) return prev;
+          const entries = [...prev.aiPatches];
+          entries[index] = { ...entries[index], ...changes };
+          return { ...prev, aiPatches: entries };
+        };
+
+        setEditor((state) => ({ adjustments: updatePatch(state.adjustments, { isLoading: true }) }));
+        try {
+          const payload = await invoke<string>('generate_line_cleanup_patch', {
+            imagePath: path,
+            currentAdjustments: adjustments,
+            patchDefinition: { ...patch, subMasks },
+          });
+          setAdjustments((prev) => updatePatch(prev, { subMasks, patchData: JSON.parse(payload), isLoading: false }));
+        } catch (error) {
+          if (useEditorStore.getState().selectedImage?.path === path) message.error(String(error));
+          setEditor((state) => ({ adjustments: updatePatch(state.adjustments, { isLoading: false }) }));
+        }
+      });
+    },
+    [setAdjustments, setEditor],
   );
 
   const handleGenerativeReplace = useCallback(
@@ -415,6 +461,7 @@ export function useAiMasking() {
     updateSubMask,
     handleGenerativeReplace,
     handleManualCleanup,
+    handleRemoveLine,
     handleQuickErase,
     handleDeleteMaskContainer,
     handleDeleteAiPatch,

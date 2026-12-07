@@ -247,6 +247,8 @@ export function useImageProcessing(
 
       if (payload.aiPatches && Array.isArray(payload.aiPatches)) {
         payload.aiPatches.forEach((p: any) => {
+          // Null is the actual state of an erased line patch, not a cache reference.
+          if (p.subMasks?.some((mask: { type: string }) => mask.type === 'remove-line')) return;
           if (p.id && p.patchData && !p.isLoading) {
             if (patchesSentToBackend.has(p.id)) {
               p.patchData = null;

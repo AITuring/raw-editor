@@ -3,9 +3,9 @@ import ReactCrop from 'react-image-crop';
 import 'react-image-crop/dist/ReactCrop.css';
 import clsx from 'clsx';
 import { Stage, Layer, Line, Group, Circle, Rect, Text } from 'react-konva';
-import { Bandage, Check, Stamp } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { Adjustments, AiPatch, Coord, MaskContainer } from '../../../utils/adjustments';
-import { Mask, SubMask, ToolType } from '../right/Masks';
+import { MASK_ICON_MAP, Mask, SubMask, ToolType, isManualCleanup, isSampledCleanup } from '../right/Masks';
 import { RenderSize } from '../../../hooks/useImageRenderSize';
 import { useOsPlatform } from '../../../hooks/useOsPlatform';
 import { useTranslation } from 'react-i18next';
@@ -43,6 +43,7 @@ const ImageCanvas = memo(
     onGenerateAiMask,
     onLiveMaskPreview,
     onManualCleanup,
+    onRemoveLine,
     onQuickErase,
     onSelectAiSubMask,
     onSelectMask,
@@ -399,15 +400,12 @@ const ImageCanvas = memo(
 
     const isBrushActive =
       (isMasking || isAiEditing) &&
-      (activeSubMask?.type === Mask.Brush ||
-        activeSubMask?.type === Mask.Flow ||
-        activeSubMask?.type === Mask.Clone ||
-        activeSubMask?.type === Mask.Heal);
-    const isManualCleanupActive =
-      isAiEditing && (activeSubMask?.type === Mask.Clone || activeSubMask?.type === Mask.Heal);
+      (activeSubMask?.type === Mask.Brush || activeSubMask?.type === Mask.Flow || isManualCleanup(activeSubMask?.type));
+    const isManualCleanupActive = isAiEditing && isManualCleanup(activeSubMask?.type);
+    const isSampledCleanupActive = isAiEditing && isSampledCleanup(activeSubMask?.type);
+    const isRemoveLineActive = isAiEditing && activeSubMask?.type === Mask.RemoveLine;
 
-    const isCloneOrHealActive =
-      (isMasking || isAiEditing) && (activeSubMask?.type === Mask.Clone || activeSubMask?.type === Mask.Heal);
+    const isCloneOrHealActive = (isMasking || isAiEditing) && isSampledCleanup(activeSubMask?.type);
 
     const activeLineFlow = activeSubMask?.type === Mask.Flow ? (activeSubMask?.parameters?.flow ?? 10) : undefined;
 
@@ -525,14 +523,14 @@ const ImageCanvas = memo(
       return selectedMask ? [...otherMasks, selectedMask] : activeContainer.subMasks;
     }, [activeContainer, activeMaskId, activeAiSubMaskId, isMasking, isAiEditing]);
 
-    const cloneHealMarkers = useMemo(() => {
-      const markers: any[] = [];
+    const cleanupMarkers = useMemo(() => {
+      const markers: { id: string; containerId: string; type: Mask; cx: number; cy: number; isAi: boolean }[] = [];
       if (!adjustments.aiPatches && !adjustments.masks) return markers;
 
       const processContainers = (containers: any[], isAi: boolean) => {
         containers.forEach((container) => {
           container.subMasks.forEach((sm: SubMask) => {
-            if (sm.type !== Mask.Clone && sm.type !== Mask.Heal) return;
+            if (!isManualCleanup(sm.type)) return;
             const lines = sm.parameters?.lines || [];
             if (lines.length === 0) return;
 
@@ -764,7 +762,7 @@ const ImageCanvas = memo(
           return;
         }
 
-        if (isManualCleanupActive && activeSubMask) {
+        if (isSampledCleanupActive && activeSubMask) {
           const isCtrlPressedLocal = e.evt.ctrlKey || e.evt.metaKey || (window as any).ctrlKeyDown;
           if (isCtrlPressedLocal || activeSubMask.parameters?.sourceX === undefined) {
             const pos = getCanvasPointer(e.target.getStage());
@@ -856,12 +854,16 @@ const ImageCanvas = memo(
             const activeId = isMasking ? activeMaskId : activeAiSubMaskId;
             const existingLines = activeSubMask?.parameters?.lines || [];
 
-            updateSubMask(activeId, {
-              parameters: {
-                ...activeSubMask?.parameters,
-                lines: [...existingLines, imageSpaceLine],
-              },
-            });
+            if (isRemoveLineActive && activeId) {
+              onRemoveLine?.(activeId, imageSpaceLine);
+            } else {
+              updateSubMask(activeId, {
+                parameters: {
+                  ...activeSubMask?.parameters,
+                  lines: [...existingLines, imageSpaceLine],
+                },
+              });
+            }
 
             lastBrushPoint.current = endImageSpace;
             isDrawing.current = false;
@@ -900,6 +902,9 @@ const ImageCanvas = memo(
         isInitialDrawing,
         isBrushActive,
         isManualCleanupActive,
+        isSampledCleanupActive,
+        isRemoveLineActive,
+        onRemoveLine,
         activeLineFlow,
         isAiSubjectActive,
         isParametricActive,
@@ -1049,7 +1054,7 @@ const ImageCanvas = memo(
 
           const activeId = isMasking ? activeMaskId : activeAiSubMaskId;
 
-          if (isManualCleanupActive && activeId) {
+          if (isSampledCleanupActive && activeId) {
             const { scale } = imageRenderSize;
 
             const imageSpaceLine: DrawnLine = {
@@ -1084,7 +1089,7 @@ const ImageCanvas = memo(
             if (sourceX !== undefined && sourceY !== undefined) {
               triggerManualCleanup(activeId, sourceX, sourceY);
             }
-          } else if (onLiveMaskPreview && activeContainer && activeSubMask && isBrushActive) {
+          } else if (!isRemoveLineActive && onLiveMaskPreview && activeContainer && activeSubMask && isBrushActive) {
             const { scale } = imageRenderSize;
 
             const imageSpaceLine: DrawnLine = {
@@ -1130,7 +1135,8 @@ const ImageCanvas = memo(
         activeContainer,
         activeSubMask,
         isBrushActive,
-        isManualCleanupActive,
+        isSampledCleanupActive,
+        isRemoveLineActive,
         onManualCleanup,
         activeLineFlow,
         isAiSubjectActive,
@@ -1254,20 +1260,20 @@ const ImageCanvas = memo(
           tool: line.tool,
         };
 
-        const existingLines = activeSubMask?.parameters?.lines ? [...activeSubMask.parameters.lines] : [];
-
-        if (activeStrokeIndex.current !== null) {
-          existingLines[activeStrokeIndex.current] = imageSpaceLine;
+        if (isRemoveLineActive && activeId) {
+          onRemoveLine?.(activeId, imageSpaceLine);
         } else {
-          existingLines.push(imageSpaceLine);
-        }
+          const existingLines = activeSubMask?.parameters?.lines ? [...activeSubMask.parameters.lines] : [];
+          if (activeStrokeIndex.current !== null) {
+            existingLines[activeStrokeIndex.current] = imageSpaceLine;
+          } else {
+            existingLines.push(imageSpaceLine);
+          }
 
-        updateSubMask(activeId, {
-          parameters: {
-            ...activeSubMask?.parameters,
-            lines: existingLines,
-          },
-        });
+          updateSubMask(activeId, {
+            parameters: { ...activeSubMask?.parameters, lines: existingLines },
+          });
+        }
 
         activeStrokeIndex.current = null;
 
@@ -1279,7 +1285,7 @@ const ImageCanvas = memo(
           };
         }
 
-        if (isManualCleanupActive && activeId) {
+        if (isSampledCleanupActive && activeId) {
           const sourceX = activeSubMask?.parameters.sourceX;
           const sourceY = activeSubMask?.parameters.sourceY;
           if (sourceX !== undefined && sourceY !== undefined) {
@@ -1298,11 +1304,13 @@ const ImageCanvas = memo(
       imageRenderSize.scale,
       isAiEditing,
       isBrushActive,
-      isManualCleanupActive,
+      isSampledCleanupActive,
+      isRemoveLineActive,
       triggerManualCleanup,
       activeLineFlow,
       isMasking,
       onGenerateAiMask,
+      onRemoveLine,
       onQuickErase,
       updateSubMask,
       effectiveImageDimensions,
@@ -1616,9 +1624,9 @@ const ImageCanvas = memo(
       if (isParametricActive) return 'crosshair';
       if (isInitialDrawing) return 'crosshair';
 
-      if (isBrushActive && !isManualCleanupActive) return 'none';
+      if (isBrushActive && !isSampledCleanupActive) return 'none';
 
-      if (isManualCleanupActive) {
+      if (isSampledCleanupActive) {
         if (activeSubMask?.parameters?.sourceX === undefined || isCtrlPressed) {
           const targetSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5" style="filter: drop-shadow(0px 1px 2px rgba(0,0,0,0.8));">
         <circle cx="12" cy="12" r="5" />
@@ -1640,7 +1648,7 @@ const ImageCanvas = memo(
       isWbPickerActive,
       isInitialDrawing,
       isBrushActive,
-      isManualCleanupActive,
+      isSampledCleanupActive,
       activeSubMask,
       isAiSubjectActive,
       isParametricActive,
@@ -1834,7 +1842,8 @@ const ImageCanvas = memo(
 
             <div className="absolute inset-0 pointer-events-none z-50">
               {!isDrawing.current &&
-                cloneHealMarkers.map((m) => {
+                cleanupMarkers.map((m) => {
+                  const Icon = MASK_ICON_MAP[m.type];
                   const left = (m.cx - cropX) * imageRenderSize.scale + imageRenderSize.offsetX;
                   const top = (m.cy - cropY) * imageRenderSize.scale + imageRenderSize.offsetY;
 
@@ -1871,7 +1880,7 @@ const ImageCanvas = memo(
                       }}
                     >
                       <div className="p-1.5 rounded-full shadow-md transition-transform hover:scale-110 bg-surface/70 text-text-primary shadow-black/20">
-                        {m.type === Mask.Clone ? <Stamp size={16} /> : <Bandage size={16} />}
+                        <Icon size={16} />
                       </div>
                     </div>
                   );
@@ -1879,7 +1888,7 @@ const ImageCanvas = memo(
 
               {!isDrawing.current &&
                 activeSubMask &&
-                (activeSubMask.type === Mask.Clone || activeSubMask.type === Mask.Heal) &&
+                isSampledCleanup(activeSubMask.type) &&
                 activeSubMask.parameters?.sourceX !== undefined &&
                 activeSubMask.parameters?.sourceY !== undefined && (
                   <div
@@ -1942,13 +1951,13 @@ const ImageCanvas = memo(
                               ? { ...subMask, parameters: localInitialDrawParams }
                               : subMask;
 
-                          const isCloneOrHeal = renderSubMask.type === Mask.Clone || renderSubMask.type === Mask.Heal;
+                          const isCleanup = isManualCleanup(renderSubMask.type);
                           const isThisSubMaskActive = renderSubMask.id === activeId;
                           const isActivelyDrawingThis = isThisSubMaskActive && isDrawing.current;
                           const isHoveringThisMarker = hoveredMarkerId === renderSubMask.id;
 
                           let showBrushStrokes = true;
-                          if (isCloneOrHeal) {
+                          if (isCleanup) {
                             showBrushStrokes =
                               isActivelyDrawingThis ||
                               isHoveringThisMarker ||
@@ -1982,6 +1991,20 @@ const ImageCanvas = memo(
                           );
                         })}
 
+                      {isRemoveLineActive && isDrawing.current && currentLine.current && (
+                        <Line
+                          points={currentLine.current.points.flatMap(({ x, y }) => [x, y])}
+                          stroke={
+                            currentLine.current.tool === ToolType.Eraser
+                              ? 'rgba(244, 63, 94, 0.28)'
+                              : 'rgba(14, 165, 233, 0.28)'
+                          }
+                          strokeWidth={brushStageSize}
+                          lineCap="round"
+                          lineJoin="round"
+                          listening={false}
+                        />
+                      )}
                       {previewBox && (
                         <Rect
                           x={Math.min(previewBox.start.x, previewBox.end.x)}
@@ -1996,7 +2019,7 @@ const ImageCanvas = memo(
                       )}
                       {isBrushActive &&
                         cursorPreview.visible &&
-                        (!isManualCleanupActive ||
+                        (!isSampledCleanupActive ||
                           (activeSubMask?.parameters?.sourceX !== undefined && !isCtrlPressed)) && (
                           <Circle
                             {...(brushCursorPreview.colorStops

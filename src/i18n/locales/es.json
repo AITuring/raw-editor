@@ -515,6 +515,7 @@
         "invertSelection": "Invertir selección",
         "placeholder": "ej., un campo de flores",
         "quickEraseDesc": "Rellenar la selección para eliminar el objeto.",
+        "removeLineDesc": "Pinta sobre todo el ancho de la línea para integrarla con el fondo.",
         "selectionPropertiesTitle": "Propiedades de la selección",
         "useBasicInpaint": "Usar Inpainting básico"
       }
@@ -1295,6 +1296,7 @@
       "quickErase": "Borrado rápido",
       "quickEraser": "Borrador rápido",
       "radial": "Radial",
+      "removeLine": "Eliminar línea",
       "sky": "Cielo",
       "subject": "Sujeto"
     }
