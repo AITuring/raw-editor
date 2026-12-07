@@ -59,3 +59,4 @@ __pycache__/
 src/assets/test/
 
 work
+src-tauri/target-check/
