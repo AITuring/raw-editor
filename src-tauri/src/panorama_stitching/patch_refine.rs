@@ -212,7 +212,7 @@ pub(super) fn collect_foreground_feature_points(
     let target_height = target_image.alignment_image.height() as i32;
     let patch_radius = FOCUS_FOREGROUND_PATCH_RADIUS;
     let search_radius = FOCUS_FOREGROUND_SEARCH_RADIUS;
-    let mut points = Vec::new();
+    let mut points: Vec<(Point2<f64>, Point2<f64>)> = Vec::new();
 
     for feature in &source_image.top_features {
         let source_x = feature.keypoint.x as i32;

@@ -3,6 +3,8 @@
 use crate::app_state::AppState;
 use crate::app_state::WindowState;
 use crate::launch_request::LaunchPayload;
+#[cfg(any(windows, target_os = "linux"))]
+use tauri::Manager;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct MonitorBounds {

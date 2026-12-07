@@ -80,7 +80,7 @@ pub(super) fn build_patch(
         .get("orientationSteps")
         .and_then(Value::as_u64)
         .unwrap_or(0);
-    let (edit_w, edit_h) = if turns % 2 == 0 {
+    let (edit_w, edit_h) = if turns.is_multiple_of(2) {
         (width, height)
     } else {
         (height, width)

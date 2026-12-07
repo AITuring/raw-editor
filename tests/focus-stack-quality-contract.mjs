@@ -955,12 +955,16 @@ assert.match(
   /if !measurements\.scale_ratio\.is_finite\(\)\s*\|\| \(!\(STATION_RELATION_SCALE_RATIO_MIN\.\.=STATION_RELATION_SCALE_RATIO_MAX\)\s*\.contains\(&measurements\.scale_ratio\)\s*&& !measurements\s*\.scale_evidence\s*\.as_ref\(\)\s*\.is_some_and\(bounded_native_scale_is_accepted\)\)/,
   'nonfinite scales fail; outside the unchanged legacy window requires bounded native evidence',
 );
-// Requirement 6.11 changes only the cross-station geometric scale contract.
-assert.match(panorama, /fn bounded_native_scale_is_accepted[\s\S]*?e\.fit_count >= 24[\s\S]*?e\.holdout_count >= 24/);
-assert.match(panorama, /within\(e\.minimum_scale, 0\.8, 1\.25\)/);
-assert.match(panorama, /within\(e\.maximum_scale, 0\.8, 1\.25\)/);
-assert.match(panorama, /within\(e\.scale_variation, 1\.0, 1\.10\)/);
-assert.match(panorama, /within\(e\.maximum_refit_scale_difference, 0\.0, 0\.01\)/);
+// The revised requirement 6.11 accepts finite positive native scales. Holdout
+// and shape checks still apply outside the unchanged legacy scale window.
+const nativeScaleGate = panorama.match(/fn bounded_native_scale_is_accepted\([\s\S]*?\n}\n/)?.[0] ?? '';
+assert.match(nativeScaleGate, /e\.fit_count >= 24[\s\S]*?e\.holdout_count >= 24/);
+assert.match(nativeScaleGate, /value\.is_some_and\(\|v\| v\.is_finite\(\) && v > 0\.0\)/);
+assert.match(nativeScaleGate, /positive\(e\.minimum_scale\)/);
+assert.match(nativeScaleGate, /positive\(e\.maximum_scale\)/);
+assert.doesNotMatch(nativeScaleGate, /within\(e\.(?:minimum_scale|maximum_scale),/);
+assert.match(nativeScaleGate, /within\(e\.scale_variation, 1\.0, 1\.10\)/);
+assert.match(nativeScaleGate, /within\(e\.maximum_refit_scale_difference, 0\.0, 0\.01\)/);
 assert.match(panorama, /if evidence_kind == StationRelationEvidenceKind::VirtualTile \{\s*super::measure_virtual_tile_scale_evidence/);
 assert.equal(stationRelationMinSupport, 0.2, 'relation inlier hull must cover 20% of overlap');
 assert.equal(stationRelationMaxMeanDifference, 0.2, 'low-frequency mean difference is capped at 20%');
