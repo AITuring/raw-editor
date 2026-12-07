@@ -152,8 +152,8 @@ pub(super) fn solve_station_poses_for_evidence_with_report(
         // connected and then falling back to a repeated-texture image pose.
         let consensus_coarse =
             match_info.coarse_bridge && !match_info.top_candidate_points.is_empty();
-        if (match_info.coarse_bridge && !consensus_coarse)
-            || (!consensus_coarse && match_info.points.len() < FOCUS_MODEL_MIN_INLIERS)
+        if !consensus_coarse
+            && (match_info.coarse_bridge || match_info.points.len() < FOCUS_MODEL_MIN_INLIERS)
         {
             continue;
         }

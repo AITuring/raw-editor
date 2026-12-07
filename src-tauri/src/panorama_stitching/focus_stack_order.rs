@@ -302,21 +302,20 @@ pub(super) fn build_focus_stack_stitching_order_with_report(
             median_group_overlap * 100.0,
         );
     }
-    let global_homographies = if !solve_source_station_geometry
-        || !large_scan
+    let requires_geometry_validation = solve_source_station_geometry && large_scan;
+    let global_homographies = if !requires_geometry_validation
         || (focus_capture_geometry_passes(
             images,
             valid_geometry_edges,
             total_geometry_edges,
             median_overlap,
             &optimized_or_locked_homographies,
-        ) && (!solve_source_station_geometry
-            || focus_capture_group_geometry_passes(
-                connected_group_count,
-                total_group_count,
-                valid_group_relations,
-                median_group_overlap,
-            ))) {
+        ) && focus_capture_group_geometry_passes(
+            connected_group_count,
+            total_group_count,
+            valid_group_relations,
+            median_group_overlap,
+        )) {
         optimized_or_locked_homographies
     } else {
         // The long-scan refinement can be pulled by a repeated character or

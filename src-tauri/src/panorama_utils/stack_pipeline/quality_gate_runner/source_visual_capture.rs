@@ -488,7 +488,7 @@ fn pixel_evidence(input: &QualityGateInput<'_>, roi: &QualityRoi) -> PixelEviden
             result.owners.push(owner);
             let mut mapped = Point2::new(f64::NAN, f64::NAN);
             let validity = (|| {
-                if !index.is_some_and(|index| input.coverage.as_raw()[index] != 0) {
+                if index.is_none_or(|index| input.coverage.as_raw()[index] == 0) {
                     return 0;
                 }
                 if owner == 0 {
