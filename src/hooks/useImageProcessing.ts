@@ -399,7 +399,7 @@ export function useImageProcessing(
     executeApplyAdjustments(adjustments, dragging, targetRes).finally(() => {
       inFlightCountRef.current -= 1;
       if (pendingApplyRef.current) {
-        requestAnimationFrame(() => flushPipeline());
+        queueMicrotask(() => flushPipeline());
       }
     });
   }, [executeApplyAdjustments]);

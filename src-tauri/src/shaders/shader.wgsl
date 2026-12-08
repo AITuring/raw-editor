@@ -455,8 +455,8 @@ fn apply_tonal_adjustments(
         let t_pixel = pow(safe_pixel_luma, 0.4545);
         let t_blurred = pow(safe_blurred_luma, 0.4545);
 
-        let shadow_lift = sh * t_pixel * pow(max(1.0 - t_pixel, 0.0), 4.5);
-        let black_lift = bl * t_pixel * pow(max(1.0 - t_pixel, 0.0), 12.0);
+        let shadow_lift = sh * 2.6 * t_pixel * pow(max(1.0 - t_pixel, 0.0), 2.5);
+        let black_lift = bl * 1.8 * t_pixel * pow(max(1.0 - t_pixel, 0.0), 6.0);
         let lift_amount = max(shadow_lift + black_lift, 0.0);
 
         let t_pixel_curved = max(t_pixel + shadow_lift + black_lift, 0.0);
@@ -690,9 +690,9 @@ fn apply_white_balance(color: vec3<f32>, temp: f32, tnt: f32) -> vec3<f32> {
     // D65 reference mired (1e6 / 6504 K). Positive temp warms the output by
     // adapting from a cooler source illuminant to D65; positive tint shifts
     // toward magenta by adapting from a greener source illuminant.
-    let mired_src = clamp(153.75154 - temp * 28.0, 40.0, 400.0);
+    let mired_src = clamp(153.75154 - temp * 55.0, 40.0, 450.0);
     let xy_src = daylight_chromaticity_xy(1.0e6 / mired_src);
-    let y_src = clamp(xy_src.y + tnt * 0.045, 0.10, 0.60);
+    let y_src = clamp(xy_src.y + tnt * 0.11, 0.10, 0.60);
     let x_src = clamp(xy_src.x, 0.10, 0.65);
     let xyz_src = vec3<f32>(x_src / y_src, 1.0, max(1.0 - x_src - y_src, 0.01) / y_src);
     let xyz_d65 = vec3<f32>(0.95047, 1.00000, 1.08883);

@@ -114,9 +114,10 @@ pub(super) fn process_preview_job(
 
     let mut cached_preview_lock = state.cached_preview.lock().unwrap();
 
-    let base_valid = cached_preview_lock
-        .as_ref()
-        .is_some_and(|c| c.transform_hash == new_transform_hash && c.preview_dim == preview_dim);
+    let base_valid = cached_preview_lock.as_ref().is_some_and(|c| {
+        c.transform_hash == new_transform_hash
+            && (c.preview_dim == preview_dim || (is_interactive && c.preview_dim >= preview_dim))
+    });
 
     let (processing_image, effective_scale, unscaled_crop_offset) = if base_valid {
         let cached = cached_preview_lock.as_ref().unwrap();
@@ -131,12 +132,20 @@ pub(super) fn process_preview_job(
         generate_transformed_preview(&state, &loaded_image, &adjustments_clone, preview_dim)?
     };
 
+    let cached_dim = if base_valid {
+        cached_preview_lock
+            .as_ref()
+            .map(|c| c.preview_dim)
+            .unwrap_or(preview_dim)
+    } else {
+        preview_dim
+    };
     *cached_preview_lock = Some(CachedPreview {
         image: Arc::clone(&processing_image),
         transform_hash: new_transform_hash,
         scale: effective_scale,
         unscaled_crop_offset,
-        preview_dim,
+        preview_dim: cached_dim,
     });
 
     drop(cached_preview_lock);
