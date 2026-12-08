@@ -10,6 +10,7 @@ use rawler::{
     rawimage::{RawImage, RawPhotometricInterpretation},
     rawsource::RawSource,
 };
+use rayon::prelude::*;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -100,6 +101,157 @@ fn normalize_developed_channel(
     } else {
         rescaled
     }
+}
+
+/// Derives per-channel linear saturation thresholds from the camera white-balance
+/// coefficients. The channel with the smallest WB gain clips near 0.98 while
+/// channels with larger WB gains retain proportional headroom before saturation.
+fn derive_highlight_clip_thresholds(wb_coeffs: [f32; 4]) -> [f32; 3] {
+    let rgb = [wb_coeffs[0], wb_coeffs[1], wb_coeffs[2]];
+    if rgb.iter().any(|&v| !v.is_finite() || v <= 0.0) {
+        return [0.98, 0.98, 0.98];
+    }
+    let min_wb = rgb[0].min(rgb[1]).min(rgb[2]);
+    let base_clip = 0.98_f32;
+    [
+        (base_clip * (rgb[0] / min_wb)).clamp(base_clip, 3.0),
+        (base_clip * (rgb[1] / min_wb)).clamp(base_clip, 3.0),
+        (base_clip * (rgb[2] / min_wb)).clamp(base_clip, 3.0),
+    ]
+}
+
+/// Opposed-channel highlight reconstruction for linear RGB32F RAW frames.
+///
+/// 1. Unclipped pixels pass through bit-for-bit unchanged.
+/// 2. When 1 or 2 channels clip (e.g., green clipping first in bright sky/highlights,
+///    producing a magenta cast), the clipped channel(s) are reconstructed from the
+///    unclipped channel(s) plus the scene's bright unclipped opposed-channel offset.
+/// 3. When all 3 channels clip, highlights roll off smoothly toward neutral white
+///    up to `clamp_limit` without hard color rings.
+fn reconstruct_clipped_highlights_rgb32f(
+    pixels: &mut [[f32; 3]],
+    clip_thresholds: [f32; 3],
+    highlight_compression: f32,
+    clamp_limit: f32,
+) {
+    let min_clip = clip_thresholds[0]
+        .min(clip_thresholds[1])
+        .min(clip_thresholds[2]);
+
+    // Pass 1: estimate global opposed-channel chrominance from bright unclipped pixels
+    // (0.45 * clip .. clip) in parallel without allocating per-pixel buffers.
+    let (sum_opp, count_opp) = pixels
+        .par_chunks(16_384)
+        .map(|chunk| {
+            let mut local_sum = [0.0_f64; 3];
+            let mut local_count = 0_u64;
+            for p in chunk {
+                let (r, g, b) = (p[0], p[1], p[2]);
+                let max_c = r.max(g).max(b);
+                if max_c < min_clip * 0.45 {
+                    continue;
+                }
+                if r < clip_thresholds[0] && g < clip_thresholds[1] && b < clip_thresholds[2] {
+                    local_sum[0] += (r - 0.5 * (g + b)) as f64;
+                    local_sum[1] += (g - 0.5 * (r + b)) as f64;
+                    local_sum[2] += (b - 0.5 * (r + g)) as f64;
+                    local_count += 1;
+                }
+            }
+            (local_sum, local_count)
+        })
+        .reduce(
+            || ([0.0_f64; 3], 0_u64),
+            |(sa, ca), (sb, cb)| ([sa[0] + sb[0], sa[1] + sb[1], sa[2] + sb[2]], ca + cb),
+        );
+
+    let opposed_offset = if count_opp > 0 {
+        let inv = 1.0 / (count_opp as f64);
+        [
+            ((sum_opp[0] * inv) as f32).clamp(-0.35, 0.35),
+            ((sum_opp[1] * inv) as f32).clamp(-0.35, 0.35),
+            ((sum_opp[2] * inv) as f32).clamp(-0.35, 0.35),
+        ]
+    } else {
+        [0.0_f32; 3]
+    };
+
+    let safe_comp = highlight_compression.max(1.01);
+
+    // Pass 2: reconstruct clipped pixels in place.
+    pixels.par_iter_mut().for_each(|p| {
+        let (mut r, mut g, mut b) = (p[0], p[1], p[2]);
+        let r_clip = r >= clip_thresholds[0];
+        let g_clip = g >= clip_thresholds[1];
+        let b_clip = b >= clip_thresholds[2];
+        let clipped_count = (r_clip as u8) + (g_clip as u8) + (b_clip as u8);
+
+        if clipped_count == 0 {
+            p[0] = r.clamp(0.0, clamp_limit);
+            p[1] = g.clamp(0.0, clamp_limit);
+            p[2] = b.clamp(0.0, clamp_limit);
+            return;
+        }
+
+        if clipped_count == 1 {
+            if r_clip {
+                let est = 0.5 * (g + b) + opposed_offset[0];
+                r = r.max(est);
+            } else if g_clip {
+                let est = 0.5 * (r + b) + opposed_offset[1];
+                g = g.max(est);
+            } else {
+                let est = 0.5 * (r + g) + opposed_offset[2];
+                b = b.max(est);
+            }
+        } else if clipped_count == 2 {
+            if !r_clip {
+                let target_g = (r + (opposed_offset[1] - opposed_offset[0]) * 0.5).max(g);
+                let target_b = (r + (opposed_offset[2] - opposed_offset[0]) * 0.5).max(b);
+                let ceiling = g.max(b);
+                g = target_g.min(ceiling);
+                b = target_b.min(ceiling);
+            } else if !g_clip {
+                let target_r = (g + (opposed_offset[0] - opposed_offset[1]) * 0.5).max(r);
+                let target_b = (g + (opposed_offset[2] - opposed_offset[1]) * 0.5).max(b);
+                let ceiling = r.max(b);
+                r = target_r.min(ceiling);
+                b = target_b.min(ceiling);
+            } else {
+                let target_r = (b + (opposed_offset[0] - opposed_offset[2]) * 0.5).max(r);
+                let target_g = (b + (opposed_offset[1] - opposed_offset[2]) * 0.5).max(g);
+                let ceiling = r.max(g);
+                r = target_r.min(ceiling);
+                g = target_g.min(ceiling);
+            }
+        }
+
+        // Smooth specular roll-off above 1.0 so triple-clipped highlights converge cleanly
+        // to neutral white without hard chromatic rings.
+        let max_c = r.max(g).max(b);
+        if max_c > 1.0 && clipped_count == 3 {
+            let min_c = r.min(g).min(b);
+            let rolloff = (1.0 - (max_c - 1.0) / (safe_comp - 1.0)).clamp(0.0, 1.0);
+            let cr = min_c + (r - min_c) * rolloff;
+            let cg = min_c + (g - min_c) * rolloff;
+            let cb = min_c + (b - min_c) * rolloff;
+            let cmax = cr.max(cg).max(cb);
+            if cmax > 1.0e-6 {
+                let scale = max_c / cmax;
+                r = cr * scale;
+                g = cg * scale;
+                b = cb * scale;
+            } else {
+                r = max_c;
+                g = max_c;
+                b = max_c;
+            }
+        }
+
+        p[0] = r.clamp(0.0, clamp_limit);
+        p[1] = g.clamp(0.0, clamp_limit);
+        p[2] = b.clamp(0.0, clamp_limit);
+    });
 }
 
 fn developed_intermediate_into_dynamic_image(
@@ -209,6 +361,7 @@ fn develop_internal(
 
     raw_image.wb_coeffs =
         crate::multi_exposure::neutralize_wb_if_multiexposure(raw_image.wb_coeffs, file_bytes);
+    let highlight_clip_thresholds = derive_highlight_clip_thresholds(raw_image.wb_coeffs);
 
     check_cancel()?;
     let mut developed_intermediate = developer.develop_intermediate(&raw_image)?;
@@ -241,55 +394,33 @@ fn develop_internal(
             });
         }
         Intermediate::ThreeColor(pixels) => {
-            pixels.data.iter_mut().for_each(|p| {
-                let r = normalize_developed_channel(
+            pixels.data.par_iter_mut().for_each(|p| {
+                p[0] = normalize_developed_channel(
                     p[0],
                     rescale_factor,
                     is_linear_format,
                     apply_ungamma,
                 );
-                let g = normalize_developed_channel(
+                p[1] = normalize_developed_channel(
                     p[1],
                     rescale_factor,
                     is_linear_format,
                     apply_ungamma,
                 );
-                let b = normalize_developed_channel(
+                p[2] = normalize_developed_channel(
                     p[2],
                     rescale_factor,
                     is_linear_format,
                     apply_ungamma,
                 );
-
-                let max_c = r.max(g).max(b);
-
-                let (final_r, final_g, final_b) = if max_c > 1.0 {
-                    let min_c = r.min(g).min(b);
-                    let compression_factor =
-                        (1.0 - (max_c - 1.0) / (safe_highlight_compression - 1.0)).clamp(0.0, 1.0);
-                    let compressed_r = min_c + (r - min_c) * compression_factor;
-                    let compressed_g = min_c + (g - min_c) * compression_factor;
-                    let compressed_b = min_c + (b - min_c) * compression_factor;
-                    let compressed_max = compressed_r.max(compressed_g).max(compressed_b);
-
-                    if compressed_max > 1e-6 {
-                        let rescale = max_c / compressed_max;
-                        (
-                            compressed_r * rescale,
-                            compressed_g * rescale,
-                            compressed_b * rescale,
-                        )
-                    } else {
-                        (max_c, max_c, max_c)
-                    }
-                } else {
-                    (r, g, b)
-                };
-
-                p[0] = final_r.clamp(0.0, clamp_limit);
-                p[1] = final_g.clamp(0.0, clamp_limit);
-                p[2] = final_b.clamp(0.0, clamp_limit);
             });
+
+            reconstruct_clipped_highlights_rgb32f(
+                &mut pixels.data,
+                highlight_clip_thresholds,
+                safe_highlight_compression,
+                clamp_limit,
+            );
         }
         Intermediate::FourColor(pixels) => {
             pixels.data.iter_mut().for_each(|p| {
@@ -339,8 +470,9 @@ pub fn get_fast_demosaic_scale_factor(
 #[cfg(test)]
 mod tests {
     use super::{
-        correlated_color_temperature, developed_intermediate_into_dynamic_image,
-        normalize_developed_channel,
+        correlated_color_temperature, derive_highlight_clip_thresholds,
+        developed_intermediate_into_dynamic_image, normalize_developed_channel,
+        reconstruct_clipped_highlights_rgb32f,
     };
     use image::{DynamicImage, ImageBuffer, Rgba};
     use rawler::{
@@ -348,6 +480,42 @@ mod tests {
         pixarray::{Color2D, PixF32},
     };
     use std::mem::size_of;
+
+    #[test]
+    fn highlight_reconstruction_preserves_unclipped_and_fixes_magenta_clip() {
+        // Typical daylight WB: green clips near 0.98 while R and B have higher headroom.
+        let clip = derive_highlight_clip_thresholds([2.0, 1.0, 1.6, 1.0]);
+        assert!((clip[1] - 0.98).abs() < 1.0e-4);
+        assert!(clip[0] > 1.8 && clip[2] > 1.4);
+
+        let mut pixels = vec![
+            // Bright neutral unclipped sky/cloud reference pixels
+            [0.75, 0.75, 0.75],
+            [0.85, 0.85, 0.85],
+            // Midtone unclipped pixel (must remain bit-exact)
+            [0.25, 0.40, 0.15],
+            // Green-clipped magenta highlight (R=1.35, G=0.98, B=1.35)
+            [1.35, 0.98, 1.35],
+            // All-channels clipped extreme specular
+            [2.40, 1.90, 2.10],
+        ];
+
+        reconstruct_clipped_highlights_rgb32f(&mut pixels, clip, 2.5, 2.5);
+
+        // Unclipped midtone stays untouched.
+        assert_eq!(pixels[2], [0.25, 0.40, 0.15]);
+        // Magenta highlight's green channel is reconstructed close to R & B.
+        assert!(
+            pixels[3][1] > 1.30 && (pixels[3][0] - pixels[3][1]).abs() < 0.05,
+            "expected magenta clip recovery, got {:?}",
+            pixels[3]
+        );
+        // Triple-clipped specular rolls off smoothly without exceeding clamp_limit.
+        assert!(pixels[4][0] <= 2.5 && pixels[4][1] <= 2.5 && pixels[4][2] <= 2.5);
+        let triple_spread = pixels[4][0].max(pixels[4][1]).max(pixels[4][2])
+            - pixels[4][0].min(pixels[4][1]).min(pixels[4][2]);
+        assert!(triple_spread < 0.25, "expected smooth roll-off, got {:?}", pixels[4]);
+    }
 
     #[test]
     fn developed_three_color_pixels_transfer_into_rgb32f_without_copying() {

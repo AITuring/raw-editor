@@ -473,38 +473,57 @@ fn apply_highlights_adjustment(
 ) -> vec3<f32> {
     if (highlights_adj == 0.0) { return color_in; }
 
+    var blurred_linear: vec3<f32>;
+    if (is_raw == 1u) {
+        blurred_linear = blurred_color_input_space;
+    } else {
+        blurred_linear = srgb_to_linear(blurred_color_input_space);
+    }
+
     let pixel_luma = get_luma(max(color_in, vec3<f32>(0.0)));
     let safe_pixel_luma = max(pixel_luma, 0.0001);
+    let base_luma = max(get_luma(max(blurred_linear, vec3<f32>(0.0))), 0.0001);
 
-    let pixel_mask_input = tanh(safe_pixel_luma * 1.5);
-    let highlight_mask = smoothstep(0.3, 0.95, pixel_mask_input);
+    // Blend pixel and edge-preserving bilateral illumination base for smooth highlight gating.
+    let guided_luma = mix(safe_pixel_luma, base_luma, 0.65);
+    let mask_input = tanh(guided_luma * 1.5);
+    let highlight_mask = smoothstep(0.28, 0.92, mask_input);
 
     if (highlight_mask < 0.001) {
         return color_in;
     }
 
-    let luma = pixel_luma;
+    // Decompose into edge-preserving base illumination and bounded local detail ratio.
+    let detail_ratio = clamp(safe_pixel_luma / base_luma, 0.55, 1.85);
     var final_adjusted_color: vec3<f32>;
 
     if (highlights_adj < 0.0) {
-        var new_luma: f32;
-        if (luma <= 1.0) {
-            let gamma = 1.0 - highlights_adj * 1.75;
-            new_luma = pow(luma, gamma);
+        var new_base_luma: f32;
+        if (base_luma <= 1.0) {
+            let gamma = 1.0 - highlights_adj * 1.65;
+            new_base_luma = pow(base_luma, gamma);
         } else {
-            let luma_excess = luma - 1.0;
-            let compression_strength = -highlights_adj * 6.0;
+            let luma_excess = base_luma - 1.0;
+            let compression_strength = -highlights_adj * 5.5;
             let compressed_excess = luma_excess / (1.0 + luma_excess * compression_strength);
-            new_luma = 1.0 + compressed_excess;
+            new_base_luma = 1.0 + compressed_excess;
         }
-        let tonally_adjusted_color = color_in * (new_luma / max(luma, 0.0001));
-        let desaturation_amount = smoothstep(1.0, 10.0, luma);
+
+        // Preserve local micro-contrast in recovered highlights (clouds, skin, paper)
+        // while letting extreme speculars > 2.0 roll off cleanly.
+        let specular_fade = 1.0 - smoothstep(1.5, 4.0, safe_pixel_luma);
+        let detail_exp = 1.0 + clamp(-highlights_adj, 0.0, 1.0) * 0.22 * specular_fade;
+        let new_luma = new_base_luma * pow(detail_ratio, detail_exp);
+        let tonally_adjusted_color = color_in * (new_luma / safe_pixel_luma);
+        let desaturation_amount = smoothstep(1.5, 10.0, safe_pixel_luma) * 0.65;
         let white_point = vec3<f32>(new_luma);
         final_adjusted_color = mix(tonally_adjusted_color, white_point, desaturation_amount);
     } else {
-        let adjustment = highlights_adj * 1.75;
+        let adjustment = highlights_adj * 1.65;
         let factor = pow(2.0, adjustment);
-        final_adjusted_color = color_in * factor;
+        let lifted_base = base_luma * factor;
+        let new_luma = lifted_base * detail_ratio;
+        final_adjusted_color = color_in * (new_luma / safe_pixel_luma);
     }
 
     return mix(color_in, final_adjusted_color, highlight_mask);
