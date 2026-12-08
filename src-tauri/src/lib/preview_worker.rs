@@ -5,7 +5,7 @@
 //! settled frames.
 
 use crate::adjustment_utils::hydrate_adjustments;
-use crate::app_settings::load_settings;
+use crate::app_settings::get_cached_settings;
 use crate::app_state::AnalyticsJob;
 use crate::app_state::AppState;
 use crate::app_state::CachedPreview;
@@ -84,7 +84,7 @@ pub(super) fn process_preview_job(
     drop(loaded_image_guard);
 
     let new_transform_hash = calculate_transform_hash(&adjustments_clone);
-    let settings = load_settings(app_handle.clone()).unwrap_or_default();
+    let settings = get_cached_settings(app_handle);
     let live_quality = settings.live_preview_quality.as_deref().unwrap_or("high");
 
     let default_preview_dim = settings.editor_preview_resolution.unwrap_or(1920);

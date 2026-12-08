@@ -1,4 +1,4 @@
-use crate::app_settings::load_settings;
+use crate::app_settings::get_cached_settings;
 use crate::app_state::{AppState, LoadedImage};
 use crate::exif_processing;
 use crate::file_management::{parse_virtual_path, read_file_mapped};
@@ -56,6 +56,7 @@ pub async fn load_image(
     app_handle: tauri::AppHandle,
 ) -> Result<LoadImageResult, String> {
     let my_generation = state.load_image_generation.fetch_add(1, Ordering::SeqCst) + 1;
+    state.prefetch_generation.fetch_add(1, Ordering::SeqCst);
     let generation_tracker = state.load_image_generation.clone();
     let cancel_token = Some((generation_tracker.clone(), my_generation));
 
@@ -84,7 +85,7 @@ pub async fn load_image(
 
     let metadata: ImageMetadata = crate::exif_processing::load_sidecar(&sidecar_path);
 
-    let settings = load_settings(app_handle.clone()).unwrap_or_default();
+    let settings = get_cached_settings(&app_handle);
 
     let path_clone = source_path_str.clone();
 
@@ -194,6 +195,108 @@ pub async fn load_image(
         exif: exif_data,
         is_raw,
     })
+}
+
+const MAX_NEIGHBOR_PREFETCH_COUNT: usize = 3;
+
+#[tauri::command]
+pub fn prefetch_neighbor_images(
+    paths: Vec<String>,
+    state: tauri::State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+) {
+    let my_prefetch_gen = state.prefetch_generation.fetch_add(1, Ordering::SeqCst) + 1;
+    let load_gen_snapshot = state.load_image_generation.load(Ordering::SeqCst);
+    let prefetch_tracker = state.prefetch_generation.clone();
+    let load_tracker = state.load_image_generation.clone();
+    let settings = get_cached_settings(&app_handle);
+
+    let mut unique_sources = Vec::with_capacity(MAX_NEIGHBOR_PREFETCH_COUNT);
+    for raw_path in paths {
+        let (source_path, _) = parse_virtual_path(&raw_path);
+        let source_str = source_path.to_string_lossy().to_string();
+        if source_str.is_empty() || unique_sources.contains(&source_str) {
+            continue;
+        }
+        if crate::file_management::is_cloud_placeholder(&source_path) {
+            continue;
+        }
+        unique_sources.push(source_str);
+        if unique_sources.len() >= MAX_NEIGHBOR_PREFETCH_COUNT {
+            break;
+        }
+    }
+
+    if unique_sources.is_empty() {
+        return;
+    }
+
+    tokio::task::spawn_blocking(move || {
+        use tauri::Manager;
+
+        for source_path_str in unique_sources {
+            if prefetch_tracker.load(Ordering::SeqCst) != my_prefetch_gen
+                || load_tracker.load(Ordering::SeqCst) != load_gen_snapshot
+            {
+                return;
+            }
+
+            let app_state = app_handle.state::<AppState>();
+            let already_cached = app_state
+                .decoded_image_cache
+                .lock()
+                .unwrap()
+                .get(&source_path_str)
+                .is_some();
+            if already_cached {
+                continue;
+            }
+
+            let cancel_token = Some((prefetch_tracker.clone(), my_prefetch_gen));
+            let decoded = match read_file_mapped(Path::new(&source_path_str)) {
+                Ok(mmap) => load_base_image_from_bytes_without_exif_persistence(
+                    &mmap,
+                    &source_path_str,
+                    false,
+                    &settings,
+                    cancel_token,
+                )
+                .ok()
+                .map(|img| {
+                    let exif = exif_processing::read_exif_data(&source_path_str, &mmap);
+                    (img, exif)
+                }),
+                Err(_) => fs::read(&source_path_str).ok().and_then(|bytes| {
+                    load_base_image_from_bytes_without_exif_persistence(
+                        &bytes,
+                        &source_path_str,
+                        false,
+                        &settings,
+                        cancel_token,
+                    )
+                    .ok()
+                    .map(|img| {
+                        let exif = exif_processing::read_exif_data(&source_path_str, &bytes);
+                        (img, exif)
+                    })
+                }),
+            };
+
+            if prefetch_tracker.load(Ordering::SeqCst) != my_prefetch_gen
+                || load_tracker.load(Ordering::SeqCst) != load_gen_snapshot
+            {
+                return;
+            }
+
+            if let Some((img, exif)) = decoded {
+                app_state.decoded_image_cache.lock().unwrap().insert(
+                    source_path_str,
+                    Arc::new(img),
+                    exif,
+                );
+            }
+        }
+    });
 }
 
 #[cfg(test)]

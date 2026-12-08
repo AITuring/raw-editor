@@ -63,10 +63,14 @@ pub(super) fn lock_gpu_resources<'a>(
         );
 
         drop(processor_lock.take());
-        let _ = device.poll(wgpu::PollType::Wait {
-            submission_index: None,
-            timeout: Some(std::time::Duration::from_millis(500)),
-        });
+        if output_to_display {
+            let _ = device.poll(wgpu::PollType::Poll);
+        } else {
+            let _ = device.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_millis(500)),
+            });
+        }
 
         let new_processor = GpuProcessor::new(context.clone(), width, height, output_to_display)?;
         *processor_lock = Some(crate::GpuProcessorState {
@@ -88,10 +92,14 @@ pub(super) fn lock_gpu_resources<'a>(
 
     if needs_new_cache {
         drop(cache_lock.take());
-        let _ = device.poll(wgpu::PollType::Wait {
-            submission_index: None,
-            timeout: Some(std::time::Duration::from_millis(500)),
-        });
+        if output_to_display {
+            let _ = device.poll(wgpu::PollType::Poll);
+        } else {
+            let _ = device.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_millis(500)),
+            });
+        }
 
         let texture_size = wgpu::Extent3d {
             width,

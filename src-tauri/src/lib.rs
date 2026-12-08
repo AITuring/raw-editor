@@ -590,6 +590,8 @@ pub fn run() {
             )),
             lens_db: Mutex::new(None),
             load_image_generation: Arc::new(AtomicUsize::new(0)),
+            prefetch_generation: Arc::new(AtomicUsize::new(0)),
+            cached_settings: Mutex::new(None),
             ai_warped_preview_cache: Mutex::new(None),
             full_transformed_cache: Mutex::new(None),
             decoded_image_cache: Mutex::new(DecodedImageCache::new(
@@ -647,6 +649,7 @@ pub fn run() {
             denoising::save_denoised_image,
             image_loader::load_image,
             image_loader::is_image_cached,
+            image_loader::prefetch_neighbor_images,
             image_stack::process_image_stack,
             image_stack::cancel_image_stack,
             image_stack::save_image_stack,

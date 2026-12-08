@@ -87,6 +87,7 @@ export enum Invokes {
   ListImagesInDir = 'list_images_in_dir',
   ListImagesRecursive = 'list_images_recursive',
   LoadImage = 'load_image',
+  PrefetchNeighborImages = 'prefetch_neighbor_images',
   LoadMetadata = 'load_metadata',
   LoadPresets = 'load_presets',
   LoadSettings = 'load_settings',

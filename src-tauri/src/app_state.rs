@@ -187,6 +187,8 @@ pub struct AppState {
     pub thumbnail_geometry_cache: Mutex<BudgetedCache<String, (u64, DynamicImage, f32)>>,
     pub lens_db: Mutex<Option<Arc<LensDatabase>>>,
     pub load_image_generation: Arc<AtomicUsize>,
+    pub prefetch_generation: Arc<AtomicUsize>,
+    pub cached_settings: Mutex<Option<crate::app_settings::AppSettings>>,
     pub ai_warped_preview_cache: Mutex<Option<AiWarpedPreviewCache>>,
     pub full_transformed_cache: Mutex<Option<TransformedImageCache>>,
     pub decoded_image_cache: Mutex<DecodedImageCache>,

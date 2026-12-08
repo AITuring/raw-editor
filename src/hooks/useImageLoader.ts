@@ -122,6 +122,18 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
             }
             return state;
           });
+
+          const list = useLibraryStore.getState().imageList;
+          const currentIndex = list.findIndex((item) => item.path === selectedImage.path);
+          if (currentIndex >= 0) {
+            const neighborPaths = [currentIndex + 1, currentIndex + 2, currentIndex - 1]
+              .filter((idx) => idx >= 0 && idx < list.length)
+              .map((idx) => list[idx].path)
+              .filter(Boolean);
+            if (neighborPaths.length > 0) {
+              invoke(Invokes.PrefetchNeighborImages, { paths: neighborPaths }).catch(() => {});
+            }
+          }
         } catch (err) {
           if (isEffectActive) {
             console.error('Failed to load image:', err);

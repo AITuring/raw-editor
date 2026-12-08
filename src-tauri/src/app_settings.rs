@@ -666,7 +666,23 @@ pub(crate) fn get_settings_path_for_runtime<R: Runtime>(
 
 #[tauri::command]
 pub fn load_settings(app_handle: AppHandle) -> Result<AppSettings, String> {
-    load_settings_for_runtime(&app_handle)
+    let settings = load_settings_for_runtime(&app_handle)?;
+    if let Some(state) = app_handle.try_state::<AppState>() {
+        *state.cached_settings.lock().unwrap() = Some(settings.clone());
+    }
+    Ok(settings)
+}
+
+pub(crate) fn get_cached_settings(app_handle: &AppHandle) -> AppSettings {
+    if let Some(state) = app_handle.try_state::<AppState>() {
+        if let Some(cached) = state.cached_settings.lock().unwrap().as_ref() {
+            return cached.clone();
+        }
+        let loaded = load_settings_for_runtime(app_handle).unwrap_or_default();
+        *state.cached_settings.lock().unwrap() = Some(loaded.clone());
+        return loaded;
+    }
+    load_settings_for_runtime(app_handle).unwrap_or_default()
 }
 
 pub(crate) fn load_settings_for_runtime<R: Runtime>(
@@ -745,6 +761,7 @@ pub fn save_settings(settings: AppSettings, app_handle: AppHandle) -> Result<(),
 
     let state = app_handle.state::<AppState>();
     let cache_size = settings.image_cache_size.unwrap_or(5) as usize;
+    *state.cached_settings.lock().unwrap() = Some(settings);
     state
         .decoded_image_cache
         .lock()
