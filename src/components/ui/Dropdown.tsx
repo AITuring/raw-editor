@@ -14,7 +14,9 @@ export interface OptionItem<T extends React.Key> {
 interface DropdownProps<T extends React.Key> {
   ariaLabel?: string;
   className?: string;
+  id?: string;
   onChange: (value: T) => void;
+  onOptionHover?: (value: T | null) => void;
   options: Array<OptionItem<T>>;
   placeholder?: string;
   searchPlaceholder?: string;
@@ -26,7 +28,9 @@ interface DropdownProps<T extends React.Key> {
 const Dropdown = <T extends React.Key>({
   ariaLabel,
   className = '',
+  id,
   onChange,
+  onOptionHover,
   options,
   placeholder = 'Select an option',
   searchPlaceholder = 'Filter options...',
@@ -53,14 +57,21 @@ const Dropdown = <T extends React.Key>({
     };
   }, []);
 
+  const selectedDuringOpenRef = useRef(false);
+
   useEffect(() => {
     if (!isOpen) {
       setSearchTerm('');
       setShowSearch(false);
+      if (!selectedDuringOpenRef.current) {
+        onOptionHover?.(null);
+      }
+      selectedDuringOpenRef.current = false;
     }
-  }, [isOpen]);
+  }, [isOpen, onOptionHover]);
 
   const handleSelect = (option: OptionItem<T>) => {
+    selectedDuringOpenRef.current = true;
     onChange(option.value);
     setIsOpen(false);
   };
@@ -110,6 +121,7 @@ const Dropdown = <T extends React.Key>({
         aria-expanded={isOpen}
         aria-haspopup="listbox"
         disabled={disabled}
+        id={id}
         className={clsx('ui-select-trigger', triggerClassName)}
         onClick={() => setIsOpen(!isOpen)}
         type="button"
@@ -135,6 +147,7 @@ const Dropdown = <T extends React.Key>({
             <div
               aria-orientation="vertical"
               className="ui-popover-surface max-h-80 overflow-y-auto p-1.5"
+              onMouseLeave={() => onOptionHover?.(null)}
               role="listbox"
             >
               {showSearch && (
@@ -154,9 +167,12 @@ const Dropdown = <T extends React.Key>({
                   <button
                     key={option.value}
                     onClick={() => handleSelect(option)}
+                    onFocus={() => onOptionHover?.(option.value)}
+                    onMouseEnter={() => onOptionHover?.(option.value)}
                     className={clsx('ui-select-option', isSelected && 'is-selected')}
                     role="option"
                     aria-selected={isSelected}
+                    type="button"
                   >
                     <Text color={TextColors.primary} weight={isSelected ? TextWeights.semibold : TextWeights.normal}>
                       {option.label}

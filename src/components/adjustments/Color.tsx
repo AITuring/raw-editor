@@ -4,6 +4,7 @@ import { Crosshair, Loader2, Pipette, Sliders } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { message } from '../ui/messageApi';
+import Dropdown from '../ui/Dropdown';
 import Slider from '../ui/Slider';
 import ColorWheel from '../ui/ColorWheel';
 import PointColorPanel from './PointColorPanel';
@@ -333,6 +334,12 @@ export default function ColorPanel({
   const [whiteBalanceRequestPath, setWhiteBalanceRequestPath] = useState<string | null>(null);
   const whiteBalanceRequestId = useRef(0);
   const whiteBalanceModeId = useId();
+  const wbHoverOriginRef = useRef<{
+    temperature: number;
+    tint: number;
+    whiteBalanceMode: WhiteBalanceMode;
+  } | null>(null);
+  const autoWbCacheRef = useRef<Map<string, { temperature: number; tint: number }>>(new Map());
   const adjustmentVisibility = appSettings?.adjustmentVisibility || {};
   const HSL_COLORS = useMemo<Array<ColorProps>>(
     () => [
@@ -385,7 +392,119 @@ export default function ColorPanel({
     [t],
   );
 
+  const handleWhiteBalanceHover = useCallback(
+    (hoveredMode: WhiteBalanceMode | null) => {
+      if (isForMask) return;
+
+      if (hoveredMode === null) {
+        const origin = wbHoverOriginRef.current;
+        if (origin) {
+          wbHoverOriginRef.current = null;
+          useEditorStore.getState().setEditor((state) => ({
+            adjustments: {
+              ...state.adjustments,
+              temperature: origin.temperature,
+              tint: origin.tint,
+              whiteBalanceMode: origin.whiteBalanceMode,
+            },
+          }));
+        }
+        return;
+      }
+
+      if (!wbHoverOriginRef.current) {
+        const current = useEditorStore.getState().adjustments;
+        const currentMode = (current.whiteBalanceMode ||
+          (current.temperature !== 0 || current.tint !== 0 ? 'custom' : 'asShot')) as WhiteBalanceMode;
+        wbHoverOriginRef.current = {
+          temperature: current.temperature,
+          tint: current.tint,
+          whiteBalanceMode: currentMode,
+        };
+      }
+
+      const origin = wbHoverOriginRef.current;
+
+      if (hoveredMode === 'asShot') {
+        useEditorStore.getState().setEditor((state) => ({
+          adjustments: {
+            ...state.adjustments,
+            temperature: 0,
+            tint: 0,
+            whiteBalanceMode: 'asShot',
+          },
+        }));
+        return;
+      }
+
+      if (hoveredMode === 'custom') {
+        useEditorStore.getState().setEditor((state) => ({
+          adjustments: {
+            ...state.adjustments,
+            temperature: origin.temperature,
+            tint: origin.tint,
+            whiteBalanceMode: origin.whiteBalanceMode,
+          },
+        }));
+        return;
+      }
+
+      if (hoveredMode === 'auto') {
+        const requestedPath = selectedImage?.path;
+        if (!requestedPath || !selectedImage?.isReady) return;
+        const cached = autoWbCacheRef.current.get(requestedPath);
+        if (cached) {
+          useEditorStore.getState().setEditor((state) => ({
+            adjustments: {
+              ...state.adjustments,
+              temperature: cached.temperature,
+              tint: cached.tint,
+              whiteBalanceMode: 'auto',
+            },
+          }));
+          return;
+        }
+        const requestId = ++whiteBalanceRequestId.current;
+        void invoke<Pick<Adjustments, 'temperature' | 'tint'>>(Invokes.CalculateAutoAdjustments)
+          .then((automatic) => {
+            const temp = Number(automatic.temperature) || 0;
+            const tnt = Number(automatic.tint) || 0;
+            autoWbCacheRef.current.set(requestedPath, { temperature: temp, tint: tnt });
+            if (
+              whiteBalanceRequestId.current !== requestId ||
+              !wbHoverOriginRef.current ||
+              useEditorStore.getState().selectedImage?.path !== requestedPath
+            ) {
+              return;
+            }
+            useEditorStore.getState().setEditor((state) => ({
+              adjustments: {
+                ...state.adjustments,
+                temperature: temp,
+                tint: tnt,
+                whiteBalanceMode: 'auto',
+              },
+            }));
+          })
+          .catch(() => {});
+        return;
+      }
+
+      const preset = WHITE_BALANCE_PRESETS[hoveredMode];
+      useEditorStore.getState().setEditor((state) => ({
+        adjustments: {
+          ...state.adjustments,
+          temperature: kelvinToRelativeTemperature(preset.kelvin, asShotKelvin),
+          tint: cameraRawTintToRelative(preset.tint),
+          whiteBalanceMode: hoveredMode,
+        },
+      }));
+    },
+    [asShotKelvin, isForMask, selectedImage?.isReady, selectedImage?.path],
+  );
+
   const handleWhiteBalanceModeChange = async (mode: WhiteBalanceMode) => {
+    wbHoverOriginRef.current = null;
     if (mode === 'asShot') {
       setAdjustments((previous: Adjustments) => ({
         ...previous,
@@ -490,20 +609,17 @@ export default function ColorPanel({
               {t('adjustments.color.whiteBalance')}
             </label>
             <div className="camera-raw-white-balance-control">
-              <select
-                aria-label={t('adjustments.color.whiteBalance')}
-                className="camera-raw-select ui-native-select"
+              <Dropdown<WhiteBalanceMode>
+                ariaLabel={t('adjustments.color.whiteBalance')}
+                className="min-w-0 flex-1"
                 disabled={isCalculatingWhiteBalance}
                 id={whiteBalanceModeId}
-                onChange={(event) => void handleWhiteBalanceModeChange(event.target.value as WhiteBalanceMode)}
+                onChange={(mode) => void handleWhiteBalanceModeChange(mode)}
+                onOptionHover={handleWhiteBalanceHover}
+                options={whiteBalanceOptions}
+                triggerClassName="camera-raw-select"
                 value={whiteBalanceMode}
-              >
-                {whiteBalanceOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+              />
               {!isForMask && toggleWbPicker && (
                 <button
                   aria-label={t('adjustments.color.wbPickerTooltip')}
