@@ -15,6 +15,7 @@ mod cache_utils;
 mod color_management;
 mod crop_analysis;
 mod culling;
+pub mod dcp_profile;
 mod denoising;
 mod exif_processing;
 mod export_processing;
@@ -650,6 +651,7 @@ pub fn run() {
             image_loader::load_image,
             image_loader::load_fast_embedded_preview,
             image_loader::is_image_cached,
+            dcp_profile::inspect_dcp_profile,
             image_loader::prefetch_neighbor_images,
             image_stack::process_image_stack,
             image_stack::cancel_image_stack,

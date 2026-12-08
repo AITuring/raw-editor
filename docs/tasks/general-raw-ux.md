@@ -86,7 +86,7 @@
     - 高光过曝 +1.5 至 +2.5 EV 的真实 RAW（天空云层、金属反光、灯具）拉回曝光后无洋红/品红伪色块，过渡平滑自然；
     - 60MP 完整解码增量耗时 ≤ 150 ms。
 
-- [ ] **IQ.5 DCP 相机配置文件与“开图第一眼”默认起点**
+- [ ] **IQ.5 DCP 相机配置文件与“开图第一眼”默认起点**（已合入 `dcp_profile.rs` DCP 二进制解析、双光源矩阵插值、HueSatMap/ToneCurve 评估器与 `inspect_dcp_profile` 命令，待接入前端 `.dcp` 选择器与多机身真实样片验收后勾选）
   - **涉及文件**：`src-tauri/src/raw_processing.rs`、`src-tauri/src/color_management.rs`、`src-tauri/src/lens_correction/lensfun_db.rs`、`src/components/adjustments/CameraRawBasic.tsx`
   - **改造方案**：
     1. 新增轻量 DCP 解析模块（支持 `ColorMatrix1/2`、`CalibrationIlluminant1/2`、`ForwardMatrix1/2`、`ProfileHueSatMap`、`ProfileLookTable`、`ProfileToneCurve`）。
