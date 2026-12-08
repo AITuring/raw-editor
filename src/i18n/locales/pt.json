@@ -162,6 +162,8 @@
     "optics": {
       "chooseProfile": "Escolher perfil da lente",
       "defringe": "Remover franjas",
+      "defringeGreen": "Remover halo verde",
+      "defringePurple": "Remover halo roxo",
       "lensProfile": "Perfil da lente",
       "lensVignetting": "Vinheta da lente",
       "profile": "Perfil",

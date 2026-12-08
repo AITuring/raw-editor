@@ -500,8 +500,8 @@ pub(super) fn get_global_adjustments_from_json(
         red_curve_count: red_points.len() as u32,
         green_curve_count: green_points.len() as u32,
         blue_curve_count: blue_points.len() as u32,
-        _pad_end1: 0.0,
-        _pad_end2: 0.0,
+        defringe_purple: get_val("details", "defringePurple", 100.0, None).clamp(0.0, 1.0),
+        defringe_green: get_val("details", "defringeGreen", 100.0, None).clamp(0.0, 1.0),
         _pad_end3: 0.0,
         _pad_end4: 0.0,
 

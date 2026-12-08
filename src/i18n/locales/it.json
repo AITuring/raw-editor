@@ -162,6 +162,8 @@
     "optics": {
       "chooseProfile": "Scegli profilo obiettivo",
       "defringe": "Rimozione aloni",
+      "defringeGreen": "Rimuovi alone verde",
+      "defringePurple": "Rimuovi alone viola",
       "lensProfile": "Profilo obiettivo",
       "lensVignetting": "Vignettatura obiettivo",
       "profile": "Profilo",

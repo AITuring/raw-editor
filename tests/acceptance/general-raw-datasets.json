@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "envDirVar": "RAW_EDITOR_GENERAL_DATASET_DIR",
+  "description": "Multi-scene real-RAW benchmark manifest for CL.5 / QA.1 / QA.2. Local RAW binaries stay Git-ignored; populate relativePath and sha256 when enrolling licensed local samples.",
+  "requiredScenarios": [
+    {
+      "id": "backlit-sky-highlight",
+      "scenario": "Backlit sky / overexposed highlight recovery (+1.5 to +2.5 EV)",
+      "checks": [
+        "IQ.3",
+        "IQ.4",
+        "IQ.7"
+      ],
+      "relativePath": null,
+      "sha256": null,
+      "dcpRelativePath": null,
+      "status": "pending_sample"
+    },
+    {
+      "id": "daylight-portrait-skin",
+      "scenario": "Natural daylight portrait skin tones & neutral balance",
+      "checks": [
+        "IQ.1",
+        "IQ.5"
+      ],
+      "relativePath": null,
+      "sha256": null,
+      "dcpRelativePath": null,
+      "status": "pending_sample"
+    },
+    {
+      "id": "tungsten-indoor-wb",
+      "scenario": "Warm tungsten / indoor mixed lighting white balance & dehaze",
+      "checks": [
+        "IQ.1",
+        "IQ.2"
+      ],
+      "relativePath": null,
+      "sha256": null,
+      "dcpRelativePath": null,
+      "status": "pending_sample"
+    },
+    {
+      "id": "high-iso-night",
+      "scenario": "High-ISO (3200+) shadow lift & noise behavior",
+      "checks": [
+        "IQ.3",
+        "CL.5"
+      ],
+      "relativePath": null,
+      "sha256": null,
+      "dcpRelativePath": null,
+      "status": "pending_sample"
+    },
+    {
+      "id": "saturated-floral-neon",
+      "scenario": "High-saturation reds/blues & gamut compression",
+      "checks": [
+        "IQ.6",
+        "CL.5"
+      ],
+      "relativePath": null,
+      "sha256": null,
+      "dcpRelativePath": null,
+      "status": "pending_sample"
+    },
+    {
+      "id": "colorchecker-24",
+      "scenario": "24-patch ColorChecker reference chart for DCP/color accuracy",
+      "checks": [
+        "IQ.1",
+        "IQ.5",
+        "CL.5"
+      ],
+      "relativePath": null,
+      "sha256": null,
+      "dcpRelativePath": null,
+      "status": "pending_sample"
+    },
+    {
+      "id": "backlit-branches-fringe",
+      "scenario": "High-contrast backlit branches / chrome for purple & green defringe",
+      "checks": [
+        "IQ.7"
+      ],
+      "relativePath": null,
+      "sha256": null,
+      "dcpRelativePath": null,
+      "status": "pending_sample"
+    },
+    {
+      "id": "lossless-60mp-perf",
+      "scenario": "60MP lossless/uncompressed RAW decode & memory baseline",
+      "checks": [
+        "RM.7",
+        "UX.2",
+        "CL.5"
+      ],
+      "relativePath": null,
+      "sha256": null,
+      "dcpRelativePath": null,
+      "status": "pending_sample"
+    }
+  ]
+}

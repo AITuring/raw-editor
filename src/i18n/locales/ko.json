@@ -162,6 +162,8 @@
     "optics": {
       "chooseProfile": "렌즈 프로필 선택",
       "defringe": "색 번짐 제거",
+      "defringeGreen": "녹색 색수차 제거",
+      "defringePurple": "보라색 색수차 제거",
       "lensProfile": "렌즈 프로필",
       "lensVignetting": "렌즈 비네팅",
       "profile": "프로필",

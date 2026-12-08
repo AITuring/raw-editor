@@ -50,7 +50,12 @@ mod window_customizer;
 #[path = "lib/preview_cache.rs"]
 mod preview_cache;
 
+pub use color_management::srgb_preview_encoder;
+pub use exif_processing::read_exif_data;
+pub use formats::is_raw_file;
+pub use image_processing::apply_cpu_default_raw_processing;
 pub use image_stack::source_lock_sidecar;
+pub use raw_processing::{develop_raw_image_with_dcp, estimate_as_shot_temperature};
 #[cfg(test)]
 use preview_cache::transformed_image_into_arc;
 pub use preview_cache::{

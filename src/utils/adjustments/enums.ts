@@ -60,6 +60,8 @@ export enum DetailsAdjustment {
   SharpnessThreshold = 'sharpnessThreshold',
   ChromaticAberrationRedCyan = 'chromaticAberrationRedCyan',
   ChromaticAberrationBlueYellow = 'chromaticAberrationBlueYellow',
+  DefringePurple = 'defringePurple',
+  DefringeGreen = 'defringeGreen',
 }
 
 export enum Effect {

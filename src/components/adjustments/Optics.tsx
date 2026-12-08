@@ -247,6 +247,28 @@ export default function OpticsPanel({
               value={adjustments.chromaticAberrationBlueYellow}
               onDragStateChange={onDragStateChange}
             />
+            <Slider
+              label={t('adjustments.optics.defringePurple')}
+              max={100}
+              min={0}
+              defaultValue={0}
+              fillOrigin="min"
+              onChange={(event) => handleManualAdjustment(DetailsAdjustment.DefringePurple, event.target.value)}
+              step={1}
+              value={adjustments.defringePurple}
+              onDragStateChange={onDragStateChange}
+            />
+            <Slider
+              label={t('adjustments.optics.defringeGreen')}
+              max={100}
+              min={0}
+              defaultValue={0}
+              fillOrigin="min"
+              onChange={(event) => handleManualAdjustment(DetailsAdjustment.DefringeGreen, event.target.value)}
+              step={1}
+              value={adjustments.defringeGreen}
+              onDragStateChange={onDragStateChange}
+            />
           </AdjustmentSubsection>
 
           <AdjustmentSubsection title={t('adjustments.optics.lensVignetting')}>

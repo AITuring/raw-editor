@@ -108,7 +108,7 @@
 
 ### P2：高阶调色细节
 
-- [ ] **IQ.7 点颜色（Point Color）、USM 边缘遮罩与去紫边（Defringe）**
+- [ ] **IQ.7 点颜色（Point Color）、USM 边缘遮罩与去紫边（Defringe）**（已合入 GPU 边缘门控紫边/绿边去边 `apply_defringe`、Optics 面板滑块与 12 语言 i18n；Point Color 与 USM 边缘遮罩预览待续）
   - **涉及文件**：`src-tauri/src/shaders/shader.wgsl`、`src/components/adjustments/Color.tsx`、`src/components/adjustments/Details.tsx`、`src/components/adjustments/Optics.tsx`
   - **改造方案**：
     1. 新增最多 8 组 **Point Color** 采样槽（支持画布吸管取色、H/S/L 偏移与范围衰减控制，带蒙版范围预览）。
@@ -202,12 +202,12 @@
 
 ## 5. 通用画质回归与端到端验收任务（QA）
 
-- [ ] **QA.1 建立多场景通用 RAW 基准样本集（落地 `CL.5`）**
+- [ ] **QA.1 建立多场景通用 RAW 基准样本集（落地 `CL.5`）**（已建立 8 场景清单 `tests/acceptance/general-raw-datasets.json`，待填入本地授权 RAW 路径与 SHA-256 后勾选）
   - **涉及文件**：`tests/acceptance/general-raw-datasets.json`、`tests/acceptance/README.md`
   - **改造方案**：收集并登记 8–10 张授权真实 RAW（涵盖 Sony/Nikon/Canon/Fuji，场景覆盖：大逆光天空过曝、自然光人像肤色、钨丝灯室内、高 ISO 3200+ 夜景、高饱和红花/霓虹、24 色色卡、lossless/uncompressed RAW），记录 SHA-256、相机型号与参考机内 JPEG。
   - **验收标准**：本地/CI 夹具清单可校验，成为 `IQ.1`–`IQ.7` 的硬性验收依据。
 
-- [ ] **QA.2 通用 RAW 自动化对照拼图与数值回归脚本**
+- [ ] **QA.2 通用 RAW 自动化对照拼图与数值回归脚本**（已落地 `scripts/general-raw-regression.mjs`、`npm run general-raw:regression` 与 HTML 对比报告生成，待跑通首批真实样本集后勾选）
   - **涉及文件**：`scripts/general-raw-regression.mjs`、`package.json`
   - **改造方案**：一键对 `QA.1` 样本集跑固定参数预设（默认直出、`-100` 高光、`+100` 阴影、`+2 EV`、极端色温、去雾 `+50`），输出与机内 JPEG/基线版本的并排对比图及色卡 Delta-E / 通道统计 JSON。
   - **验收标准**：`npm run general-raw:regression` 可复现运行，任何 `IQ` 改动合并前必须附带前后对比报告。
@@ -230,7 +230,7 @@
   - **改造方案**：引入本地 SQLite WAL 数据库存储图库元数据、EXIF 索引、缩略图缓存映射与非破坏性分支历史（支持 Git 式多版本对比），同时保留标准 `sidecar-v1` JSON / XMP 的双向导出同步能力。
   - **验收标准**：10,000 张照片目录启动加载与多条件筛选响应 ≤ 100 ms，异常断电不丢编辑记录。
 
-- [ ] **ARCH.2 开放 `raw-editor-cli` 与 MCP 协作接口**
+- [ ] **ARCH.2 开放 `raw-editor-cli` 与 MCP 协作接口**（已落地独立无头二进制 `src-tauri/src/bin/raw_editor_cli.rs`，支持 `inspect` / `dcp-info` / `develop` 子命令；完整 sidecar GPU 渲染与 MCP Worker 待续）
   - **涉及文件**：`src-tauri/src/bin/raw_editor_cli.rs`、`docs/cli-mcp-reference.md`
   - **改造方案**：复用核心 Rust/GPU 引擎封装无头命令行工具与持久化 MCP Worker，暴露“加载 RAW → 读取 EXIF/直方图 → 应用参数/预设/色卡校准 → 渲染预览/导出”标准接口，方便批量脚本与 AI Agent 协同修图及自动化测试。
   - **验收标准**：CLI 与 GUI 消费同一份 `sidecar-v1` 输出逐像素一致（误差 ≤ 1 LSB）。

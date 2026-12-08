@@ -138,6 +138,8 @@ export const INITIAL_ADJUSTMENTS: Adjustments = {
   centré: 0,
   clarity: 0,
   chromaticAberrationBlueYellow: 0,
+  defringePurple: 0,
+  defringeGreen: 0,
   chromaticAberrationRedCyan: 0,
   colorCalibration: { ...INITIAL_COLOR_CALIBRATION },
   colorGrading: { ...INITIAL_COLOR_GRADING },

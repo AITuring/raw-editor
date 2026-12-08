@@ -162,6 +162,8 @@
     "optics": {
       "chooseProfile": "Wybierz profil obiektywu",
       "defringe": "Usuwanie obwódek",
+      "defringeGreen": "Usuwanie zielonej obwódki",
+      "defringePurple": "Usuwanie fioletowej obwódki",
       "lensProfile": "Profil obiektywu",
       "lensVignetting": "Winietowanie obiektywu",
       "profile": "Profil",

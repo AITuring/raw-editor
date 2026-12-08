@@ -144,8 +144,8 @@ pub struct GlobalAdjustments {
     pub red_curve_count: u32,
     pub green_curve_count: u32,
     pub blue_curve_count: u32,
-    pub(super) _pad_end1: f32,
-    pub(super) _pad_end2: f32,
+    pub defringe_purple: f32,
+    pub defringe_green: f32,
     pub(super) _pad_end3: f32,
     pub(super) _pad_end4: f32,
 

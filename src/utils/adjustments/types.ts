@@ -49,6 +49,8 @@ export interface Adjustments {
   centré: number;
   clarity: number;
   chromaticAberrationBlueYellow: number;
+  defringePurple: number;
+  defringeGreen: number;
   chromaticAberrationRedCyan: number;
   colorCalibration: ColorCalibration;
   colorGrading: ColorGradingProps;

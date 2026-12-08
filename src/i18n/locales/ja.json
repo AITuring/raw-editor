@@ -162,6 +162,8 @@
     "optics": {
       "chooseProfile": "レンズプロファイルを選択",
       "defringe": "フリンジ軽減",
+      "defringeGreen": "グリーンフリンジ除去",
+      "defringePurple": "パープルフリンジ除去",
       "lensProfile": "レンズプロファイル",
       "lensVignetting": "レンズ周辺光量補正",
       "profile": "プロファイル",

@@ -162,6 +162,8 @@
     "optics": {
       "chooseProfile": "Objektivprofil auswählen",
       "defringe": "Farbsäume entfernen",
+      "defringeGreen": "Grünsaum entfernen",
+      "defringePurple": "Violettsaum entfernen",
       "lensProfile": "Objektivprofil",
       "lensVignetting": "Objektivvignettierung",
       "profile": "Profil",

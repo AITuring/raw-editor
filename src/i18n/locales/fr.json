@@ -162,6 +162,8 @@
     "optics": {
       "chooseProfile": "Choisir un profil d'objectif",
       "defringe": "Suppression des franges",
+      "defringeGreen": "Suppression frange verte",
+      "defringePurple": "Suppression frange pourpre",
       "lensProfile": "Profil de l'objectif",
       "lensVignetting": "Vignettage de l'objectif",
       "profile": "Profil",

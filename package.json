@@ -23,6 +23,8 @@
     "lint": "eslint . --max-warnings=0",
     "contracts:check": "node scripts/run-contracts.mjs",
     "color-contract:check": "node tests/color-contract-boundary.mjs",
+    "general-raw:regression": "node scripts/general-raw-regression.mjs",
+    "general-raw:check": "node scripts/general-raw-regression.mjs --check",
     "batch-geometry-preview:check": "node tests/batch-geometry-preview-contract.mjs",
     "crop-transform:check": "node tests/crop-transform-contract.mjs",
     "export-dialog:check": "node tests/export-dialog-contract.mjs",

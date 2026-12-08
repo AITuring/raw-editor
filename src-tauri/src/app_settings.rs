@@ -113,6 +113,8 @@ pub fn all_available_adjustments() -> HashSet<String> {
         "colorNoiseReduction",
         "chromaticAberrationRedCyan",
         "chromaticAberrationBlueYellow",
+        "defringePurple",
+        "defringeGreen",
         "vignetteAmount",
         "vignetteFeather",
         "vignetteMidpoint",

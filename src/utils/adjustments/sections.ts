@@ -70,7 +70,12 @@ export const ADJUSTMENT_GROUPS: Record<string, AdjustmentGroup[]> = {
     },
     {
       label: 'modals.copyPaste.groups.chromaticAberration',
-      keys: [DetailsAdjustment.ChromaticAberrationRedCyan, DetailsAdjustment.ChromaticAberrationBlueYellow],
+      keys: [
+        DetailsAdjustment.ChromaticAberrationRedCyan,
+        DetailsAdjustment.ChromaticAberrationBlueYellow,
+        DetailsAdjustment.DefringePurple,
+        DetailsAdjustment.DefringeGreen,
+      ],
     },
   ],
   effects: [
@@ -162,6 +167,8 @@ export const ADJUSTMENT_SECTIONS: Sections = {
     DetailsAdjustment.ColorNoiseReduction,
     DetailsAdjustment.ChromaticAberrationRedCyan,
     DetailsAdjustment.ChromaticAberrationBlueYellow,
+    DetailsAdjustment.DefringePurple,
+    DetailsAdjustment.DefringeGreen,
   ],
   effects: [
     CreativeAdjustment.GlowAmount,
@@ -220,6 +227,8 @@ export const CAMERA_RAW_ADJUSTMENT_SECTIONS: Record<string, string[]> = {
   optics: [
     DetailsAdjustment.ChromaticAberrationRedCyan,
     DetailsAdjustment.ChromaticAberrationBlueYellow,
+    DetailsAdjustment.DefringePurple,
+    DetailsAdjustment.DefringeGreen,
     TransformAdjustment.TransformDistortion,
     LensAdjustment.LensCorrectionMode,
     LensAdjustment.LensMaker,

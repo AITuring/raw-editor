@@ -106,8 +106,8 @@ struct GlobalAdjustments {
     red_curve_count: u32,
     green_curve_count: u32,
     blue_curve_count: u32,
-    _pad_end1: f32,
-    _pad_end2: f32,
+    defringe_purple: f32,
+    defringe_green: f32,
     _pad_end3: f32,
     _pad_end4: f32,
 
@@ -1186,6 +1186,63 @@ fn apply_ca_correction(coords: vec2<u32>, ca_rc: f32, ca_by: f32) -> vec3<f32> {
     return vec3<f32>(r, g, b);
 }
 
+fn apply_defringe(
+    color_linear: vec3<f32>,
+    coords_i: vec2<i32>,
+    purple_amount: f32,
+    green_amount: f32,
+    is_raw: u32,
+) -> vec3<f32> {
+    if (purple_amount <= 0.001 && green_amount <= 0.001) {
+        return color_linear;
+    }
+
+    let safe_rgb = max(color_linear, vec3<f32>(0.0));
+    let luma = get_luma(safe_rgb);
+    let max_c = max(safe_rgb.r, max(safe_rgb.g, safe_rgb.b));
+    let min_c = min(safe_rgb.r, min(safe_rgb.g, safe_rgb.b));
+    if (max_c < 0.015 || (max_c - min_c) < 0.01) {
+        return color_linear;
+    }
+
+    // Gate strictly on local high-contrast edges so flat purple/green objects stay untouched.
+    let dims = vec2<i32>(textureDimensions(input_texture));
+    let max_idx = dims - vec2<i32>(1);
+    let s_l = textureLoad(input_texture, vec2<u32>(clamp(coords_i + vec2<i32>(-2, 0), vec2<i32>(0), max_idx)), 0).rgb;
+    let s_r = textureLoad(input_texture, vec2<u32>(clamp(coords_i + vec2<i32>(2, 0), vec2<i32>(0), max_idx)), 0).rgb;
+    let s_u = textureLoad(input_texture, vec2<u32>(clamp(coords_i + vec2<i32>(0, -2), vec2<i32>(0), max_idx)), 0).rgb;
+    let s_d = textureLoad(input_texture, vec2<u32>(clamp(coords_i + vec2<i32>(0, 2), vec2<i32>(0), max_idx)), 0).rgb;
+
+    var l_l = get_luma(max(select(srgb_to_linear(s_l), s_l, is_raw == 1u), vec3<f32>(0.0)));
+    var l_r = get_luma(max(select(srgb_to_linear(s_r), s_r, is_raw == 1u), vec3<f32>(0.0)));
+    var l_u = get_luma(max(select(srgb_to_linear(s_u), s_u, is_raw == 1u), vec3<f32>(0.0)));
+    var l_d = get_luma(max(select(srgb_to_linear(s_d), s_d, is_raw == 1u), vec3<f32>(0.0)));
+
+    let local_max_l = max(max(l_l, l_r), max(l_u, l_d));
+    let local_min_l = min(min(l_l, l_r), min(l_u, l_d));
+    let edge_contrast = (local_max_l - local_min_l) / max(local_max_l + 0.05, 0.05);
+    let edge_gate = smoothstep(0.18, 0.55, edge_contrast);
+    if (edge_gate < 0.001) {
+        return color_linear;
+    }
+
+    let hsv = rgb_to_hsv(safe_rgb / max(max_c, 1.0e-4));
+    let hue = hsv.x;
+    let sat = hsv.y;
+    let sat_gate = smoothstep(0.12, 0.45, sat);
+
+    // Purple/magenta axial CA band (~255..335 deg)
+    let purple_dist = min(abs(hue - 295.0), 360.0 - abs(hue - 295.0));
+    let purple_mask = (1.0 - smoothstep(22.0, 48.0, purple_dist)) * clamp(purple_amount, 0.0, 1.0);
+
+    // Green axial CA band (~85..155 deg)
+    let green_dist = min(abs(hue - 120.0), 360.0 - abs(hue - 120.0));
+    let green_mask = (1.0 - smoothstep(20.0, 42.0, green_dist)) * clamp(green_amount, 0.0, 1.0);
+
+    let strength = clamp(max(purple_mask, green_mask) * edge_gate * sat_gate, 0.0, 0.92);
+    return mix(color_linear, vec3<f32>(luma), strength);
+}
+
 const AGX_EPSILON: f32 = 1.0e-6;
 const AGX_MIN_EV: f32 = -15.2;
 const AGX_MAX_EV: f32 = 5.0;
@@ -1559,6 +1616,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     } else {
         initial_linear_rgb = color_from_texture;
     }
+
+    initial_linear_rgb = apply_defringe(
+        initial_linear_rgb,
+        absolute_coord_i,
+        adjustments.global.defringe_purple,
+        adjustments.global.defringe_green,
+        is_raw,
+    );
 
     var t_exposure = adjustments.global.exposure;
     var t_brightness = adjustments.global.brightness;

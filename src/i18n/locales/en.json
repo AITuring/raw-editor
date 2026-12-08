@@ -162,6 +162,8 @@
     "optics": {
       "chooseProfile": "Choose lens profile",
       "defringe": "Defringe",
+      "defringeGreen": "Green defringe",
+      "defringePurple": "Purple defringe",
       "lensProfile": "Lens Profile",
       "lensVignetting": "Lens vignetting",
       "profile": "Profile",

@@ -162,6 +162,8 @@
     "optics": {
       "chooseProfile": "選擇鏡頭描述檔",
       "defringe": "去邊",
+      "defringeGreen": "去綠邊",
+      "defringePurple": "去紫邊",
       "lensProfile": "鏡頭描述檔",
       "lensVignetting": "鏡頭暈影",
       "profile": "描述檔",
