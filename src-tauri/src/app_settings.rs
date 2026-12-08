@@ -476,6 +476,8 @@ pub struct AppSettings {
     #[serde(default = "default_linear_raw_mode")]
     pub linear_raw_mode: String,
     #[serde(default)]
+    pub dcp_profile_path: Option<String>,
+    #[serde(default)]
     pub enable_xmp_sync: Option<bool>,
     #[serde(default)]
     pub create_xmp_if_missing: Option<bool>,
@@ -598,6 +600,7 @@ impl Default for AppSettings {
             enable_folder_image_counts: Some(false),
             display_edit_icon: Some(true),
             linear_raw_mode: default_linear_raw_mode(),
+            dcp_profile_path: None,
             enable_xmp_sync: Some(true),
             create_xmp_if_missing: Some(false),
             is_waveform_visible: Some(false),
@@ -761,11 +764,17 @@ pub fn save_settings(settings: AppSettings, app_handle: AppHandle) -> Result<(),
 
     let state = app_handle.state::<AppState>();
     let cache_size = settings.image_cache_size.unwrap_or(5) as usize;
-    *state.cached_settings.lock().unwrap() = Some(settings);
-    state
-        .decoded_image_cache
-        .lock()
-        .unwrap()
-        .set_capacity(cache_size);
+    let dcp_changed = {
+        let mut guard = state.cached_settings.lock().unwrap();
+        let prev_dcp = guard.as_ref().and_then(|s| s.dcp_profile_path.as_deref());
+        let changed = prev_dcp != settings.dcp_profile_path.as_deref();
+        *guard = Some(settings);
+        changed
+    };
+    let mut decoded_cache = state.decoded_image_cache.lock().unwrap();
+    if dcp_changed {
+        decoded_cache.clear();
+    }
+    decoded_cache.set_capacity(cache_size);
     Ok(())
 }

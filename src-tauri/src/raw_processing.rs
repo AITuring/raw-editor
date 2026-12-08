@@ -16,6 +16,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+#[cfg(test)]
 pub fn develop_raw_image(
     file_bytes: &[u8],
     fast_demosaic: bool,
@@ -23,11 +24,30 @@ pub fn develop_raw_image(
     linear_mode: String,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
 ) -> Result<DynamicImage> {
+    develop_raw_image_with_dcp(
+        file_bytes,
+        fast_demosaic,
+        highlight_compression,
+        linear_mode,
+        None,
+        cancel_token,
+    )
+}
+
+pub fn develop_raw_image_with_dcp(
+    file_bytes: &[u8],
+    fast_demosaic: bool,
+    highlight_compression: f32,
+    linear_mode: String,
+    dcp_profile: Option<&crate::dcp_profile::DcpProfile>,
+    cancel_token: Option<(Arc<AtomicUsize>, usize)>,
+) -> Result<DynamicImage> {
     let (developed_image, orientation) = develop_internal(
         file_bytes,
         fast_demosaic,
         highlight_compression,
         linear_mode,
+        dcp_profile,
         cancel_token,
     )?;
     Ok(apply_orientation(developed_image, orientation))
@@ -287,11 +307,26 @@ fn developed_intermediate_into_dynamic_image(
     }
 }
 
+fn apply_dcp_matrix_rgb32f(pixels: &mut [[f32; 3]], matrix: &Matrix3<f32>) {
+    let m = [
+        [matrix[(0, 0)], matrix[(0, 1)], matrix[(0, 2)]],
+        [matrix[(1, 0)], matrix[(1, 1)], matrix[(1, 2)]],
+        [matrix[(2, 0)], matrix[(2, 1)], matrix[(2, 2)]],
+    ];
+    pixels.par_iter_mut().for_each(|p| {
+        let (r, g, b) = (p[0], p[1], p[2]);
+        p[0] = (m[0][0] * r + m[0][1] * g + m[0][2] * b).max(0.0);
+        p[1] = (m[1][0] * r + m[1][1] * g + m[1][2] * b).max(0.0);
+        p[2] = (m[2][0] * r + m[2][1] * g + m[2][2] * b).max(0.0);
+    });
+}
+
 fn develop_internal(
     file_bytes: &[u8],
     fast_demosaic: bool,
     highlight_compression: f32,
     linear_mode: String,
+    dcp_profile: Option<&crate::dcp_profile::DcpProfile>,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
 ) -> Result<(DynamicImage, Orientation)> {
     let check_cancel = || -> Result<()> {
@@ -363,6 +398,24 @@ fn develop_internal(
         crate::multi_exposure::neutralize_wb_if_multiexposure(raw_image.wb_coeffs, file_bytes);
     let highlight_clip_thresholds = derive_highlight_clip_thresholds(raw_image.wb_coeffs);
 
+    let estimated_temp_k = raw_image
+        .color_matrix
+        .get(&Illuminant::D65)
+        .or_else(|| raw_image.color_matrix.values().next())
+        .and_then(|cm| correlated_color_temperature(raw_image.wb_coeffs, cm))
+        .map(|k| k as f32)
+        .unwrap_or(5500.0);
+
+    let active_dcp_matrix = dcp_profile
+        .filter(|_| !is_linear_format && apply_calibration)
+        .and_then(|dcp| dcp.camera_to_linear_srgb_matrix(estimated_temp_k));
+
+    if active_dcp_matrix.is_some() {
+        developer
+            .steps
+            .retain(|&step| step != ProcessingStep::Calibrate);
+    }
+
     check_cancel()?;
     let mut developed_intermediate = developer.develop_intermediate(&raw_image)?;
 
@@ -415,12 +468,23 @@ fn develop_internal(
                 );
             });
 
+            if let Some(dcp_matrix) = &active_dcp_matrix {
+                apply_dcp_matrix_rgb32f(&mut pixels.data, dcp_matrix);
+            }
+
             reconstruct_clipped_highlights_rgb32f(
                 &mut pixels.data,
                 highlight_clip_thresholds,
                 safe_highlight_compression,
                 clamp_limit,
             );
+
+            if let Some(dcp) = dcp_profile
+                && !is_linear_format
+                && !fast_demosaic
+            {
+                dcp.apply_look_to_rgb32f(&mut pixels.data, estimated_temp_k);
+            }
         }
         Intermediate::FourColor(pixels) => {
             pixels.data.iter_mut().for_each(|p| {

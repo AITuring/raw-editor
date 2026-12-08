@@ -101,12 +101,28 @@ pub(super) fn load_base_image_from_bytes_with_exif_persistence(
     }
 
     if is_raw_file(path_for_ext_check) {
+        let dcp_profile = settings
+            .dcp_profile_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .and_then(|dcp_path| match crate::dcp_profile::load_dcp_file(Path::new(dcp_path)) {
+                Ok(profile) => Some(profile),
+                Err(error) => {
+                    log::warn!(
+                        "Ignoring unreadable DCP profile '{}': {error}",
+                        dcp_path
+                    );
+                    None
+                }
+            });
         match panic::catch_unwind(move || {
-            crate::raw_processing::develop_raw_image(
+            crate::raw_processing::develop_raw_image_with_dcp(
                 bytes,
                 use_fast_raw_dev,
                 highlight_compression,
                 linear_mode,
+                dcp_profile.as_ref(),
                 cancel_token,
             )
         }) {

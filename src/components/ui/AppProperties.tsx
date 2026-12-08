@@ -87,6 +87,7 @@ export enum Invokes {
   ListImagesInDir = 'list_images_in_dir',
   ListImagesRecursive = 'list_images_recursive',
   LoadImage = 'load_image',
+  InspectDcpProfile = 'inspect_dcp_profile',
   LoadFastEmbeddedPreview = 'load_fast_embedded_preview',
   PrefetchNeighborImages = 'prefetch_neighbor_images',
   LoadMetadata = 'load_metadata',
@@ -224,6 +225,7 @@ export interface AppSettings {
   enableFolderImageCounts?: boolean;
   displayEditIcon?: boolean;
   linearRawMode?: string;
+  dcpProfilePath?: string | null;
   enableXmpSync?: boolean;
   createXmpIfMissing?: boolean;
   isWaveformVisible?: boolean;
