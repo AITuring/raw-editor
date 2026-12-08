@@ -111,6 +111,28 @@ function parseArgs(argv) {
   return options;
 }
 
+// Deterministic permutation used by the task 22 order probe (mulberry32 +
+// Fisher-Yates), so a seed always names the same order.
+function applyInputOrderOverride(inputs, override) {
+  if (override === 'reverse') {
+    inputs.reverse();
+    return;
+  }
+  const match = /^shuffle:(\d+)$/.exec(override);
+  if (!match) throw new Error(`RAW_EDITOR_STACK_TEST_INPUT_ORDER must be reverse or shuffle:<seed>, got ${override}`);
+  let state = Number(match[1]) >>> 0;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let index = inputs.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(next() * (index + 1));
+    [inputs[index], inputs[other]] = [inputs[other], inputs[index]];
+  }
+}
 function patternToRegExp(pattern) {
   const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`^${escaped.replaceAll('*', '.*')}$`, 'i');
@@ -393,6 +415,11 @@ function main() {
   // `inputOrder: "reverse"` passes the photos the way a selection made from
   // the last photo up does; the stack must not depend on the order.
   if (dataset.inputOrder === 'reverse') inputs.reverse();
+  // Task 22 determinism matrix: permute the import order of the same selected
+  // inputs (`reverse` or `shuffle:<seed>`); requirement 14.6 says the output
+  // must not change.
+  const inputOrderOverride = process.env.RAW_EDITOR_STACK_TEST_INPUT_ORDER?.trim() || null;
+  if (inputOrderOverride) applyInputOrderOverride(inputs, inputOrderOverride);
   // Photos the stack is expected to leave out by itself (exports among the
   // RAWs, frames that align with nothing or were shot obliquely), by name.
   const expectedSkipped = new Set(limit ? [] : (dataset.expectedSkipped ?? []));
@@ -614,6 +641,7 @@ function main() {
     previewOnly,
     output: log.result,
     inputs: inputs.length,
+    ...(inputOrderOverride ? { inputOrderOverride, inputOrder: inputs.map((input) => path.basename(input)) } : {}),
     orderedInputs: metrics?.inputs?.ordered ?? null,
     streamedSources: log.streamed.size || null,
     lendingSources: log.lending.size || null,

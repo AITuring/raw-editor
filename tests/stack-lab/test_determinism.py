@@ -67,11 +67,11 @@ class DeterminismHelpersTest(unittest.TestCase):
         )
         self.assertEqual(
             MODULE.remaining_not_run(['threads']),
-            ['order_permutation', 'concurrent_load', 'cancellation', 'oom', 'provider_fallback'],
+            ['order_permutation', 'rename', 'cache_budget', 'concurrent_load', 'cancellation', 'oom', 'provider_fallback'],
         )
         self.assertEqual(
             MODULE.remaining_not_run(['threads', 'order_permutation', 'concurrent_load', 'cancellation', 'oom']),
-            ['provider_fallback'],
+            ['rename', 'cache_budget', 'provider_fallback'],
         )
         with self.assertRaises(Exception):
             MODULE.parse_scenarios('threads,unknown_mode')
@@ -113,5 +113,39 @@ class DeterminismHelpersTest(unittest.TestCase):
         )
 
 
+    def test_renamed_clone_view_keeps_bytes_order_and_is_not_a_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_dir = root / 'sources'
+            src_dir.mkdir()
+            files = []
+            for name in ('DSC_0002.NEF', 'DSC_0001.NEF'):
+                p = src_dir / name
+                p.write_bytes(name.encode() * 3)
+                files.append(p)
+            mapping = MODULE.build_renamed_clone_view(files, root / 'view')
+            copies = sorted((root / 'view').iterdir())
+            self.assertEqual([c.name for c in copies], ['renamed_DSC_0001.NEF', 'renamed_DSC_0002.NEF'])
+            self.assertTrue(all(c.is_file() and not c.is_symlink() for c in copies))
+            self.assertEqual(copies[0].read_bytes(), b'DSC_0001.NEF' * 3)
+            self.assertEqual(len(mapping), 2)
+            self.assertEqual((src_dir / 'DSC_0001.NEF').read_bytes(), b'DSC_0001.NEF' * 3)
+    def test_cooperative_cancellation_checks_stop_time_report_temporaries_and_sources(self):
+        probe = {'requested': True, 'stop_seconds': 0.8}
+        report = {'degradation': {'result': 'cancelled', 'entries': [{'reason': 'run_cancelled_by_user'}]}}
+        self.assertEqual(
+            MODULE.evaluate_cancellation_probe(101, {'status': 'rejected'}, False, probe=probe, report=report,
+                                               tmp_leftovers=[], sources_changed=[]),
+            [],
+        )
+        fields = {m['field'] for m in MODULE.evaluate_cancellation_probe(
+            101, {'status': 'rejected'}, False, probe={'requested': False, 'stop_seconds': 9.0},
+            report={'degradation': {'result': 'rejected', 'entries': []}},
+            tmp_leftovers=['raw-editor-mosaic-x/tile'], sources_changed=['/a.NEF'])}
+        self.assertEqual(fields, {'cancellation.requested', 'cancellation.stop_seconds',
+                                  'cancellation.report_reason', 'cancellation.temporary_files',
+                                  'cancellation.source_raw_changed'})
+        self.assertTrue(MODULE.evaluate_oom_probe(1, {'status': 'resource_failed', 'memory': {'threshold_exceeded': True}},
+                                                  False, tmp_leftovers=['left.tmp']))
 if __name__ == '__main__':
     unittest.main(verbosity=2)
