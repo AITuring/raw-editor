@@ -2327,8 +2327,7 @@
       "imagesSelected": "已选择 {{current}} / {{total}} 张图像",
       "navigator": "导航器",
       "syncSettings": "同步设置",
-      "syncSuccess": "已将当前调整同步到 {{count}} 张照片",
-      "syncSuccess_other": "",
+      "syncSuccess": "已将当前调整同步到 {{total}} 张照片",
       "tooltips": {
         "collapseFilmstrip": "折叠胶片条",
         "copyPasteSettings": "复制与粘贴设置",
@@ -2342,8 +2341,7 @@
         "rateStars_other": "评分 {{count}} 星",
         "resetZoom": "重置缩放以适应窗口",
         "selectToRate": "选择一张图像以评分",
-        "syncSettings": "将当前调整一键同步到已选中的 {{count}} 张照片",
-        "syncSettings_other": ""
+        "syncSettings": "将当前调整一键同步到已选中的 {{total}} 张照片"
       },
       "zoomLabel": "缩放",
       "zoomLabelReset": "重置缩放"

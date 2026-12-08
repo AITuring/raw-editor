@@ -2281,8 +2281,7 @@
       "imagesSelected": "已選擇 {{current}} / {{total}} 張影像",
       "navigator": "導覽器",
       "syncSettings": "同步設定",
-      "syncSuccess": "已將目前調整同步到 {{count}} 張相片",
-      "syncSuccess_other": "",
+      "syncSuccess": "已將目前調整同步到 {{total}} 張相片",
       "tooltips": {
         "collapseFilmstrip": "摺疊膠片條",
         "copyPasteSettings": "複製與貼上設定",
@@ -2296,8 +2295,7 @@
         "rateStars_other": "評分 {{count}} 星",
         "resetZoom": "重置縮放以適應視窗",
         "selectToRate": "選擇一張影像以評分",
-        "syncSettings": "將目前調整一鍵同步到已選取的 {{count}} 張相片",
-        "syncSettings_other": ""
+        "syncSettings": "將目前調整一鍵同步到已選取的 {{total}} 張相片"
       },
       "zoomLabel": "縮放",
       "zoomLabelReset": "重置縮放"

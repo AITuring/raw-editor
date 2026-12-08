@@ -568,6 +568,9 @@ impl GpuProcessor {
             working_texture_view,
             output_texture,
             output_texture_view,
+            stage_cache: std::sync::Mutex::new(
+                crate::gpu_processing::stage_cache::PipelineStageCache::new(),
+            ),
         })
     }
 }

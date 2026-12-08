@@ -2353,11 +2353,7 @@
       "imagesSelected": "Выбрано снимков: {{current}} из {{total}}",
       "navigator": "Навигатор",
       "syncSettings": "Синхронизировать",
-      "syncSuccess": "Настройки синхронизированы для {{count}} фото",
-      "syncSuccess_one": "",
-      "syncSuccess_few": "",
-      "syncSuccess_many": "",
-      "syncSuccess_other": "",
+      "syncSuccess": "Настройки синхронизированы для {{total}} фото",
       "tooltips": {
         "collapseFilmstrip": "Свернуть ленту кадров",
         "copyPasteSettings": "Копирование и вставка настроек",
@@ -2373,11 +2369,7 @@
         "rateStars_other": "Оценить в {{count}} звезд",
         "resetZoom": "Сбросить масштаб (по размеру окна)",
         "selectToRate": "Выберите снимок, чтобы выставить ему оценку",
-        "syncSettings": "Синхронизировать текущие настройки с {{count}} выбранными фото",
-        "syncSettings_one": "",
-        "syncSettings_few": "",
-        "syncSettings_many": "",
-        "syncSettings_other": ""
+        "syncSettings": "Синхронизировать текущие настройки с {{total}} выбранными фото"
       },
       "zoomLabel": "Масштаб",
       "zoomLabelReset": "Сбросить масштаб"

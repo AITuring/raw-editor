@@ -229,9 +229,35 @@ const HSL_RANGES: array<HslRange, 8> = array<HslRange, 8>(
 @group(0) @binding(11) var flare_sampler: sampler;
 
 const LUMA_COEFF = vec3<f32>(0.2126, 0.7152, 0.0722);
+const REC2020_LUMA_COEFF = vec3<f32>(0.2627, 0.6780, 0.0593);
+
+// WGSL matrices are column-major: columns correspond to R, G, B basis vectors.
+const SRGB_TO_REC2020 = mat3x3<f32>(
+    vec3<f32>(0.6274039, 0.0690973, 0.0163914),
+    vec3<f32>(0.3292830, 0.9195404, 0.0880133),
+    vec3<f32>(0.0433131, 0.0113623, 0.8955953)
+);
+
+const REC2020_TO_SRGB = mat3x3<f32>(
+    vec3<f32>(1.6604910, -0.1245505, -0.0181508),
+    vec3<f32>(-0.5876411, 1.1328999, -0.1005789),
+    vec3<f32>(-0.0728499, -0.0083494, 1.1187297)
+);
 
 fn get_luma(c: vec3<f32>) -> f32 {
     return dot(c, LUMA_COEFF);
+}
+
+fn get_rec2020_luma(c: vec3<f32>) -> f32 {
+    return dot(c, REC2020_LUMA_COEFF);
+}
+
+fn srgb_linear_to_rec2020(c: vec3<f32>) -> vec3<f32> {
+    return SRGB_TO_REC2020 * c;
+}
+
+fn rec2020_linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
+    return REC2020_TO_SRGB * c;
 }
 
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -1864,7 +1890,23 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     composite_rgb_linear = apply_hsl_panel(composite_rgb_linear, final_hsl, absolute_coord_i);
     composite_rgb_linear = apply_point_color(composite_rgb_linear);
     composite_rgb_linear = apply_hue_shift(composite_rgb_linear, t_hue);
-    composite_rgb_linear = apply_creative_color(composite_rgb_linear, t_saturation, t_vibrance);
+    if (abs(t_saturation) > 0.0001 || abs(t_vibrance) > 0.0001) {
+        var r2020 = srgb_linear_to_rec2020(composite_rgb_linear);
+        let luma2020 = get_rec2020_luma(max(r2020, vec3<f32>(0.0)));
+        if (abs(t_saturation) > 0.0001) {
+            r2020 = mix(vec3<f32>(luma2020), r2020, 1.0 + t_saturation);
+        }
+        if (abs(t_vibrance) > 0.0001) {
+            let max_c = max(r2020.r, max(r2020.g, r2020.b));
+            let min_c = min(r2020.r, min(r2020.g, r2020.b));
+            let sat_est = select(0.0, (max_c - min_c) / max(max_c, 0.0001), max_c > 0.0001);
+            let skin_protect = smoothstep(0.0, 0.25, r2020.r - r2020.b) * (1.0 - smoothstep(0.35, 0.8, sat_est));
+            let vib_scale = t_vibrance * (1.0 - sat_est * 0.75) * (1.0 - skin_protect * 0.35);
+            let l2 = get_rec2020_luma(max(r2020, vec3<f32>(0.0)));
+            r2020 = mix(vec3<f32>(l2), r2020, 1.0 + vib_scale);
+        }
+        composite_rgb_linear = rec2020_linear_to_srgb(r2020);
+    }
 
     composite_rgb_linear = apply_color_grading(
         composite_rgb_linear,

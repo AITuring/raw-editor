@@ -575,6 +575,61 @@ pub fn convert_rgba8_srgb_to_output_space(
     Ok(true)
 }
 
+/// ITU-R BT.2020 (D65) luminance weights.
+pub const REC2020_LUMA_COEFF: [f32; 3] = [0.2627, 0.6780, 0.0593];
+
+/// Exact Linear sRGB (D65) -> Linear Rec.2020 (D65) 3x3 row-major matrix.
+pub const SRGB_LINEAR_TO_REC2020: [[f32; 3]; 3] = [
+    [0.6274039, 0.329_283, 0.0433131],
+    [0.0690973, 0.9195404, 0.0113623],
+    [0.0163914, 0.0880133, 0.8955953],
+];
+
+/// Exact Linear Rec.2020 (D65) -> Linear sRGB (D65) 3x3 row-major matrix.
+pub const REC2020_LINEAR_TO_SRGB: [[f32; 3]; 3] = [
+    [1.660_491, -0.5876411, -0.0728499],
+    [-0.1245505, 1.1328999, -0.0083494],
+    [-0.0181508, -0.1005789, 1.1187297],
+];
+
+/// Converts a linear sRGB (D65) RGB triplet into Linear Rec.2020 (D65) working space.
+#[inline]
+pub fn srgb_linear_to_rec2020(rgb: [f32; 3]) -> [f32; 3] {
+    [
+        SRGB_LINEAR_TO_REC2020[0][0] * rgb[0]
+            + SRGB_LINEAR_TO_REC2020[0][1] * rgb[1]
+            + SRGB_LINEAR_TO_REC2020[0][2] * rgb[2],
+        SRGB_LINEAR_TO_REC2020[1][0] * rgb[0]
+            + SRGB_LINEAR_TO_REC2020[1][1] * rgb[1]
+            + SRGB_LINEAR_TO_REC2020[1][2] * rgb[2],
+        SRGB_LINEAR_TO_REC2020[2][0] * rgb[0]
+            + SRGB_LINEAR_TO_REC2020[2][1] * rgb[1]
+            + SRGB_LINEAR_TO_REC2020[2][2] * rgb[2],
+    ]
+}
+
+/// Converts a Linear Rec.2020 (D65) RGB triplet back into linear sRGB (D65).
+#[inline]
+pub fn rec2020_linear_to_srgb(rgb: [f32; 3]) -> [f32; 3] {
+    [
+        REC2020_LINEAR_TO_SRGB[0][0] * rgb[0]
+            + REC2020_LINEAR_TO_SRGB[0][1] * rgb[1]
+            + REC2020_LINEAR_TO_SRGB[0][2] * rgb[2],
+        REC2020_LINEAR_TO_SRGB[1][0] * rgb[0]
+            + REC2020_LINEAR_TO_SRGB[1][1] * rgb[1]
+            + REC2020_LINEAR_TO_SRGB[1][2] * rgb[2],
+        REC2020_LINEAR_TO_SRGB[2][0] * rgb[0]
+            + REC2020_LINEAR_TO_SRGB[2][1] * rgb[1]
+            + REC2020_LINEAR_TO_SRGB[2][2] * rgb[2],
+    ]
+}
+
+/// Computes Rec.2020 linear luminance.
+#[inline]
+pub fn rec2020_luma(rgb: [f32; 3]) -> f32 {
+    REC2020_LUMA_COEFF[0] * rgb[0] + REC2020_LUMA_COEFF[1] * rgb[1] + REC2020_LUMA_COEFF[2] * rgb[2]
+}
+
 pub fn srgb_preview_encoder(preset: Preset) -> Encoder {
     Encoder::new(preset).icc_profile(srgb_v4_profile().to_vec())
 }
@@ -1032,6 +1087,38 @@ mod tests {
             assert_close(out_linear[2], gray_linear, 0.004);
             assert!((out_linear[0] - out_linear[1]).abs() <= 0.002);
             assert!((out_linear[1] - out_linear[2]).abs() <= 0.002);
+        }
+    }
+}
+
+#[cfg(test)]
+mod rec2020_working_space_tests {
+    use super::*;
+
+    #[test]
+    fn rec2020_matrices_preserve_d65_white_and_round_trip() {
+        let white = srgb_linear_to_rec2020([1.0, 1.0, 1.0]);
+        for c in white {
+            assert!((c - 1.0).abs() < 1e-5, "D65 white drift: {c}");
+        }
+        assert!((rec2020_luma(white) - 1.0).abs() < 1e-5);
+
+        let samples = [
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [0.85, 0.22, 0.64],
+            [1.8, 0.4, 0.1],
+        ];
+        for s in samples {
+            let r2020 = srgb_linear_to_rec2020(s);
+            let back = rec2020_linear_to_srgb(r2020);
+            for i in 0..3 {
+                assert!(
+                    (back[i] - s[i]).abs() < 1e-4,
+                    "round-trip mismatch for {s:?}: got {back:?}"
+                );
+            }
         }
     }
 }

@@ -195,5 +195,7 @@ impl GpuInputSource for CompositeGeometryRows<'_> {
     }
 }
 
+pub mod stage_cache;
+
 #[cfg(test)]
 mod shader_tests;

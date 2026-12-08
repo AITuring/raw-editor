@@ -2270,8 +2270,7 @@
       "imagesSelected": "{{total}}枚中 {{current}}枚の画像を選択中",
       "navigator": "ナビゲーター",
       "syncSettings": "設定を同期",
-      "syncSuccess": "{{count}}枚の写真に調整を同期しました",
-      "syncSuccess_other": "",
+      "syncSuccess": "{{total}}枚の写真に調整を同期しました",
       "tooltips": {
         "collapseFilmstrip": "フィルムストリップをたたむ",
         "copyPasteSettings": "補正設定のコピーと貼り付け",
@@ -2285,8 +2284,7 @@
         "rateStars_other": "星 {{count}} に評価",
         "resetZoom": "ズームをウィンドウサイズに合わせる",
         "selectToRate": "画像を選択して評価を設定",
-        "syncSettings": "現在の調整を選択した{{count}}枚の写真に一括同期",
-        "syncSettings_other": ""
+        "syncSettings": "現在の調整を選択した{{total}}枚の写真に一括同期"
       },
       "zoomLabel": "ズーム",
       "zoomLabelReset": "ズームをリセット"

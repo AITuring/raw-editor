@@ -31,10 +31,10 @@ CPU 的唯一标量实现是
 | JPEG/PNG/TIFF 等普通输入 | `image` 读取嵌入 RGB ICC，`moxcms` 转换为编码 sRGB；无效/缺失 profile 兼容回退为 sRGB 假设       | `RGB32F` 编码 sRGB，钳制到 0…1，尚未线性化                   | 内存生成的 Display P3 JPEG/PNG/TIFF 与回退测试         |
 | 几何与修复区块           | 几何操作保持现有编码语义；修复区块按 `isSrgbEncoded` 决定是否通过统一 LUT 转线性                 | 交给 GPU 前，RAW/线性区块保持线性，普通图片保持 sRGB 编码    | `color-contract:check` 检查 LUT 来源                   |
 | GPU 上传与入口           | CPU 图像上传到 `RGBA16Float`；普通图片执行 WGSL EOTF，RAW 直接通过                               | 线性 sRGB 浮点纹理                                           | RAW/非 RAW shader 分支静态回归                         |
-| 线性编辑                 | 曝光、基础影调、局部调整、降噪、锐化等在线性数据上执行                                           | 线性 sRGB，允许 tone mapping 前保留高光余量                  | CPU/WGSL 公式与路由回归；节点级参考图仍需扩充          |
+| 线性编辑                 | 曝光、基础影调、局部调整、降噪、锐化在线性域执行；饱和度/自然饱和度在 Linear Rec.2020 (D65) 宽色域核心执行 | 线性 sRGB / Linear Rec.2020 宽色域核心，tone mapping 前保留高光余量 | CPU/WGSL 公式、Rec.2020 矩阵往返与路由回归；节点级参考图仍需扩充 |
 | 显示域编辑与输出         | AgX 或基础 RAW 映射产生显示值；随后应用 sRGB OETF、曲线、LUT、颗粒、裁切警告和抖动               | `RGBA8Unorm` 输出 sRGB，最终写入时钳制到 0…1                 | 主 shader 输出格式与钳制边界检查                       |
 | WebView 预览             | 与导出相同的 GPU 输出像素编码为 JPEG，通过二进制 IPC 展示；核心预览、预设、LUT 与缩略图写入 ICC  | 带固定 sRGB v4 ICC 的 sRGB 编码字节                          | ICC 往返单元测试、二进制传输与静态边界检查             |
-| 文件导出                 | 读取同一 GPU 输出，并按目标格式编码                                                              | JPEG、PNG、TIFF、WebP、JPEG XL 嵌入固定 sRGB v4 ICC          | 各格式尺寸与 ICC 往返单元测试                          |
+| 文件导出                 | 读取同一 GPU 输出，并按目标色彩空间（sRGB / Display P3 / Rec.2020）经 `moxcms` 行级转换后编码    | JPEG、PNG、TIFF、WebP、JPEG XL 嵌入对应 sRGB / P3 / Rec.2020 ICC | 各格式尺寸与宽色域 ICC 往返单元测试                    |
 | 原生显示                 | 显示 shader 原样采样输出纹理，WGPU surface 显式声明 `SurfaceColorSpace::Srgb`，由系统合成器映射  | 平台管理的 SDR sRGB surface                                  | 配置边界检查；不重复执行应用侧显示 profile 变换        |
 
 快速预览、半分辨率编辑、100% ROI 和全分辨率导出改变的是分辨率、区域与调度，不得改变上表的

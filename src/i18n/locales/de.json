@@ -2277,9 +2277,7 @@
       "imagesSelected": "{{current}} von {{total}} Bildern ausgewählt",
       "navigator": "Navigator",
       "syncSettings": "Synchronisieren",
-      "syncSuccess": "Einstellungen mit {{count}} Fotos synchronisiert",
-      "syncSuccess_one": "",
-      "syncSuccess_other": "",
+      "syncSuccess": "Einstellungen mit {{total}} Fotos synchronisiert",
       "tooltips": {
         "collapseFilmstrip": "Filmstreifen minimieren",
         "copyPasteSettings": "Einstellungen kopieren & einfügen",
@@ -2293,9 +2291,7 @@
         "rateStars_other": "Mit {{count}} Sternen bewerten",
         "resetZoom": "Zoom auf Einpassen zurücksetzen",
         "selectToRate": "Bild zur Bewertung auswählen",
-        "syncSettings": "Aktuelle Anpassungen mit {{count}} ausgewählten Fotos synchronisieren",
-        "syncSettings_one": "",
-        "syncSettings_other": ""
+        "syncSettings": "Aktuelle Anpassungen mit {{total}} ausgewählten Fotos synchronisieren"
       },
       "zoomLabel": "Zoom",
       "zoomLabelReset": "Zoom zurücksetzen"

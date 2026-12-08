@@ -116,8 +116,8 @@ export default function PointColorPanel({
         {swatches.map((swatch, idx) => (
           <button
             aria-label={`${t('adjustments.color.pointColor.swatch')} ${idx + 1}`}
-            className={`h-6 w-6 rounded-full border-2 transition-transform ${
-              idx === clampedIndex ? 'scale-110 border-text-primary' : 'border-border-primary opacity-80'
+            className={`h-6 w-6 rounded-full transition-transform ${
+              idx === clampedIndex ? 'scale-110 ring-2 ring-text-primary' : 'ring-1 ring-white/25 opacity-80'
             } ${!swatch.enabled ? 'opacity-35' : ''}`}
             key={swatch.id}
             onClick={() => setSelectedIndex(idx)}
@@ -127,7 +127,7 @@ export default function PointColorPanel({
         ))}
         {swatches.length < MAX_POINT_COLORS && (
           <button
-            className="inline-flex h-6 items-center gap-1 rounded-full border border-border-primary bg-bg-secondary px-2 text-xs text-text-primary hover:bg-bg-tertiary"
+            className="inline-flex h-6 items-center gap-1 rounded-full bg-bg-secondary px-2 text-xs text-text-primary hover:bg-bg-tertiary"
             onClick={() => handleAddSwatch()}
             type="button"
           >

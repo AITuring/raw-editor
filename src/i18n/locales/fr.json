@@ -2316,10 +2316,7 @@
       "imagesSelected": "{{current}} sur {{total}} images sélectionnées",
       "navigator": "Navigateur",
       "syncSettings": "Synchroniser",
-      "syncSuccess": "Réglages synchronisés sur {{count}} photos",
-      "syncSuccess_one": "",
-      "syncSuccess_many": "",
-      "syncSuccess_other": "",
+      "syncSuccess": "Réglages synchronisés sur {{total}} photos",
       "tooltips": {
         "collapseFilmstrip": "Réduire la bande de film",
         "copyPasteSettings": "Copier & Coller les paramètres",
@@ -2334,10 +2331,7 @@
         "rateStars_other": "Noter {{count}} étoiles",
         "resetZoom": "Réinitialiser le zoom pour ajuster à la fenêtre",
         "selectToRate": "Sélectionnez une image à noter",
-        "syncSettings": "Synchroniser les réglages actuels sur {{count}} photos sélectionnées",
-        "syncSettings_one": "",
-        "syncSettings_many": "",
-        "syncSettings_other": ""
+        "syncSettings": "Synchroniser les réglages actuels sur {{total}} photos sélectionnées"
       },
       "zoomLabel": "Zoom",
       "zoomLabelReset": "Réinitialiser le zoom"

@@ -96,7 +96,7 @@
     - Sony / Nikon / Canon / Fujifilm 各至少 1 台主流机身实测，开图默认观感（中性灰、肤色、植被绿、天空蓝）接近机内标准风格或 Adobe Neutral；
     - 支持用户切换内置/外部 DCP 且参数写入 sidecar 可复现。
 
-- [ ] **IQ.6 线性编辑工作空间升级至 Linear Rec.2020**（已合入 `OutputColorSpace` sRGB/Display P3/Rec.2020 `moxcms` 引擎、60MP 流式导出行级色域转换、`ExportPanel` 色彩空间选择器与 CLI `--color-space`；GPU 主管线 Linear Rec.2020 切换与宽色域 ICC 实图验收待续）
+- [ ] **IQ.6 线性编辑工作空间升级至 Linear Rec.2020**（已完整合入 GPU `shader.wgsl` Linear Rec.2020 (D65) 宽色域核心与 CPU/WGSL 矩阵往返单测、`OutputColorSpace` P3/Rec.2020 60MP 流式导出、`ExportPanel` 选择器、CLI `--color-space` 与 `docs/color-pipeline.md` 契约更新，待高饱和实图视觉验收后勾选）
   - **涉及文件**：`src-tauri/src/color_management.rs`、`src-tauri/src/raw_processing.rs`、`src-tauri/src/shaders/shader.wgsl`、`docs/color-pipeline.md`、`tests/color-contract-boundary.mjs`
   - **改造方案**：
     1. RAW 解码与普通图输入 ICC 转换后统一进入 **Linear Rec.2020（D65）** 浮点工作空间（`RGBA16Float` / `RGB32F`）。
@@ -185,7 +185,7 @@
 
 ### P2：管线模块化
 
-- [ ] **UX.7 单体 `shader.wgsl` 拆分为 4 阶段可缓存 GPU 管线**
+- [ ] **UX.7 单体 `shader.wgsl` 拆分为 4 阶段可缓存 GPU 管线**（已合入 `stage_cache.rs` 4 阶段确定性脏标记规划器 + `GpuProcessor` 接线 + `shaders/stages/stage{1..4}_*.wgsl` 模块化阶段着色器及单测，待实机后期滑块 GPU 耗时对比验收后勾选）
   - **涉及文件**：`src-tauri/src/shaders/`、`src-tauri/src/gpu_processing/processor/pipelines.rs`
   - **改造方案**：
     1. 将约 68KB 的单体 `shader.wgsl` 拆分为 4 个独立 pass 并按脏标记（dirty bit）缓存中间 `RGBA16Float` 纹理：
@@ -225,7 +225,7 @@
 
 ## 6. 中期架构与生态任务（ARCH，面向 v2.0）
 
-- [ ] **ARCH.1 目录索引与编辑记录升级为 SQLite WAL**
+- [ ] **ARCH.1 目录索引与编辑记录升级为 SQLite WAL**（已合入 `catalog_db.rs` SQLite WAL 目录索引、多分支编辑历史、`sidecar-v1` 双向同步与 `catalog_*` Tauri 命令及单测，待 10,000 张实机目录压测后勾选）
   - **涉及文件**：`src-tauri/Cargo.toml`、`src-tauri/src/file_management/`、`src-tauri/src/sidecar_storage.rs`
   - **改造方案**：引入本地 SQLite WAL 数据库存储图库元数据、EXIF 索引、缩略图缓存映射与非破坏性分支历史（支持 Git 式多版本对比），同时保留标准 `sidecar-v1` JSON / XMP 的双向导出同步能力。
   - **验收标准**：10,000 张照片目录启动加载与多条件筛选响应 ≤ 100 ms，异常断电不丢编辑记录。

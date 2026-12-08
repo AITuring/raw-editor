@@ -2334,9 +2334,7 @@
       "imagesSelected": "{{current}} of {{total}} images selected",
       "navigator": "Navigator",
       "syncSettings": "Sync",
-      "syncSuccess": "Synced settings to {{count}} photos",
-      "syncSuccess_one": "",
-      "syncSuccess_other": "",
+      "syncSuccess": "Synced settings to {{total}} photos",
       "tooltips": {
         "collapseFilmstrip": "Collapse Filmstrip",
         "copyPasteSettings": "Copy & Paste Settings",
@@ -2350,9 +2348,7 @@
         "rateStars_other": "Rate {{count}} stars",
         "resetZoom": "Reset Zoom to Fit Window",
         "selectToRate": "Select an image to rate",
-        "syncSettings": "Sync current adjustments to {{count}} selected photos",
-        "syncSettings_one": "",
-        "syncSettings_other": ""
+        "syncSettings": "Sync current adjustments to {{total}} selected photos"
       },
       "zoomLabel": "Zoom",
       "zoomLabelReset": "Reset Zoom"

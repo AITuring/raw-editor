@@ -621,10 +621,10 @@ export default function ColorPanel({
                 <button
                   aria-label={t('adjustments.color.tatToggle')}
                   aria-pressed={isTatActive}
-                  className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border transition-colors ${
+                  className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded transition-colors ${
                     isTatActive
-                      ? 'border-accent bg-accent text-button-text'
-                      : 'border-border-primary bg-bg-secondary text-text-secondary hover:text-text-primary'
+                      ? 'bg-accent text-button-text'
+                      : 'bg-bg-secondary text-text-secondary hover:text-text-primary'
                   }`}
                   onClick={() => setEditorState({ tatMode: isTatActive ? 'off' : activeTatTarget })}
                   title={t('adjustments.color.tatToggle')}

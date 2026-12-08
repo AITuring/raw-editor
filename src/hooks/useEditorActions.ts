@@ -330,7 +330,7 @@ export function useEditorActions() {
         adjustments: adjustmentsToApply,
       });
       setProcess({ isPasted: true });
-      message.success(i18n.t('ui.bottomBar.syncSuccess', { count: targetPaths.length }));
+      message.success(i18n.t('ui.bottomBar.syncSuccess', { total: targetPaths.length }));
     } catch (err) {
       message.error(`Failed to sync adjustments: ${err}`);
     }

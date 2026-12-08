@@ -2315,10 +2315,7 @@
       "imagesSelected": "{{current}} de {{total}} imagens selecionadas",
       "navigator": "Navegador",
       "syncSettings": "Sincronizar",
-      "syncSuccess": "Ajustes sincronizados em {{count}} fotos",
-      "syncSuccess_one": "",
-      "syncSuccess_many": "",
-      "syncSuccess_other": "",
+      "syncSuccess": "Ajustes sincronizados em {{total}} fotos",
       "tooltips": {
         "collapseFilmstrip": "Recolher Tira de Filme",
         "copyPasteSettings": "Copiar e Colar Configurações",
@@ -2333,10 +2330,7 @@
         "rateStars_other": "Avaliar com {{count}} estrelas",
         "resetZoom": "Redefinir Zoom para Caber na Janela",
         "selectToRate": "Selecione uma imagem para avaliar",
-        "syncSettings": "Sincronizar ajustes atuais com {{count}} fotos selecionadas",
-        "syncSettings_one": "",
-        "syncSettings_many": "",
-        "syncSettings_other": ""
+        "syncSettings": "Sincronizar ajustes atuais com {{total}} fotos selecionadas"
       },
       "zoomLabel": "Zoom",
       "zoomLabelReset": "Redefinir Zoom"

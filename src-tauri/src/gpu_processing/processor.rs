@@ -72,6 +72,8 @@ pub struct GpuProcessor {
     pub working_texture_view: wgpu::TextureView,
     pub output_texture: wgpu::Texture,
     pub output_texture_view: wgpu::TextureView,
+    pub(super) stage_cache:
+        std::sync::Mutex<crate::gpu_processing::stage_cache::PipelineStageCache>,
 }
 
 pub(super) const FLARE_MAP_SIZE: u32 = 512;

@@ -617,10 +617,10 @@ export default function BottomBar({
                 const syncTargetCount = multiSelectedPaths.filter((p) => p !== selectedImage.path).length;
                 return (
                   <button
-                    aria-label={t('ui.bottomBar.tooltips.syncSettings', { count: syncTargetCount })}
+                    aria-label={t('ui.bottomBar.tooltips.syncSettings', { total: syncTargetCount })}
                     className="ui-button ui-button--primary ui-button--xs h-6 px-2 text-[11px] font-medium inline-flex items-center gap-1"
                     onClick={onSyncSelected}
-                    data-tooltip={t('ui.bottomBar.tooltips.syncSettings', { count: syncTargetCount })}
+                    data-tooltip={t('ui.bottomBar.tooltips.syncSettings', { total: syncTargetCount })}
                     type="button"
                   >
                     <RefreshCw aria-hidden="true" size={12} />

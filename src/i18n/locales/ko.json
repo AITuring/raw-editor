@@ -2270,8 +2270,7 @@
       "imagesSelected": "이미지 {{total}}개 중 {{current}}개 선택됨",
       "navigator": "탐색기",
       "syncSettings": "설정 동기화",
-      "syncSuccess": "{{count}}장의 사진에 설정을 동기화했습니다",
-      "syncSuccess_other": "",
+      "syncSuccess": "{{total}}장의 사진에 설정을 동기화했습니다",
       "tooltips": {
         "collapseFilmstrip": "필름스트립 접기",
         "copyPasteSettings": "설정 복사 및 붙여넣기",
@@ -2285,8 +2284,7 @@
         "rateStars_other": "{{count}}점 평가",
         "resetZoom": "창에 맞게 확대/축소 초기화",
         "selectToRate": "평가할 이미지를 선택하세요",
-        "syncSettings": "현재 조정을 선택한 {{count}}장의 사진에 일괄 동기화",
-        "syncSettings_other": ""
+        "syncSettings": "현재 조정을 선택한 {{total}}장의 사진에 일괄 동기화"
       },
       "zoomLabel": "확대/축소",
       "zoomLabelReset": "확대/축소 초기화"

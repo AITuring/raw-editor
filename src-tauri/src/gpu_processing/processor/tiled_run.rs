@@ -29,6 +29,14 @@ impl GpuProcessor {
         mut output: GpuRenderOutput<'_>,
     ) -> Result<(Vec<u8>, u32, u32, u32, u32), String> {
         let skip_cpu_readback = matches!(&output, GpuRenderOutput::NativeDisplay);
+        if let Ok(mut cache) = self.stage_cache.lock() {
+            let _stage_plan = cache.plan_and_update(
+                width,
+                height,
+                request.mask_layers.len() as u32,
+                &request.adjustments,
+            );
+        }
         let output_to_display = skip_cpu_readback;
         let stream_rows = matches!(&output, GpuRenderOutput::StreamRows(_));
 

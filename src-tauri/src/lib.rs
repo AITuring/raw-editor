@@ -12,6 +12,7 @@ mod android_integration;
 mod app_settings;
 mod app_state;
 mod cache_utils;
+pub mod catalog_db;
 mod color_management;
 mod crop_analysis;
 mod culling;
@@ -51,10 +52,13 @@ mod window_customizer;
 mod preview_cache;
 
 pub use color_management::{
-    OutputColorSpace, convert_rgb8_srgb_to_output_space, srgb_preview_encoder,
+    OutputColorSpace, REC2020_LINEAR_TO_SRGB, REC2020_LUMA_COEFF, SRGB_LINEAR_TO_REC2020,
+    convert_rgb8_srgb_to_output_space, rec2020_linear_to_srgb, rec2020_luma,
+    srgb_linear_to_rec2020, srgb_preview_encoder,
 };
 pub use exif_processing::read_exif_data;
 pub use formats::is_raw_file;
+pub use gpu_processing::stage_cache::{PipelineStage, PipelineStageCache, StagePlan};
 pub use image_processing::apply_cpu_default_raw_processing;
 pub use image_stack::source_lock_sidecar;
 #[cfg(test)]
@@ -660,6 +664,10 @@ pub fn run() {
             image_loader::load_fast_embedded_preview,
             image_loader::is_image_cached,
             dcp_profile::inspect_dcp_profile,
+            catalog_db::catalog_query_assets,
+            catalog_db::catalog_record_revision,
+            catalog_db::catalog_list_revisions,
+            catalog_db::catalog_stats,
             image_loader::prefetch_neighbor_images,
             image_stack::process_image_stack,
             image_stack::cancel_image_stack,
