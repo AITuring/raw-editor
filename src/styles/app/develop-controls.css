@@ -665,3 +665,16 @@
   font-weight: 600;
   box-shadow: var(--ui-shadow-button-rest);
 }
+
+/* Tighten oversized Tailwind vertical spacing inside right-side tool panels */
+.develop-panel-content .ui-panel-body .mt-6 {
+  margin-top: var(--ui-space-2-5);
+}
+
+.develop-panel-content .ui-panel-body .gap-6 {
+  gap: var(--ui-space-3);
+}
+
+.develop-panel-content .ui-panel-body .mb-3 {
+  margin-bottom: var(--ui-space-1-5);
+}

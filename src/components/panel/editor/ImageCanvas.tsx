@@ -787,7 +787,7 @@ const ImageCanvas = memo(
               });
 
               if (onManualCleanup && activeSubMask.parameters?.lines?.length > 0) {
-                onManualCleanup(activeId, x, y);
+                triggerManualCleanup(activeId, x, y);
               }
             }
 
@@ -1092,12 +1092,6 @@ const ImageCanvas = memo(
                 lines: existingLines,
               },
             });
-
-            const sourceX = activeSubMask?.parameters.sourceX;
-            const sourceY = activeSubMask?.parameters.sourceY;
-            if (sourceX !== undefined && sourceY !== undefined) {
-              triggerManualCleanup(activeId, sourceX, sourceY);
-            }
           } else if (!isStrokeCleanupActive && onLiveMaskPreview && activeContainer && activeSubMask && isBrushActive) {
             const { scale } = imageRenderSize;
 
