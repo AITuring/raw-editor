@@ -212,7 +212,7 @@
   - **改造方案**：一键对 `QA.1` 样本集跑固定参数预设（默认直出、`-100` 高光、`+100` 阴影、`+2 EV`、极端色温、去雾 `+50`），输出与机内 JPEG/基线版本的并排对比图及色卡 Delta-E / 通道统计 JSON。
   - **验收标准**：`npm run general-raw:regression` 可复现运行，任何 `IQ` 改动合并前必须附带前后对比报告。
 
-- [ ] **QA.3 桌面端通用编辑端到端验收矩阵（拆解原 `ENG.3` 黑洞）**
+- [ ] **QA.3 桌面端通用编辑端到端验收矩阵（拆解原 `ENG.3` 黑洞）**（已落地 4 轨验收矩阵与真实 RAW 自测清单 `tests/acceptance/desktop-e2e-matrix.md` 并关联 `docs/tasks/engineering.md`，待实机逐项跑完并留存日志后勾选）
   - **涉及文件**：`docs/tasks/engineering.md`、`tests/acceptance/desktop-e2e-matrix.md`
   - **改造方案**：将原 `ENG.3` 中模糊打包的通用模块拆分为 4 个独立可勾选的验收项：
     1. **图库与资产**：导入文件夹、评分/色标筛选、虚拟副本、Sidecar 读写与重启恢复；
@@ -230,7 +230,7 @@
   - **改造方案**：引入本地 SQLite WAL 数据库存储图库元数据、EXIF 索引、缩略图缓存映射与非破坏性分支历史（支持 Git 式多版本对比），同时保留标准 `sidecar-v1` JSON / XMP 的双向导出同步能力。
   - **验收标准**：10,000 张照片目录启动加载与多条件筛选响应 ≤ 100 ms，异常断电不丢编辑记录。
 
-- [ ] **ARCH.2 开放 `raw-editor-cli` 与 MCP 协作接口**（已落地 `raw_editor_cli` 的 `inspect` / `dcp-info` / `develop` / `batch` 批量目录开发与标准 MCP JSON-RPC 2.0 stdio 服务及单测；完整 sidecar GPU 渲染待续）
+- [ ] **ARCH.2 开放 `raw-editor-cli` 与 MCP 协作接口**（已落地 `raw_editor_cli` 的 `inspect` / `dcp-info` / `develop` / `batch` / `mcp` stdio 服务、单测及 `docs/cli-mcp-reference.md` 参考手册；完整 sidecar GPU 等价回归待实机验收后勾选）
   - **涉及文件**：`src-tauri/src/bin/raw_editor_cli.rs`、`docs/cli-mcp-reference.md`
   - **改造方案**：复用核心 Rust/GPU 引擎封装无头命令行工具与持久化 MCP Worker，暴露“加载 RAW → 读取 EXIF/直方图 → 应用参数/预设/色卡校准 → 渲染预览/导出”标准接口，方便批量脚本与 AI Agent 协同修图及自动化测试。
   - **验收标准**：CLI 与 GUI 消费同一份 `sidecar-v1` 输出逐像素一致（误差 ≤ 1 LSB）。

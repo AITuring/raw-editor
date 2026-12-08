@@ -1,0 +1,75 @@
+# 桌面端通用编辑端到端验收矩阵（QA.3 / ENG.3）
+
+> 返回通用 RAW 任务清单：`docs/tasks/general-raw-ux.md` · 工程与发布门禁：`docs/tasks/engineering.md` · 总进度：`docs/project-progress.md`
+
+更新日期：2026-12-08  
+目的：将原 `ENG.3` 中打包的通用模块拆解为 **4 条独立可勾选的端到端实机验收轨**，并附 **真实 RAW 画质与交互自测清单（IQ.1–IQ.7 / UX.1–UX.7 / ARCH.1–ARCH.2）**。所有条目仅在留存实机测试记录后勾选 `[x]`。
+
+---
+
+## 1. ENG.3 拆解：4 条独立端到端验收轨
+
+### 轨 A：图库、资产与持久化（Library & Persistence）
+- [ ] 导入包含 Sony/Nikon/Canon/Fuji RAW + JPEG 的多级文件夹，缩略图正常生成、无卡死
+- [ ] 星级评分（`0`–`5`）、色标（`Shift+0..5`）、搜索与多条件筛选结果准确
+- [ ] 创建虚拟副本（Virtual Copy）并独立修图，不污染主图参数
+- [ ] `sidecar-v1` JSON / XMP 读写及重启应用后恢复完全一致
+- [ ] SQLite WAL 目录（`catalog.sqlite3`）查询、多分支历史记录与异常退出恢复正常
+
+### 轨 B：局部蒙版与 AI 工具（Local Masks & AI）
+- [ ] 画笔、线性渐变、径向渐变、亮度/色彩范围蒙版叠加与反选无伪影
+- [ ] AI 主体/天空/前景/深度选区生成正常，蒙版叠加显示与画布缩放坐标对齐
+- [ ] 污点/线条/反光消除与手动修复克隆笔刷端到端输出无接缝
+
+### 轨 C：批处理、宽色域导出与取消恢复（Batch & Cancel Recovery）
+- [ ] 胶片栏多选 50 张 RAW，点击底栏 **同步设置 (N)** 耗时 < 500 ms 且各图 sidecar 完整
+- [ ] 50 张批量导出覆盖 JPEG / PNG / TIFF（8/16-bit）/ WebP / JPEG XL
+- [ ] 导出面板切换 `sRGB / Display P3 / Rec.2020` 后，输出文件嵌入对应 ICC 且无色彩偏折
+- [ ] 批量导出中途点击取消，能安全中止且不损坏已落盘文件与 sidecar
+- [ ] 目标目录只读或磁盘空间不足时给出清晰报错并可恢复，不崩溃
+
+### 轨 D：跨平台实机冒烟（Cross-Platform Smoke）
+- [ ] **macOS (Apple Silicon / Metal)**：安装包启动、原生 WGPU 画布直出、60MP RAW 编辑与导出通过
+- [ ] **Windows (x64 / DX12 or Vulkan)**：安装包启动、中文路径导入、编辑与导出通过
+- [ ] **Linux (x64 / Vulkan)**：AppImage/deb 启动、导入、编辑与导出通过
+
+---
+
+## 2. 真实 RAW 实机自测清单（拿自己的 RAW 直接测）
+
+### 画质核验（IQ.1–IQ.7）
+| 任务 | 实测动作 | 通过标准 | 状态 |
+| :--- | :--- | :--- | :---: |
+| **IQ.1 白平衡** | 色温 3000K ↔ 8000K、色调 -50 ↔ +50、白平衡吸管点中性灰 | 肤色自然、中性灰无明显偏绿/偏洋红 | [ ] |
+| **IQ.2 去雾** | 暖光日落/逆光样片拉去雾 `+50` | 无整体发青/发冷偏色，预览与导出一致 | [ ] |
+| **IQ.3 高光/阴影** | 逆光建筑/树枝样片拉高光 `-100`、阴影 `+100` | 亮暗交界无黑/白光晕（Halo），云层纹理保留 | [ ] |
+| **IQ.4 高光重建** | 过曝 +1.5~2.5 EV RAW 曝光拉回 `-2.0 EV` | 无洋红/品红死块，高光平滑过渡 | [ ] |
+| **IQ.5 DCP 配置** | 设置面板加载本地 `.dcp` 配置文件并切回默认 | 自动失效缓存并实时刷新色彩，导出与预览一致 | [ ] |
+| **IQ.6 宽色域** | 高饱和红花/霓虹样片拉饱和度 `+60`，分别导出 sRGB / P3 / Rec.2020 | 无提前裁切偏色，macOS 预览检查 ICC 标签正确 | [ ] |
+| **IQ.7 细节与点颜色** | 逆光紫边开去紫边；按住 `Alt/Option` 拖锐化遮罩；Point Color 取色并开范围可视化 | 紫边消除且不伤正常紫色；黑白边缘遮罩实时可见；单色精准调整 | [ ] |
+
+### 体验核验（UX.1–UX.7）
+| 任务 | 实测动作 | 通过标准 | 状态 |
+| :--- | :--- | :--- | :---: |
+| **UX.1 滑块流畅度** | 60MP RAW 连续拖动曝光/高光/色温/曲线滑块 | 画面跟手无粘滞、无 JPEG 块感（目标 ≥ 60fps） | [ ] |
+| **UX.2 切图秒开** | 方向键快速切 RAW 样片 | 内嵌 JPEG 秒显（≤ 50ms），完整 RAW 无缝热替换不闪屏 | [ ] |
+| **UX.3 1:1 缩放平移** | 按 `Z` 键循环 适应/100%/200%；单击放大 1:1；蒙版工具态按住 `Space` 拖动 | 无白屏闪烁、1:1 锐利清晰、空格抓手平移流畅 | [ ] |
+| **UX.4 免弹窗修图** | 在右侧光学面板直接下拉选择 Lensfun 厂商/镜头或点自动识别 | 全程不弹 `LensCorrectionModal`，实时预览生效 | [ ] |
+| **UX.5 快捷键与 TAT** | `J` 溢出警告、`\` 原图对比、`Y` 拖动左右分屏、HSL/曲线点十字准星在画布上下拖拽 | 响应准确，无快捷键冲突 | [ ] |
+| **UX.6 快照与同步** | 创建 2 个编辑快照并一键切换；胶片栏多选点底栏 **同步设置 (N)** | 快照切换瞬时生效，批量同步成功提示准确 | [ ] |
+| **UX.7 管线缓存** | 调好基础影调后，反复拖动颗粒/LUT/曲线/暗角滑块 | 后期滑块响应更轻快，预览与导出像素一致 | [ ] |
+
+### CLI 与自动化回归核验（QA.1–QA.2 / ARCH.2）
+```bash
+# 1. 查看单张 RAW 信息
+cargo run --manifest-path src-tauri/Cargo.toml --bin raw_editor_cli -- inspect /path/to/photo.ARW
+
+# 2. 用指定 DCP 与 Display P3 导出单张 RAW
+cargo run --manifest-path src-tauri/Cargo.toml --bin raw_editor_cli -- develop /path/to/photo.ARW /tmp/out_p3.jpg --color-space display-p3
+
+# 3. 批量转换目录内 RAW
+cargo run --manifest-path src-tauri/Cargo.toml --bin raw_editor_cli -- batch /path/to/raw_dir /tmp/batch_out --color-space srgb
+
+# 4. 校验 QA.1 基准清单与生成回归对比报告
+npm run general-raw:check
+```

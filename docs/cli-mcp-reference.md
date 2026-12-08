@@ -1,0 +1,81 @@
+# `raw_editor_cli` 与 MCP 协作接口参考（ARCH.2）
+
+> 返回总进度：`docs/project-progress.md` · 通用 RAW 任务：`docs/tasks/general-raw-ux.md`
+
+`raw_editor_cli` 是复用 `raw_editor_lib` 核心解码与色彩管理引擎的独立无头命令行工具，支持单图检查、DCP 相机配置文件解析、单图/批量 RAW 显影导出以及标准 **MCP（Model Context Protocol）JSON-RPC 2.0 stdio 服务**。
+
+---
+
+## 1. 构建与运行
+
+```bash
+# Debug 模式运行
+cargo run --manifest-path src-tauri/Cargo.toml --bin raw_editor_cli -- --help
+
+# Release 构建（推荐批量处理）
+cargo build --release --manifest-path src-tauri/Cargo.toml --bin raw_editor_cli
+./src-tauri/target/release/raw_editor_cli --help
+```
+
+---
+
+## 2. 子命令说明
+
+### `inspect <input_path>`
+读取图像基础信息、RAW 格式识别与 EXIF 字段，输出结构化 JSON：
+
+```bash
+raw_editor_cli inspect /path/to/DSC00001.ARW
+```
+
+### `dcp-info <dcp_path>`
+解析 Adobe `.dcp` 相机配置文件（`ColorMatrix1/2`、`ForwardMatrix1/2`、`HueSatMap`、`ProfileToneCurve`）并输出 JSON 摘要：
+
+```bash
+raw_editor_cli dcp-info /path/to/Sony_A7RV_Neutral.dcp
+```
+
+### `develop <input_path> <output_path> [--dcp <path>] [--color-space srgb|display-p3|rec2020] [--quality 1-100]`
+对单张 RAW 或常规图像执行线性显影、可选双光源 `.dcp` 色彩配置应用与宽色域 `moxcms` 色彩空间转换，输出带对应 ICC 的 JPEG/PNG/TIFF：
+
+```bash
+raw_editor_cli develop /path/to/DSC00001.ARW /tmp/out_p3.jpg --color-space display-p3 --quality 95
+```
+
+### `batch <input_dir> <output_dir> [--dcp <path>] [--color-space srgb|display-p3|rec2020] [--quality 1-100]`
+递归扫描目录内支持的图像与 RAW 文件，利用 Rayon 并行批量显影输出并打印 JSON 汇总统计：
+
+```bash
+raw_editor_cli batch /path/to/shoot_raws /tmp/developed --color-space srgb --quality 92
+```
+
+---
+
+## 3. MCP JSON-RPC 2.0 Stdio 服务模式
+
+启动持久化 MCP stdio Worker：
+
+```bash
+raw_editor_cli mcp
+```
+
+### 支持的方法与工具
+- `initialize`：返回协议版本与 `raw-editor-mcp` 服务端信息
+- `tools/list`：暴露以下 3 个标准工具：
+  1. `inspect_image`（参数：`path`）— 读取图像元数据与 EXIF
+  2. `inspect_dcp`（参数：`path`）— 解析 `.dcp` 相机配置文件结构
+  3. `develop_raw`（参数：`input_path`, `output_path`, 可选 `dcp_path`, `color_space`, `quality`）— 无头显影导出
+- `tools/call`：执行上述工具并返回标准 MCP `content` JSON 结果
+
+### AI 客户端配置示例（Claude Desktop / Cursor / Windsurf）
+
+```json
+{
+  "mcpServers": {
+    "raw-editor": {
+      "command": "/path/to/raw-editor/src-tauri/target/release/raw_editor_cli",
+      "args": ["mcp"]
+    }
+  }
+}
+```
