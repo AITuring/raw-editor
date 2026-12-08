@@ -648,6 +648,7 @@ pub fn run() {
             denoising::batch_denoise_images,
             denoising::save_denoised_image,
             image_loader::load_image,
+            image_loader::load_fast_embedded_preview,
             image_loader::is_image_cached,
             image_loader::prefetch_neighbor_images,
             image_stack::process_image_stack,

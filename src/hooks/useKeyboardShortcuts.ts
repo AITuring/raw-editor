@@ -597,6 +597,40 @@ export const useKeyboardShortcuts = ({
       },
     ];
 
+    builtinShortcuts.push(
+      {
+        match: (e: KeyboardEvent, s: any) =>
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          e.code === 'KeyJ' &&
+          s.ui.activeView === 'editor' &&
+          !!s.editor.selectedImage &&
+          !comboMap.has(normalizeCombo(e, s.settings.osPlatform).join('+')),
+        execute: (e: KeyboardEvent, s: any) => {
+          e.preventDefault();
+          s.editor.setAdjustments((previous: any) => ({
+            ...previous,
+            showClipping: !previous.showClipping,
+          }));
+        },
+      },
+      {
+        match: (e: KeyboardEvent, s: any) =>
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          e.code === 'Backslash' &&
+          s.ui.activeView === 'editor' &&
+          !!s.editor.selectedImage &&
+          !comboMap.has(normalizeCombo(e, s.settings.osPlatform).join('+')),
+        execute: (e: KeyboardEvent, s: any) => {
+          e.preventDefault();
+          s.editor.setEditor({ showOriginal: !s.editor.showOriginal });
+        },
+      },
+    );
+
     const handleKeyDown = (event: KeyboardEvent) => {
       const state = getStoreState();
 

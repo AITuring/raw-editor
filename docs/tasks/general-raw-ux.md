@@ -44,7 +44,7 @@
 
 ### P0：画质止血
 
-- [ ] **IQ.1 真色温/色调白平衡（Bradford / CAT16 色度适应）**
+- [ ] **IQ.1 真色温/色调白平衡（Bradford / CAT16 色度适应）**（2026-12-08 `0d1287c` 已合入 `shader.wgsl` Bradford LMS 色度适应实现，待 `QA.1` 多场景真实 RAW 视觉验收后勾选）
   - **涉及文件**：`src-tauri/src/raw_processing.rs`、`src-tauri/src/color_management.rs`、`src-tauri/src/shaders/shader.wgsl`、`src-tauri/src/gpu_processing/processor.rs`、`schemas/sidecar-v1.schema.json`
   - **改造方案**：
     1. 在 CPU 侧根据当前相机 `as_shot` 温度/色调与用户目标 `(temperature_k, tint)`，通过普朗克轨迹 + 日光轨迹计算源/目标白点 `XYZ`，使用 **Bradford（或 CAT16）3×3 色度适应矩阵**预计算 `wb_matrix: mat3x3<f32>` 作为 uniform 传入 GPU（避免在每个像素重算三角函数）。
@@ -55,7 +55,7 @@
     - 色温从 3000K 拉到 8000K 肤色与中性灰无明显偏绿/偏洋红；
     - `npm run color-contract:check` 与 Rust 数值回归测试全通过。
 
-- [ ] **IQ.2 去雾大气光自适应估计**
+- [ ] **IQ.2 去雾大气光自适应估计**（2026-12-08 `0d1287c` 已合入 `GpuInputSource` 全局暗通道大气光估计与单测，待真实逆光/暖光样片验收后勾选）
   - **涉及文件**：`src-tauri/src/shaders/shader.wgsl`、`src-tauri/src/gpu_processing/processor.rs`
   - **改造方案**：
     1. 取消 `apply_dehaze` 中写死的 `atmospheric_light = vec3(0.95, 0.97, 1.0)`。
@@ -64,7 +64,7 @@
     - 暖色调日落与室内人像开启去雾 +50 无冷青色偏；
     - 60MP 分块导出与半分辨率预览大气光完全一致、无分块色差。
 
-- [ ] **IQ.3 保边局部光照高光/阴影与清晰度重构**
+- [ ] **IQ.3 保边局部光照高光/阴影与清晰度重构**（2026-12-08 `764f296` 已合入 `blur.wgsl` 对数亮度双边滤波与高光基础/细节分解，待真实逆光样片验收后勾选）
   - **涉及文件**：`src-tauri/src/shaders/blur.wgsl`（新增或替换为 `guided_filter.wgsl`）、`src-tauri/src/shaders/shader.wgsl`、`src-tauri/src/gpu_processing/processor/pipelines.rs`、`src-tauri/src/gpu_processing/processor/tiled_run.rs`
   - **改造方案**：
     1. 引入 **GPU 导向滤波（Guided Filter）** 或 **3–4 层快速局部拉普拉斯/双边金字塔**，将图像分解为“保边基础光照层（Base）”与“细节层（Detail）”。
@@ -76,7 +76,7 @@
 
 ### P1：专业色彩底座
 
-- [ ] **IQ.4 传感器/相机域真高光重建**
+- [ ] **IQ.4 传感器/相机域真高光重建**（2026-12-08 `764f296` 已合入 `raw_processing.rs` 并行对立通道高光重建与单测，待过曝真实 RAW 验收后勾选）
   - **涉及文件**：`src-tauri/src/raw_processing.rs`、`src-tauri/src/image_processing/raw_enhance.rs`
   - **改造方案**：
     1. 保留 `raw_image` 原始 `whitelevel` 与逐通道饱和阈值，在 `rawler` 去马赛克后、色彩矩阵（`Calibrate`）之前识别单通道或双通道裁剪像素（clipped mask）。
@@ -124,7 +124,7 @@
 
 ### P0：流畅度止血
 
-- [ ] **UX.1 主编辑画布默认启用原生 `wgpu` Surface 直出**
+- [ ] **UX.1 主编辑画布默认启用原生 `wgpu` Surface 直出**（2026-12-08 `e564b94` 已消除热路径设置读盘与交互重建 500ms 阻塞轮询，待 `RM.7` 60MP 实机 P95 实测后勾选）
   - **涉及文件**：`src-tauri/src/lib/preview_worker.rs`、`src-tauri/src/gpu_processing/render.rs`、`src-tauri/src/shaders/display.wgsl`、`src-tauri/src/window_customizer.rs`、`src/components/panel/editor/ImageCanvas.tsx`
   - **改造方案**：
     1. 打通并默认启用 `should_output_to_native_display` 路径：编辑区画布通过原生子窗口/透明层绑定 `wgpu::Surface` 直接呈现 GPU `output_texture`，前端 React 层仅叠加轻量 SVG/Canvas 交互覆盖层（裁剪框、蒙版画笔、吸管、直方图）。
@@ -134,7 +134,7 @@
     - 60MP RAW 拖动曝光/高光/色温/曲线滑块，主画布端到端帧延迟 P95 ≤ 16.6 ms（≥ 60 fps），无 JPEG 压缩块感；
     - 窗口缩放、Retina/HiDPI 切换、侧边栏折叠时 Surface 坐标与前端覆盖层严丝合缝（误差 ≤ 1 px）。
 
-- [ ] **UX.2 切图秒开与胶片栏相邻帧预取**
+- [ ] **UX.2 切图秒开与胶片栏相邻帧预取**（2026-12-08 `e564b94` 已落地相邻 3 帧有界预取，本批补齐 `load_fast_embedded_preview` 内嵌 JPEG 秒显，待 60MP 实机切图延迟实测后勾选）
   - **涉及文件**：`src-tauri/src/image_loader/source_decode.rs`、`src-tauri/src/lib/preview_cache.rs`、`src-tauri/src/lib/preview_worker.rs`、`src/components/managers/ImageLoaderManager.tsx`
   - **改造方案**：
     1. **两阶段渐进开图**：切图时优先读取 RAW 内嵌全尺寸/预览 JPEG（通常 < 30 ms）立即上屏并绑定基础编辑响应；后台工作线程异步执行完整 RAW 解码，就绪后无缝热替换底层纹理（保持当前缩放/平移与已调参数不丢、不闪屏）。

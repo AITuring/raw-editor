@@ -23,7 +23,9 @@ pub struct LoadImageResult {
 
 mod source_decode;
 
-use source_decode::load_base_image_from_bytes_with_exif_persistence;
+use source_decode::{
+    extract_fast_embedded_preview, load_base_image_from_bytes_with_exif_persistence,
+};
 #[cfg(test)]
 use source_decode::read_embedded_icc;
 pub use source_decode::{
@@ -195,6 +197,65 @@ pub async fn load_image(
         exif: exif_data,
         is_raw,
     })
+}
+
+const FAST_EMBEDDED_PREVIEW_MAX_EDGE: u32 = 1920;
+
+#[tauri::command]
+pub async fn load_fast_embedded_preview(
+    path: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<tauri::ipc::Response, String> {
+    let (source_path, _) = parse_virtual_path(&path);
+    let source_path_str = source_path.to_string_lossy().to_string();
+
+    if !is_raw_file(&source_path_str) || crate::file_management::is_cloud_placeholder(&source_path) {
+        return Ok(tauri::ipc::Response::new(Vec::new()));
+    }
+
+    let already_cached = state
+        .decoded_image_cache
+        .lock()
+        .unwrap()
+        .get(&source_path_str)
+        .is_some();
+    if already_cached {
+        return Ok(tauri::ipc::Response::new(Vec::new()));
+    }
+
+    let bytes_result = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let preview = match read_file_mapped(Path::new(&source_path_str)) {
+            Ok(mmap) => extract_fast_embedded_preview(&mmap, &source_path_str),
+            Err(_) => fs::read(&source_path_str)
+                .ok()
+                .and_then(|bytes| extract_fast_embedded_preview(&bytes, &source_path_str)),
+        };
+
+        let Some(img) = preview else {
+            return Ok(Vec::new());
+        };
+
+        let (w, h) = img.dimensions();
+        let resized = if w.max(h) > FAST_EMBEDDED_PREVIEW_MAX_EDGE {
+            img.resize(
+                FAST_EMBEDDED_PREVIEW_MAX_EDGE,
+                FAST_EMBEDDED_PREVIEW_MAX_EDGE,
+                image::imageops::FilterType::Triangle,
+            )
+        } else {
+            img
+        };
+
+        let rgb = resized.to_rgb8();
+        crate::color_management::srgb_preview_encoder(mozjpeg_rs::Preset::BaselineFastest)
+            .quality(82)
+            .encode_rgb(rgb.as_raw(), rgb.width(), rgb.height())
+            .map_err(|error| format!("Failed to encode fast embedded preview: {error}"))
+    })
+    .await
+    .map_err(|error| format!("Fast embedded preview task failed: {error}"))??;
+
+    Ok(tauri::ipc::Response::new(bytes_result))
 }
 
 const MAX_NEIGHBOR_PREFETCH_COUNT: usize = 3;

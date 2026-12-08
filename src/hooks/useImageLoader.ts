@@ -6,6 +6,7 @@ import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { Invokes } from '../components/ui/AppProperties';
 import { INITIAL_ADJUSTMENTS, normalizeLoadedAdjustments } from '../utils/adjustments';
+import { createImageObjectUrl, revokeImageObjectUrlLater } from '../utils/imageObjectUrl';
 import { BASIC_MODE } from '../basic/runtime';
 
 export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
@@ -55,8 +56,33 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
         }
       };
 
+      let provisionalPreviewUrl: string | null = null;
+      const loadProvisionalPreview = async () => {
+        try {
+          const buffer = await invoke<ArrayBuffer>(Invokes.LoadFastEmbeddedPreview, {
+            path: selectedImage.path,
+          });
+          if (!isEffectActive || !buffer || buffer.byteLength === 0) return;
+          const currentState = useEditorStore.getState();
+          if (currentState.selectedImage?.path !== selectedImage.path || currentState.selectedImage?.isReady) {
+            return;
+          }
+          const nextUrl = createImageObjectUrl(buffer, 'image/jpeg');
+          if (!nextUrl) return;
+          const prevUrl = currentState.finalPreviewUrl;
+          provisionalPreviewUrl = nextUrl;
+          setEditor({ finalPreviewUrl: nextUrl });
+          if (prevUrl && prevUrl !== nextUrl) {
+            revokeImageObjectUrlLater(prevUrl);
+          }
+        } catch {
+          // Best-effort fast embedded preview; full RAW decode continues unaffected.
+        }
+      };
+
       const loadFullImageData = async () => {
         try {
+          void loadProvisionalPreview();
           let loadImageResult: any;
           let lastError: unknown = null;
 
@@ -160,6 +186,10 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
 
       return () => {
         isEffectActive = false;
+        if (provisionalPreviewUrl) {
+          revokeImageObjectUrlLater(provisionalPreviewUrl);
+          provisionalPreviewUrl = null;
+        }
       };
     }
   }, [

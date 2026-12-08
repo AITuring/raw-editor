@@ -329,6 +329,16 @@ pub(super) fn embedded_preview_fallback(bytes: &[u8], path: &str) -> Option<Dyna
     })
 }
 
+pub(super) fn extract_fast_embedded_preview(
+    bytes: &[u8],
+    path_for_ext_check: &str,
+) -> Option<DynamicImage> {
+    if !is_raw_file(path_for_ext_check) {
+        return None;
+    }
+    safe_embedded_preview_fallback(bytes, path_for_ext_check)
+}
+
 pub(super) fn safe_embedded_preview_fallback(bytes: &[u8], path: &str) -> Option<DynamicImage> {
     match panic::catch_unwind(panic::AssertUnwindSafe(|| {
         embedded_preview_fallback(bytes, path)
