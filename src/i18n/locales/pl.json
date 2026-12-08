@@ -558,6 +558,10 @@
         "useBasicInpaint": "Użyj podstawowego inpaintingu"
       }
     },
+    "compare": {
+      "after": "Po",
+      "before": "Przed"
+    },
     "crop": {
       "angleLabel": "Kąt",
       "aspectRatioHeading": "Proporcje",
@@ -905,6 +909,7 @@
         "showEdited": "Pokaż po edycji (B)",
         "showOriginal": "Pokaż oryginał (B)",
         "shutterSpeed": "Czas otwarcia migawki",
+        "splitCompare": "Porównanie podzielone (Y)",
         "undo": "Cofnij (Ctrl+Z) lub Historia (Prawy przycisk)"
       },
       "vc": "VC"

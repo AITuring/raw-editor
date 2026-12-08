@@ -558,6 +558,10 @@
         "useBasicInpaint": "Использовать простое восстановление"
       }
     },
+    "compare": {
+      "after": "После",
+      "before": "До"
+    },
     "crop": {
       "angleLabel": "Угол",
       "aspectRatioHeading": "Соотношение сторон",
@@ -905,6 +909,7 @@
         "showEdited": "Показать измененное (B)",
         "showOriginal": "Показать оригинал (B)",
         "shutterSpeed": "Выдержка",
+        "splitCompare": "Раздельное сравнение (Y)",
         "undo": "Отменить (Ctrl+Z) или история (правый клик)"
       },
       "vc": "ВК"

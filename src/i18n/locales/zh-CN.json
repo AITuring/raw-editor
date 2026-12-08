@@ -516,6 +516,10 @@
         "useBasicInpaint": "使用基础图像修复"
       }
     },
+    "compare": {
+      "after": "编辑后",
+      "before": "原图"
+    },
     "crop": {
       "angleLabel": "角度",
       "aspectRatioHeading": "宽高比",
@@ -872,6 +876,7 @@
         "showEdited": "显示编辑后（B）",
         "showOriginal": "显示原始（B）",
         "shutterSpeed": "快门速度",
+        "splitCompare": "左右分屏对比 (Y)",
         "undo": "撤销（Ctrl+Z）或历史记录（右键单击）"
       },
       "vc": "VC"

@@ -538,6 +538,10 @@
         "useBasicInpaint": "Utiliser l'inpainting simple"
       }
     },
+    "compare": {
+      "after": "Après",
+      "before": "Avant"
+    },
     "crop": {
       "angleLabel": "Angle",
       "aspectRatioHeading": "Rapport d'aspect",
@@ -884,6 +888,7 @@
         "showEdited": "Afficher l'image modifiée (B)",
         "showOriginal": "Afficher l'original (B)",
         "shutterSpeed": "Vitesse d'obturation",
+        "splitCompare": "Comparaison scindée (Y)",
         "undo": "Annuler (Ctrl+Z) ou Historique (Clic-droit)"
       },
       "vc": "CV"

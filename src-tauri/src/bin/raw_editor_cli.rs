@@ -1,5 +1,6 @@
-//! Headless CLI for inspecting RAW/DCP files and running batch RAW development
-//! (`ARCH.2` / `QA.2` general RAW regression runner).
+//! Headless CLI & MCP (Model Context Protocol) JSON-RPC 2.0 stdio server
+//! for inspecting RAW/DCP files, developing single or batch RAW folders, and
+//! collaborating with AI agents (`ARCH.2` / `QA.2`).
 
 use image::GenericImageView;
 use mozjpeg_rs::Preset;
@@ -7,23 +8,27 @@ use raw_editor_lib::{
     apply_cpu_default_raw_processing, dcp_profile, develop_raw_image_with_dcp,
     estimate_as_shot_temperature, is_raw_file, read_exif_data, srgb_preview_encoder,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
+use walkdir::WalkDir;
 
 fn print_usage() {
     eprintln!(
         "Usage:
   raw-editor-cli inspect <image_path>
   raw-editor-cli dcp-info <dcp_path>
-  raw-editor-cli develop <input_path> <output_jpg_path> [--dcp <dcp_path>] [--highlight-compression <f32>] [--quality <u8>] [--max-edge <u32>]"
+  raw-editor-cli develop <input_path> <output_jpg_path> [--dcp <dcp_path>] [--highlight-compression <f32>] [--quality <u8>] [--max-edge <u32>]
+  raw-editor-cli batch <input_dir> <output_dir> [--dcp <dcp_path>] [--highlight-compression <f32>] [--quality <u8>] [--max-edge <u32>] [--recursive]
+  raw-editor-cli mcp"
     );
 }
 
-fn cmd_inspect(path_str: &str) -> Result<(), String> {
+fn inspect_image_json(path_str: &str) -> Result<Value, String> {
     let bytes = fs::read(path_str).map_err(|e| format!("Failed to read '{path_str}': {e}"))?;
     let is_raw = is_raw_file(path_str);
     let exif = read_exif_data(path_str, &bytes);
@@ -33,82 +38,35 @@ fn cmd_inspect(path_str: &str) -> Result<(), String> {
         None
     };
 
-    let payload = json!({
+    Ok(json!({
         "path": path_str,
         "bytes": bytes.len(),
         "isRaw": is_raw,
         "estimatedAsShotKelvin": estimated_kelvin,
         "exif": exif,
-    });
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
-    );
-    Ok(())
+    }))
 }
 
-fn cmd_dcp_info(path_str: &str) -> Result<(), String> {
+fn dcp_info_json(path_str: &str) -> Result<Value, String> {
     let profile = dcp_profile::load_dcp_file(Path::new(path_str))?;
-    let summary = profile.summary();
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?
-    );
-    Ok(())
+    serde_json::to_value(profile.summary()).map_err(|e| e.to_string())
 }
 
-fn cmd_develop(args: &[String]) -> Result<(), String> {
-    if args.len() < 2 {
-        return Err("develop requires <input_path> <output_jpg_path>".to_string());
-    }
-    let input_path = &args[0];
-    let output_path = &args[1];
-    let mut dcp_path: Option<String> = None;
-    let mut highlight_compression: f32 = 2.5;
-    let mut quality: u8 = 92;
-    let mut max_edge: Option<u32> = None;
+struct DevelopOptions {
+    dcp_path: Option<String>,
+    highlight_compression: f32,
+    quality: u8,
+    max_edge: Option<u32>,
+}
 
-    let mut i = 2;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--dcp" => {
-                i += 1;
-                dcp_path = Some(args.get(i).ok_or("Missing value for --dcp")?.clone());
-            }
-            "--highlight-compression" => {
-                i += 1;
-                let raw = args
-                    .get(i)
-                    .ok_or("Missing value for --highlight-compression")?;
-                highlight_compression = raw
-                    .parse::<f32>()
-                    .map_err(|_| format!("Invalid --highlight-compression: {raw}"))?;
-            }
-            "--quality" => {
-                i += 1;
-                let raw = args.get(i).ok_or("Missing value for --quality")?;
-                quality = raw
-                    .parse::<u8>()
-                    .map_err(|_| format!("Invalid --quality: {raw}"))?
-                    .clamp(1, 100);
-            }
-            "--max-edge" => {
-                i += 1;
-                let raw = args.get(i).ok_or("Missing value for --max-edge")?;
-                max_edge = Some(
-                    raw.parse::<u32>()
-                        .map_err(|_| format!("Invalid --max-edge: {raw}"))?
-                        .max(64),
-                );
-            }
-            other => return Err(format!("Unknown flag: {other}")),
-        }
-        i += 1;
-    }
-
+fn develop_one_json(
+    input_path: &str,
+    output_path: &str,
+    options: &DevelopOptions,
+) -> Result<Value, String> {
     let started = Instant::now();
     let bytes = fs::read(input_path).map_err(|e| format!("Failed to read '{input_path}': {e}"))?;
-    let loaded_dcp = match &dcp_path {
+    let loaded_dcp = match &options.dcp_path {
         Some(path) => Some(dcp_profile::load_dcp_file(Path::new(path))?),
         None => None,
     };
@@ -117,7 +75,7 @@ fn cmd_develop(args: &[String]) -> Result<(), String> {
         let mut linear = develop_raw_image_with_dcp(
             &bytes,
             false,
-            highlight_compression,
+            options.highlight_compression,
             "auto".to_string(),
             loaded_dcp.as_ref(),
             None,
@@ -130,7 +88,7 @@ fn cmd_develop(args: &[String]) -> Result<(), String> {
     };
 
     let (orig_w, orig_h) = image.dimensions();
-    if let Some(limit) = max_edge
+    if let Some(limit) = options.max_edge
         && orig_w.max(orig_h) > limit
     {
         image = image.resize(limit, limit, image::imageops::FilterType::Lanczos3);
@@ -152,7 +110,7 @@ fn cmd_develop(args: &[String]) -> Result<(), String> {
     }
 
     let jpeg_bytes = srgb_preview_encoder(Preset::BaselineFastest)
-        .quality(quality)
+        .quality(options.quality)
         .encode_rgb(rgb8.as_raw(), out_w, out_h)
         .map_err(|e| format!("JPEG encode failed: {e}"))?;
 
@@ -164,10 +122,10 @@ fn cmd_develop(args: &[String]) -> Result<(), String> {
     fs::write(output_path, &jpeg_bytes)
         .map_err(|e| format!("Failed to write '{output_path}': {e}"))?;
 
-    let report = json!({
+    Ok(json!({
         "input": input_path,
         "output": output_path,
-        "dcp": dcp_path,
+        "dcp": options.dcp_path,
         "sourceDimensions": [orig_w, orig_h],
         "outputDimensions": [out_w, out_h],
         "outputBytes": jpeg_bytes.len(),
@@ -178,11 +136,327 @@ fn cmd_develop(args: &[String]) -> Result<(), String> {
             sum[2] / (total_pixels as f64),
         ],
         "clippedHighRatio": (clipped_high as f64) / (total_pixels as f64),
+    }))
+}
+
+fn parse_develop_flags(args: &[String]) -> Result<(DevelopOptions, bool), String> {
+    let mut options = DevelopOptions {
+        dcp_path: None,
+        highlight_compression: 2.5,
+        quality: 92,
+        max_edge: None,
+    };
+    let mut recursive = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--dcp" => {
+                i += 1;
+                options.dcp_path = Some(args.get(i).ok_or("Missing value for --dcp")?.clone());
+            }
+            "--highlight-compression" => {
+                i += 1;
+                let raw = args
+                    .get(i)
+                    .ok_or("Missing value for --highlight-compression")?;
+                options.highlight_compression = raw
+                    .parse::<f32>()
+                    .map_err(|_| format!("Invalid --highlight-compression: {raw}"))?;
+            }
+            "--quality" => {
+                i += 1;
+                let raw = args.get(i).ok_or("Missing value for --quality")?;
+                options.quality = raw
+                    .parse::<u8>()
+                    .map_err(|_| format!("Invalid --quality: {raw}"))?
+                    .clamp(1, 100);
+            }
+            "--max-edge" => {
+                i += 1;
+                let raw = args.get(i).ok_or("Missing value for --max-edge")?;
+                options.max_edge = Some(
+                    raw.parse::<u32>()
+                        .map_err(|_| format!("Invalid --max-edge: {raw}"))?
+                        .max(64),
+                );
+            }
+            "--recursive" => {
+                recursive = true;
+            }
+            other => return Err(format!("Unknown flag: {other}")),
+        }
+        i += 1;
+    }
+
+    Ok((options, recursive))
+}
+
+fn is_supported_batch_input(path: &Path) -> bool {
+    if is_raw_file(path) {
+        return true;
+    }
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .as_deref(),
+        Some("jpg" | "jpeg" | "png" | "tif" | "tiff" | "webp")
+    )
+}
+
+fn cmd_batch(args: &[String]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err("batch requires <input_dir> <output_dir>".to_string());
+    }
+    let input_dir = Path::new(&args[0]);
+    let output_dir = Path::new(&args[1]);
+    let (options, recursive) = parse_develop_flags(&args[2..])?;
+
+    if !input_dir.is_dir() {
+        return Err(format!(
+            "Input directory does not exist: {}",
+            input_dir.display()
+        ));
+    }
+    fs::create_dir_all(output_dir).map_err(|e| {
+        format!(
+            "Failed to create output dir '{}': {e}",
+            output_dir.display()
+        )
+    })?;
+
+    let walker = if recursive {
+        WalkDir::new(input_dir)
+    } else {
+        WalkDir::new(input_dir).max_depth(1)
+    };
+
+    let mut inputs: Vec<PathBuf> = walker
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file() && is_supported_batch_input(e.path()))
+        .map(|e| e.into_path())
+        .collect();
+    inputs.sort();
+
+    let batch_started = Instant::now();
+    let mut succeeded = Vec::new();
+    let mut failed = Vec::new();
+
+    for path in &inputs {
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("output");
+        let out_file = output_dir.join(format!("{stem}.jpg"));
+        match develop_one_json(
+            &path.to_string_lossy(),
+            &out_file.to_string_lossy(),
+            &options,
+        ) {
+            Ok(report) => succeeded.push(report),
+            Err(error) => failed.push(json!({
+                "input": path.to_string_lossy(),
+                "error": error,
+            })),
+        }
+    }
+
+    let summary = json!({
+        "inputDir": input_dir.to_string_lossy(),
+        "outputDir": output_dir.to_string_lossy(),
+        "totalFiles": inputs.len(),
+        "succeededCount": succeeded.len(),
+        "failedCount": failed.len(),
+        "elapsedMs": batch_started.elapsed().as_millis(),
+        "succeeded": succeeded,
+        "failed": failed,
     });
     println!(
         "{}",
-        serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
+        serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?
     );
+    Ok(())
+}
+
+fn handle_mcp_request(req: &Value) -> Option<Value> {
+    let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+    let id = req.get("id").cloned();
+
+    // JSON-RPC notifications (no `id`) do not receive a response.
+    if method.starts_with("notifications/") || id.is_none() {
+        return None;
+    }
+    let id_val = id.unwrap();
+
+    let result: Result<Value, (i64, String)> = match method {
+        "initialize" => Ok(json!({
+            "protocolVersion": "2024-11-05",
+            "capabilities": {
+                "tools": {}
+            },
+            "serverInfo": {
+                "name": "raw-editor-cli",
+                "version": env!("CARGO_PKG_VERSION")
+            }
+        })),
+        "tools/list" => Ok(json!({
+            "tools": [
+                {
+                    "name": "inspect_image",
+                    "description": "Inspect a RAW or raster photo's EXIF metadata and estimated as-shot Kelvin temperature.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "path": { "type": "string", "description": "Absolute path to the image file." }
+                        },
+                        "required": ["path"]
+                    }
+                },
+                {
+                    "name": "inspect_dcp",
+                    "description": "Inspect an Adobe .dcp camera profile's illuminants, matrices, HueSatMap, and tone curve.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "path": { "type": "string", "description": "Absolute path to the .dcp file." }
+                        },
+                        "required": ["path"]
+                    }
+                },
+                {
+                    "name": "develop_raw",
+                    "description": "Develop a RAW or raster image headlessly into an sRGB ICC-tagged JPEG with optional .dcp profile.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "inputPath": { "type": "string" },
+                            "outputPath": { "type": "string" },
+                            "dcpPath": { "type": "string" },
+                            "highlightCompression": { "type": "number" },
+                            "quality": { "type": "integer" },
+                            "maxEdge": { "type": "integer" }
+                        },
+                        "required": ["inputPath", "outputPath"]
+                    }
+                }
+            ]
+        })),
+        "tools/call" => {
+            let params = req.get("params").cloned().unwrap_or(Value::Null);
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or(Value::Null);
+            let tool_res = match name {
+                "inspect_image" => args
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "Missing required argument 'path'".to_string())
+                    .and_then(inspect_image_json),
+                "inspect_dcp" => args
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "Missing required argument 'path'".to_string())
+                    .and_then(dcp_info_json),
+                "develop_raw" => {
+                    let input = args
+                        .get("inputPath")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| "Missing required argument 'inputPath'".to_string());
+                    let output = args
+                        .get("outputPath")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| "Missing required argument 'outputPath'".to_string());
+                    match (input, output) {
+                        (Ok(inp), Ok(outp)) => {
+                            let options = DevelopOptions {
+                                dcp_path: args
+                                    .get("dcpPath")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string),
+                                highlight_compression: args
+                                    .get("highlightCompression")
+                                    .and_then(Value::as_f64)
+                                    .unwrap_or(2.5)
+                                    as f32,
+                                quality: args
+                                    .get("quality")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(92)
+                                    .clamp(1, 100) as u8,
+                                max_edge: args
+                                    .get("maxEdge")
+                                    .and_then(Value::as_u64)
+                                    .map(|v| (v as u32).max(64)),
+                            };
+                            develop_one_json(inp, outp, &options)
+                        }
+                        (Err(e), _) | (_, Err(e)) => Err(e),
+                    }
+                }
+                other => Err(format!("Unknown MCP tool: {other}")),
+            };
+            match tool_res {
+                Ok(payload) => Ok(json!({
+                    "content": [{
+                        "type": "text",
+                        "text": serde_json::to_string_pretty(&payload).unwrap_or_default()
+                    }],
+                    "isError": false
+                })),
+                Err(msg) => Ok(json!({
+                    "content": [{
+                        "type": "text",
+                        "text": msg
+                    }],
+                    "isError": true
+                })),
+            }
+        }
+        other => Err((-32601, format!("Method not found: {other}"))),
+    };
+
+    Some(match result {
+        Ok(res) => json!({
+            "jsonrpc": "2.0",
+            "id": id_val,
+            "result": res
+        }),
+        Err((code, message)) => json!({
+            "jsonrpc": "2.0",
+            "id": id_val,
+            "error": { "code": code, "message": message }
+        }),
+    })
+}
+
+fn cmd_mcp() -> Result<(), String> {
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+    for line_res in stdin.lock().lines() {
+        let line = line_res.map_err(|e| format!("MCP stdin read error: {e}"))?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let parsed: Value = match serde_json::from_str(trimmed) {
+            Ok(v) => v,
+            Err(err) => {
+                let err_resp = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": { "code": -32700, "message": format!("Parse error: {err}") }
+                });
+                writeln!(stdout, "{err_resp}").map_err(|e| e.to_string())?;
+                stdout.flush().map_err(|e| e.to_string())?;
+                continue;
+            }
+        };
+        if let Some(response) = handle_mcp_request(&parsed) {
+            writeln!(stdout, "{response}").map_err(|e| e.to_string())?;
+            stdout.flush().map_err(|e| e.to_string())?;
+        }
+    }
     Ok(())
 }
 
@@ -195,14 +469,42 @@ fn main() -> ExitCode {
 
     let result = match cmd {
         "inspect" => match args.get(1) {
-            Some(path) => cmd_inspect(path),
+            Some(path) => inspect_image_json(path).and_then(|v| {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
+                );
+                Ok(())
+            }),
             None => Err("inspect requires <image_path>".to_string()),
         },
         "dcp-info" => match args.get(1) {
-            Some(path) => cmd_dcp_info(path),
+            Some(path) => dcp_info_json(path).and_then(|v| {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
+                );
+                Ok(())
+            }),
             None => Err("dcp-info requires <dcp_path>".to_string()),
         },
-        "develop" => cmd_develop(&args[1..]),
+        "develop" => {
+            if args.len() < 3 {
+                Err("develop requires <input_path> <output_jpg_path>".to_string())
+            } else {
+                parse_develop_flags(&args[3..]).and_then(|(opts, _)| {
+                    develop_one_json(&args[1], &args[2], &opts).and_then(|v| {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
+                        );
+                        Ok(())
+                    })
+                })
+            }
+        }
+        "batch" => cmd_batch(&args[1..]),
+        "mcp" => cmd_mcp(),
         "-h" | "--help" | "help" => {
             print_usage();
             return ExitCode::SUCCESS;
@@ -216,5 +518,41 @@ fn main() -> ExitCode {
             eprintln!("raw-editor-cli error: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod mcp_tests {
+    use super::*;
+
+    #[test]
+    fn mcp_initialize_and_tools_list_return_valid_jsonrpc() {
+        let init = handle_mcp_request(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {}
+        }))
+        .expect("initialize response");
+        assert_eq!(init["id"], 1);
+        assert_eq!(init["result"]["protocolVersion"], "2024-11-05");
+
+        let list = handle_mcp_request(&json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/list"
+        }))
+        .expect("tools/list response");
+        let tools = list["result"]["tools"].as_array().expect("tools array");
+        assert_eq!(tools.len(), 3);
+    }
+
+    #[test]
+    fn mcp_notifications_produce_no_response() {
+        let notif = handle_mcp_request(&json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized"
+        }));
+        assert!(notif.is_none());
     }
 }

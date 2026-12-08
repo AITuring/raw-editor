@@ -516,6 +516,10 @@
         "useBasicInpaint": "使用基礎影像修復"
       }
     },
+    "compare": {
+      "after": "編輯後",
+      "before": "原圖"
+    },
     "crop": {
       "angleLabel": "角度",
       "aspectRatioHeading": "寬高比",
@@ -872,6 +876,7 @@
         "showEdited": "顯示編輯後（B）",
         "showOriginal": "顯示原始（B）",
         "shutterSpeed": "快門速度",
+        "splitCompare": "左右分割對比 (Y)",
         "undo": "復原（Ctrl+Z）或歷史記錄（右鍵單擊）"
       },
       "vc": "VC"

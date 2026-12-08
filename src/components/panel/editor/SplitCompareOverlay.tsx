@@ -1,0 +1,108 @@
+import { useCallback, useRef } from 'react';
+import { MoveHorizontal } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { RenderSize } from '../../../hooks/useImageRenderSize';
+
+interface SplitCompareOverlayProps {
+  visible: boolean;
+  originalUrl: string | null;
+  position: number;
+  imageRenderSize: RenderSize;
+  onPositionChange(nextPosition: number): void;
+}
+
+export default function SplitCompareOverlay({
+  visible,
+  originalUrl,
+  position,
+  imageRenderSize,
+  onPositionChange,
+}: SplitCompareOverlayProps) {
+  const { t } = useTranslation();
+  const frameRef = useRef<HTMLDivElement>(null);
+  const draggingRef = useRef(false);
+
+  const updateFromClientX = useCallback(
+    (clientX: number) => {
+      const rect = frameRef.current?.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const pct = ((clientX - rect.left) / rect.width) * 100;
+      onPositionChange(Math.min(98, Math.max(2, Math.round(pct * 10) / 10)));
+    },
+    [onPositionChange],
+  );
+
+  if (!visible || !originalUrl || imageRenderSize.width <= 0 || imageRenderSize.height <= 0) {
+    return null;
+  }
+
+  const clamped = Math.min(98, Math.max(2, position));
+
+  return (
+    <div
+      ref={frameRef}
+      className="pointer-events-none absolute z-30 select-none"
+      style={{
+        width: `${imageRenderSize.width}px`,
+        height: `${imageRenderSize.height}px`,
+      }}
+    >
+      <img
+        alt={t('editor.compare.before')}
+        className="pointer-events-none h-full w-full object-contain"
+        draggable={false}
+        src={originalUrl}
+        style={{
+          clipPath: `inset(0 ${100 - clamped}% 0 0)`,
+        }}
+      />
+
+      <span className="pointer-events-none absolute left-3 top-3 rounded bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-xs">
+        {t('editor.compare.before')}
+      </span>
+      <span className="pointer-events-none absolute right-3 top-3 rounded bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-xs">
+        {t('editor.compare.after')}
+      </span>
+
+      <div
+        aria-label={t('editor.toolbar.tooltips.splitCompare')}
+        aria-valuemax={98}
+        aria-valuemin={2}
+        aria-valuenow={Math.round(clamped)}
+        className="pointer-events-auto absolute inset-y-0 -ml-3 flex w-6 cursor-ew-resize items-center justify-center"
+        onDoubleClick={(event) => {
+          event.stopPropagation();
+          onPositionChange(50);
+        }}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          event.preventDefault();
+          draggingRef.current = true;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          updateFromClientX(event.clientX);
+        }}
+        onPointerMove={(event) => {
+          if (!draggingRef.current) return;
+          event.stopPropagation();
+          updateFromClientX(event.clientX);
+        }}
+        onPointerUp={(event) => {
+          if (!draggingRef.current) return;
+          event.stopPropagation();
+          draggingRef.current = false;
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+          }
+        }}
+        role="slider"
+        style={{ left: `${clamped}%` }}
+        tabIndex={0}
+      >
+        <div className="h-full w-[1.5px] bg-white/90 shadow-[0_0_4px_rgba(0,0,0,0.8)]" />
+        <div className="absolute flex h-7 w-7 items-center justify-center rounded-full border border-white/80 bg-black/75 text-white shadow-md">
+          <MoveHorizontal aria-hidden="true" size={14} strokeWidth={2} />
+        </div>
+      </div>
+    </div>
+  );
+}

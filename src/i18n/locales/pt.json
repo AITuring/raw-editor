@@ -538,6 +538,10 @@
         "useBasicInpaint": "Usar preenchimento básico"
       }
     },
+    "compare": {
+      "after": "Depois",
+      "before": "Antes"
+    },
     "crop": {
       "angleLabel": "Ângulo",
       "aspectRatioHeading": "Proporção de Tela",
@@ -884,6 +888,7 @@
         "showEdited": "Mostrar Editado (B)",
         "showOriginal": "Mostrar Original (B)",
         "shutterSpeed": "Velocidade do Obturador",
+        "splitCompare": "Comparação dividida (Y)",
         "undo": "Desfazer (Ctrl+Z) ou Histórico (Botão Direito)"
       },
       "vc": "CV"

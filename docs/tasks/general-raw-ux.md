@@ -163,7 +163,7 @@
     - 完成“基础影调 + 镜头校正 + 透视拉直 + 降噪 + 裁剪 + 导出”全流程无需打开任何编辑类 Modal；
     - 所有面板参数统一走 `sidecar-v1` 撤销/重做栈。
 
-- [ ] **UX.5 画布直觉工具与高频快捷键补齐**
+- [ ] **UX.5 画布直觉工具与高频快捷键补齐**（已合入 `J` 键溢出警告、`\` 原图对比与 `Y` 键可拖动左右分屏实时对比 `SplitCompareOverlay`；曲线/HSL 画布直拖 TAT 待续）
   - **涉及文件**：`src/components/panel/editor/EditorToolbar.tsx`、`src/components/panel/editor/ImageCanvas.tsx`、`src/components/adjustments/Curves.tsx`、`src/components/adjustments/Color.tsx`、`src/components/panel/DevelopHistogram.tsx`
   - **改造方案**：
     1. **白平衡吸管（`W`）**：画布悬浮显示 5×5 像素 RGB 放大镜，点击自动计算中性灰色温/色调。
@@ -230,7 +230,7 @@
   - **改造方案**：引入本地 SQLite WAL 数据库存储图库元数据、EXIF 索引、缩略图缓存映射与非破坏性分支历史（支持 Git 式多版本对比），同时保留标准 `sidecar-v1` JSON / XMP 的双向导出同步能力。
   - **验收标准**：10,000 张照片目录启动加载与多条件筛选响应 ≤ 100 ms，异常断电不丢编辑记录。
 
-- [ ] **ARCH.2 开放 `raw-editor-cli` 与 MCP 协作接口**（已落地独立无头二进制 `src-tauri/src/bin/raw_editor_cli.rs`，支持 `inspect` / `dcp-info` / `develop` 子命令；完整 sidecar GPU 渲染与 MCP Worker 待续）
+- [ ] **ARCH.2 开放 `raw-editor-cli` 与 MCP 协作接口**（已落地 `raw_editor_cli` 的 `inspect` / `dcp-info` / `develop` / `batch` 批量目录开发与标准 MCP JSON-RPC 2.0 stdio 服务及单测；完整 sidecar GPU 渲染待续）
   - **涉及文件**：`src-tauri/src/bin/raw_editor_cli.rs`、`docs/cli-mcp-reference.md`
   - **改造方案**：复用核心 Rust/GPU 引擎封装无头命令行工具与持久化 MCP Worker，暴露“加载 RAW → 读取 EXIF/直方图 → 应用参数/预设/色卡校准 → 渲染预览/导出”标准接口，方便批量脚本与 AI Agent 协同修图及自动化测试。
   - **验收标准**：CLI 与 GUI 消费同一份 `sidecar-v1` 输出逐像素一致（误差 ≤ 1 LSB）。

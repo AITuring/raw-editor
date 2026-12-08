@@ -518,6 +518,10 @@
         "useBasicInpaint": "Einfaches Reparieren verwenden"
       }
     },
+    "compare": {
+      "after": "Nachher",
+      "before": "Vorher"
+    },
     "crop": {
       "angleLabel": "Winkel",
       "aspectRatioHeading": "Seitenverhältnis",
@@ -863,6 +867,7 @@
         "showEdited": "Bearbeitet anzeigen (B)",
         "showOriginal": "Original anzeigen (B)",
         "shutterSpeed": "Verschlusszeit",
+        "splitCompare": "Vorher/Nachher teilen (Y)",
         "undo": "Rückgängig (Strg+Z) oder Verlauf (Rechtsklick)"
       },
       "vc": "VK"

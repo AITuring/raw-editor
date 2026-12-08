@@ -516,6 +516,10 @@
         "useBasicInpaint": "기본 인페인팅 사용"
       }
     },
+    "compare": {
+      "after": "보정",
+      "before": "원본"
+    },
     "crop": {
       "angleLabel": "각도",
       "aspectRatioHeading": "종횡비",
@@ -861,6 +865,7 @@
         "showEdited": "편집본 표시 (B)",
         "showOriginal": "원본 표시 (B)",
         "shutterSpeed": "셔터 속도",
+        "splitCompare": "전후 분할 비교 (Y)",
         "undo": "실행 취소 (Ctrl+Z) 또는 기록 (우클릭)"
       },
       "vc": "VC"

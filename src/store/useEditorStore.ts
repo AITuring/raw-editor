@@ -49,6 +49,8 @@ interface EditorState {
   transformedOriginalUrl: string | null;
   interactivePatch: InteractivePatch | null;
   showOriginal: boolean;
+  splitCompare: boolean;
+  splitComparePosition: number;
 
   // Analytics
   histogram: ChannelConfig | null;
@@ -121,6 +123,8 @@ export const useEditorStore = create<EditorState>((set) => ({
   uncroppedAdjustedPreviewUrl: null,
   isCropPreviewUpdating: false,
   showOriginal: false,
+  splitCompare: false,
+  splitComparePosition: 50,
   histogram: null,
   waveform: null,
   isWaveformVisible: true,
@@ -212,6 +216,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       adjustments: initialState,
       snapshots: [],
       activeSnapshotId: null,
+      splitCompare: false,
     }),
 
   goToHistoryIndex: (index) =>

@@ -516,6 +516,10 @@
         "useBasicInpaint": "簡易インペインティングを使用"
       }
     },
+    "compare": {
+      "after": "補正後",
+      "before": "補正前"
+    },
     "crop": {
       "angleLabel": "角度",
       "aspectRatioHeading": "アスペクト比",
@@ -861,6 +865,7 @@
         "showEdited": "編集後を表示 (B)",
         "showOriginal": "オリジナルを表示 (B)",
         "shutterSpeed": "シャッタースピード",
+        "splitCompare": "前後分割比較 (Y)",
         "undo": "元に戻す (Ctrl+Z) または履歴 (右クリック)"
       },
       "vc": "仮想"

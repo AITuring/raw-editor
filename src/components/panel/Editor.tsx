@@ -15,6 +15,7 @@ import {
 } from '../../utils/cropUtils';
 import EditorToolbar from './editor/EditorToolbar';
 import ImageCanvas from './editor/ImageCanvas';
+import SplitCompareOverlay from './editor/SplitCompareOverlay';
 import PreviewNavigator from './editor/PreviewNavigator';
 import { ScreenSpacePreview } from '../preview';
 import { Mask, SubMask, isStrokeCleanup } from './right/Masks';
@@ -92,6 +93,8 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const transformedOriginalUrl = useEditorStore((s) => s.transformedOriginalUrl);
   const interactivePatch = useEditorStore((s) => s.interactivePatch);
   const showOriginal = useEditorStore((s) => s.showOriginal);
+  const splitCompare = useEditorStore((s) => s.splitCompare);
+  const splitComparePosition = useEditorStore((s) => s.splitComparePosition);
   const isSliderDragging = useEditorStore((s) => s.isSliderDragging);
   const targetZoom = useEditorStore((s) => s.zoom);
   const originalSize = useEditorStore((s) => s.originalSize);
@@ -207,7 +210,12 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   );
 
   const toggleShowOriginal = useCallback(
-    () => setEditor((state) => ({ showOriginal: !state.showOriginal })),
+    () => setEditor((state) => ({ showOriginal: !state.showOriginal, splitCompare: false })),
+    [setEditor],
+  );
+
+  const toggleSplitCompare = useCallback(
+    () => setEditor((state) => ({ splitCompare: !state.splitCompare, showOriginal: false })),
     [setEditor],
   );
 
@@ -2299,9 +2307,11 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
           onRedo={redo}
           onToggleFullScreen={handleToggleFullScreen}
           onToggleShowOriginal={toggleShowOriginal}
+          onToggleSplitCompare={toggleSplitCompare}
           onUndo={undo}
           selectedImage={selectedImage}
           showOriginal={showOriginal}
+          splitCompare={splitCompare}
           adjustmentsHistory={adjustmentsHistory}
           adjustmentsHistoryIndex={adjustmentsHistoryIndex}
           goToAdjustmentsHistoryIndex={goToHistoryIndex}
@@ -2427,6 +2437,13 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
             renderPreviewExternally
             transformState={transformState}
             hasRenderedFirstFrame={hasRenderedFirstFrame}
+          />
+          <SplitCompareOverlay
+            visible={splitCompare && !isCropping}
+            originalUrl={transformedOriginalUrl}
+            position={splitComparePosition}
+            imageRenderSize={imageRenderSize}
+            onPositionChange={(nextPosition) => setEditor({ splitComparePosition: nextPosition })}
           />
         </div>
 

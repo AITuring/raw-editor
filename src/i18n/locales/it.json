@@ -538,6 +538,10 @@
         "useBasicInpaint": "Usa inpainting semplice"
       }
     },
+    "compare": {
+      "after": "Dopo",
+      "before": "Prima"
+    },
     "crop": {
       "angleLabel": "Angolo",
       "aspectRatioHeading": "Proporzioni",
@@ -884,6 +888,7 @@
         "showEdited": "Mostra Modificata (B)",
         "showOriginal": "Mostra Originale (B)",
         "shutterSpeed": "Tempo di Esposizione",
+        "splitCompare": "Confronto diviso (Y)",
         "undo": "Annulla (Ctrl+Z) o Cronologia (Tasto destro)"
       },
       "vc": "CV"

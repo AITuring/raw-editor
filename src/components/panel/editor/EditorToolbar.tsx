@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Eye, EyeOff, Loader2, Maximize, Redo, Sun, Undo } from 'lucide-react';
+import { ArrowLeft, Columns2, Eye, EyeOff, Loader2, Maximize, Redo, Sun, Undo } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 
@@ -22,9 +22,11 @@ interface EditorToolbarProps {
   onRedo(): void;
   onToggleFullScreen(): void;
   onToggleShowOriginal(): void;
+  onToggleSplitCompare(): void;
   onUndo(): void;
   selectedImage: SelectedImage;
   showOriginal: boolean;
+  splitCompare: boolean;
 }
 
 const EditorToolbar = memo(
@@ -41,9 +43,11 @@ const EditorToolbar = memo(
     onRedo,
     onToggleFullScreen,
     onToggleShowOriginal,
+    onToggleSplitCompare,
     onUndo,
     selectedImage,
     showOriginal,
+    splitCompare,
   }: EditorToolbarProps) => {
     const { t } = useTranslation();
     const [isHistoryVisible, setIsHistoryVisible] = useState(false);
@@ -214,6 +218,16 @@ const EditorToolbar = memo(
             ) : (
               <Eye aria-hidden="true" size={17} strokeWidth={1.8} />
             )}
+          </button>
+          <button
+            aria-label={t('editor.toolbar.tooltips.splitCompare')}
+            aria-pressed={splitCompare}
+            className={clsx('editor-command-button', splitCompare && 'is-active')}
+            data-tooltip={t('editor.toolbar.tooltips.splitCompare')}
+            onClick={onToggleSplitCompare}
+            type="button"
+          >
+            <Columns2 aria-hidden="true" size={16} strokeWidth={1.8} />
           </button>
           {!isAndroid && (
             <button

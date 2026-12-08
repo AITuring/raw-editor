@@ -54,6 +54,8 @@ export function useImageProcessing(
   const baseRenderSize = useEditorStore((state) => state.baseRenderSize);
   const originalSize = useEditorStore((state) => state.originalSize);
   const showOriginal = useEditorStore((state) => state.showOriginal);
+  const splitCompare = useEditorStore((state) => state.splitCompare);
+  const needsOriginalPreview = showOriginal || splitCompare;
   const isSliderDragging = useEditorStore((state) => state.isSliderDragging);
   const transformedOriginalUrl = useEditorStore((state) => state.transformedOriginalUrl);
   const setEditor = useEditorStore((state) => state.setEditor);
@@ -662,7 +664,7 @@ export function useImageProcessing(
   useEffect(() => {
     if (
       activeView === 'editor' &&
-      showOriginal &&
+      needsOriginalPreview &&
       selectedImage?.isReady &&
       displaySize.width > 0 &&
       !isSliderDragging
@@ -677,7 +679,7 @@ export function useImageProcessing(
     };
   }, [
     activeView,
-    showOriginal,
+    needsOriginalPreview,
     displaySize.width,
     displaySize.height,
     calculateTargetRes,
@@ -690,14 +692,14 @@ export function useImageProcessing(
   useEffect(() => {
     let isEffectActive = true;
     const generate = async () => {
-      if (activeView === 'editor' && showOriginal && selectedImage?.path && !transformedOriginalUrl) {
+      if (activeView === 'editor' && needsOriginalPreview && selectedImage?.path && !transformedOriginalUrl) {
         try {
           const targetRes = calculateTargetRes();
           await generateOriginalPreview(adjustments, targetRes);
         } catch (e) {
           if (isEffectActive) {
             console.error('Failed to generate original preview:', e);
-            setEditor({ showOriginal: false });
+            setEditor({ showOriginal: false, splitCompare: false });
           }
         }
       }
@@ -709,7 +711,7 @@ export function useImageProcessing(
     };
   }, [
     activeView,
-    showOriginal,
+    needsOriginalPreview,
     selectedImage?.path,
     adjustments,
     transformedOriginalUrl,

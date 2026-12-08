@@ -518,6 +518,10 @@
         "useBasicInpaint": "Use basic inpainting"
       }
     },
+    "compare": {
+      "after": "After",
+      "before": "Before"
+    },
     "crop": {
       "angleLabel": "Angle",
       "aspectRatioHeading": "Aspect Ratio",
@@ -874,6 +878,7 @@
         "showEdited": "Show Edited (B)",
         "showOriginal": "Show Original (B)",
         "shutterSpeed": "Shutter Speed",
+        "splitCompare": "Split compare before/after (Y)",
         "undo": "Undo (Ctrl+Z) or History (Right-click)"
       },
       "vc": "VC"

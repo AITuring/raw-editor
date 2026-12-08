@@ -626,7 +626,21 @@ export const useKeyboardShortcuts = ({
           !comboMap.has(normalizeCombo(e, s.settings.osPlatform).join('+')),
         execute: (e: KeyboardEvent, s: any) => {
           e.preventDefault();
-          s.editor.setEditor({ showOriginal: !s.editor.showOriginal });
+          s.editor.setEditor({ showOriginal: !s.editor.showOriginal, splitCompare: false });
+        },
+      },
+      {
+        match: (e: KeyboardEvent, s: any) =>
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          e.code === 'KeyY' &&
+          s.ui.activeView === 'editor' &&
+          !!s.editor.selectedImage &&
+          !comboMap.has(normalizeCombo(e, s.settings.osPlatform).join('+')),
+        execute: (e: KeyboardEvent, s: any) => {
+          e.preventDefault();
+          s.editor.setEditor({ splitCompare: !s.editor.splitCompare, showOriginal: false });
         },
       },
     );
