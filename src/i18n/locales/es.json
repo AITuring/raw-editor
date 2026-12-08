@@ -72,6 +72,8 @@
       },
       "presence": "Presencia",
       "saturation": "Saturación",
+      "tatHint": "Arrastra ↑↓ sobre un color · Esc para salir",
+      "tatToggle": "Arrastre dirigido en lienzo (HSL)",
       "temperature": "Temperatura",
       "tint": "Matiz",
       "toggleSliders": "Alternar controles",

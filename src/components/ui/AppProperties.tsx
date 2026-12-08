@@ -90,6 +90,7 @@ export enum Invokes {
   InspectDcpProfile = 'inspect_dcp_profile',
   LoadFastEmbeddedPreview = 'load_fast_embedded_preview',
   PrefetchNeighborImages = 'prefetch_neighbor_images',
+  SamplePreviewPixelRgb = 'sample_preview_pixel_rgb',
   LoadMetadata = 'load_metadata',
   LoadPresets = 'load_presets',
   LoadSettings = 'load_settings',

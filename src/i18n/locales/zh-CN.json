@@ -72,6 +72,8 @@
       },
       "presence": "质感",
       "saturation": "饱和度",
+      "tatHint": "按住画面颜色上下拖拽调节 · 按 Esc 退出",
+      "tatToggle": "画布直接拖拽调节 (HSL)",
       "temperature": "色温",
       "tint": "色调",
       "toggleSliders": "切换滑块",

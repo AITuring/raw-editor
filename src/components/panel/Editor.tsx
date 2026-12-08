@@ -16,6 +16,7 @@ import {
 import EditorToolbar from './editor/EditorToolbar';
 import ImageCanvas from './editor/ImageCanvas';
 import SplitCompareOverlay from './editor/SplitCompareOverlay';
+import TargetedAdjustmentOverlay from './editor/TargetedAdjustmentOverlay';
 import PreviewNavigator from './editor/PreviewNavigator';
 import { ScreenSpacePreview } from '../preview';
 import { Mask, SubMask, isStrokeCleanup } from './right/Masks';
@@ -95,6 +96,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const showOriginal = useEditorStore((s) => s.showOriginal);
   const splitCompare = useEditorStore((s) => s.splitCompare);
   const splitComparePosition = useEditorStore((s) => s.splitComparePosition);
+  const tatMode = useEditorStore((s) => s.tatMode);
   const isSliderDragging = useEditorStore((s) => s.isSliderDragging);
   const targetZoom = useEditorStore((s) => s.zoom);
   const originalSize = useEditorStore((s) => s.originalSize);
@@ -2444,6 +2446,13 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
             position={splitComparePosition}
             imageRenderSize={imageRenderSize}
             onPositionChange={(nextPosition) => setEditor({ splitComparePosition: nextPosition })}
+          />
+          <TargetedAdjustmentOverlay
+            mode={isCropping ? 'off' : tatMode}
+            imageRenderSize={imageRenderSize}
+            adjustments={adjustments}
+            setAdjustments={setAdjustments}
+            onExit={() => setEditor({ tatMode: 'off' })}
           />
         </div>
 

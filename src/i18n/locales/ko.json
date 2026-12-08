@@ -72,6 +72,8 @@
       },
       "presence": "외관",
       "saturation": "채도",
+      "tatHint": "색상 위에서 위/아래로 드래그 · Esc로 종료",
+      "tatToggle": "캔버스 직접 드래그 조정 (HSL)",
       "temperature": "색온도",
       "tint": "틴트",
       "toggleSliders": "슬라이더 전환",

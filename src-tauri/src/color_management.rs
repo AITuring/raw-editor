@@ -430,6 +430,126 @@ pub fn normalize_encoded_rgb_cicp_to_srgb(
     Ok(true)
 }
 
+/// Supported SDR/wide-gamut output color spaces for export and CLI pipelines (`IQ.6`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OutputColorSpace {
+    #[default]
+    Srgb,
+    DisplayP3,
+    Rec2020,
+}
+
+impl OutputColorSpace {
+    pub fn from_str_lossy(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "display-p3" | "display_p3" | "p3" => Self::DisplayP3,
+            "rec2020" | "bt2020" | "rec-2020" => Self::Rec2020,
+            _ => Self::Srgb,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Srgb => "srgb",
+            Self::DisplayP3 => "display-p3",
+            Self::Rec2020 => "rec2020",
+        }
+    }
+
+    /// ISO/IEC 23091-2 CICP tuple `[primaries, transfer, matrix, full_range]`.
+    pub fn cicp_bytes(self) -> [u8; 4] {
+        match self {
+            Self::Srgb => [1, 13, 0, 1],
+            Self::DisplayP3 => [12, 13, 0, 1],
+            Self::Rec2020 => [9, 13, 0, 1],
+        }
+    }
+
+    fn moxcms_profile(self) -> ColorProfile {
+        match self {
+            Self::Srgb => ColorProfile::new_srgb(),
+            Self::DisplayP3 => ColorProfile::new_from_cicp(CicpProfile {
+                color_primaries: CicpColorPrimaries::Smpte432,
+                transfer_characteristics: TransferCharacteristics::Srgb,
+                matrix_coefficients: MatrixCoefficients::Identity,
+                full_range: true,
+            }),
+            Self::Rec2020 => ColorProfile::new_from_cicp(CicpProfile {
+                color_primaries: CicpColorPrimaries::Bt2020,
+                transfer_characteristics: TransferCharacteristics::Srgb,
+                matrix_coefficients: MatrixCoefficients::Identity,
+                full_range: true,
+            }),
+        }
+    }
+}
+
+/// Converts encoded sRGB `f32` RGB triples in place into `target` color space via `moxcms`.
+pub fn convert_encoded_srgb_to_output_space(
+    pixels: &mut [f32],
+    target: OutputColorSpace,
+) -> Result<bool, String> {
+    if target == OutputColorSpace::Srgb || pixels.is_empty() {
+        return Ok(false);
+    }
+    let source_profile = ColorProfile::new_srgb();
+    let destination_profile = target.moxcms_profile();
+    let transform_options = TransformOptions::default();
+
+    match source_profile.create_in_place_transform_f32(
+        Layout::Rgb,
+        &destination_profile,
+        transform_options,
+    ) {
+        Ok(transform) => transform
+            .transform(pixels)
+            .map_err(|error| format!("failed to convert sRGB to {}: {error}", target.as_str()))?,
+        Err(_) => {
+            let transform = source_profile
+                .create_transform_f32(
+                    Layout::Rgb,
+                    &destination_profile,
+                    Layout::Rgb,
+                    transform_options,
+                )
+                .map_err(|error| {
+                    format!(
+                        "failed to build output transform to {}: {error}",
+                        target.as_str()
+                    )
+                })?;
+            let mut converted = vec![0.0_f32; pixels.len()];
+            transform
+                .transform(pixels, &mut converted)
+                .map_err(|error| {
+                    format!("failed to convert sRGB to {}: {error}", target.as_str())
+                })?;
+            pixels.copy_from_slice(&converted);
+        }
+    }
+
+    pixels
+        .iter_mut()
+        .for_each(|channel| *channel = channel.clamp(0.0, 1.0));
+    Ok(true)
+}
+
+/// Converts packed 8-bit sRGB RGB bytes in place into `target` color space.
+pub fn convert_rgb8_srgb_to_output_space(
+    rgb8: &mut [u8],
+    target: OutputColorSpace,
+) -> Result<bool, String> {
+    if target == OutputColorSpace::Srgb || rgb8.is_empty() {
+        return Ok(false);
+    }
+    let mut floats: Vec<f32> = rgb8.iter().map(|&b| (b as f32) / 255.0).collect();
+    convert_encoded_srgb_to_output_space(&mut floats, target)?;
+    for (dst, src) in rgb8.iter_mut().zip(floats) {
+        *dst = (src.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    Ok(true)
+}
+
 pub fn srgb_preview_encoder(preset: Preset) -> Encoder {
     Encoder::new(preset).icc_profile(srgb_v4_profile().to_vec())
 }
@@ -523,6 +643,41 @@ pub fn save_srgb_tagged_image(image: &DynamicImage, path: &Path) -> Result<(), S
         _ => image
             .save_with_format(path, format)
             .map_err(|error| format!("Failed to save image '{}': {error}", path.display())),
+    }
+}
+
+#[cfg(test)]
+mod output_color_space_tests {
+    use super::*;
+
+    #[test]
+    fn wide_gamut_output_spaces_convert_srgb_red_within_unit_bounds() {
+        let mut srgb_px = [1.0_f32, 0.0, 0.0];
+        assert!(
+            !convert_encoded_srgb_to_output_space(&mut srgb_px, OutputColorSpace::Srgb).unwrap()
+        );
+        assert_eq!(srgb_px, [1.0, 0.0, 0.0]);
+
+        let mut p3_px = [1.0_f32, 0.0, 0.0];
+        assert!(
+            convert_encoded_srgb_to_output_space(&mut p3_px, OutputColorSpace::DisplayP3).unwrap()
+        );
+        // sRGB primary red sits inside Display P3, so R drops below 1.0 while G rises slightly.
+        assert!(p3_px[0] < 0.98 && p3_px[1] > 0.10);
+        assert!(
+            p3_px
+                .iter()
+                .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+        );
+
+        let mut bt2020_px = [1.0_f32, 0.0, 0.0];
+        assert!(
+            convert_encoded_srgb_to_output_space(&mut bt2020_px, OutputColorSpace::Rec2020)
+                .unwrap()
+        );
+        assert!(bt2020_px[0] < p3_px[0] && bt2020_px[1] > p3_px[1]);
+        assert_eq!(OutputColorSpace::DisplayP3.cicp_bytes(), [12, 13, 0, 1]);
+        assert_eq!(OutputColorSpace::Rec2020.cicp_bytes(), [9, 13, 0, 1]);
     }
 }
 

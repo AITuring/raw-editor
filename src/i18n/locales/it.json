@@ -72,6 +72,8 @@
       },
       "presence": "Presenza",
       "saturation": "Saturazione",
+      "tatHint": "Trascina ↑↓ su un colore · Esc per uscire",
+      "tatToggle": "Trascinamento mirato su tela (HSL)",
       "temperature": "Temperatura",
       "tint": "Tinta",
       "toggleSliders": "Attiva/Disattiva Cursori",

@@ -5,8 +5,9 @@
 use image::GenericImageView;
 use mozjpeg_rs::Preset;
 use raw_editor_lib::{
-    apply_cpu_default_raw_processing, dcp_profile, develop_raw_image_with_dcp,
-    estimate_as_shot_temperature, is_raw_file, read_exif_data, srgb_preview_encoder,
+    OutputColorSpace, apply_cpu_default_raw_processing, convert_rgb8_srgb_to_output_space,
+    dcp_profile, develop_raw_image_with_dcp, estimate_as_shot_temperature, is_raw_file,
+    read_exif_data, srgb_preview_encoder,
 };
 use serde_json::{Value, json};
 use std::env;
@@ -57,6 +58,7 @@ struct DevelopOptions {
     highlight_compression: f32,
     quality: u8,
     max_edge: Option<u32>,
+    color_space: OutputColorSpace,
 }
 
 fn develop_one_json(
@@ -94,7 +96,8 @@ fn develop_one_json(
         image = image.resize(limit, limit, image::imageops::FilterType::Lanczos3);
     }
 
-    let rgb8 = image.to_rgb8();
+    let mut rgb8 = image.to_rgb8();
+    convert_rgb8_srgb_to_output_space(rgb8.as_mut(), options.color_space)?;
     let (out_w, out_h) = rgb8.dimensions();
 
     let mut sum = [0.0_f64; 3];
@@ -126,6 +129,7 @@ fn develop_one_json(
         "input": input_path,
         "output": output_path,
         "dcp": options.dcp_path,
+        "colorSpace": options.color_space.as_str(),
         "sourceDimensions": [orig_w, orig_h],
         "outputDimensions": [out_w, out_h],
         "outputBytes": jpeg_bytes.len(),
@@ -145,6 +149,7 @@ fn parse_develop_flags(args: &[String]) -> Result<(DevelopOptions, bool), String
         highlight_compression: 2.5,
         quality: 92,
         max_edge: None,
+        color_space: OutputColorSpace::Srgb,
     };
     let mut recursive = false;
 
@@ -180,6 +185,11 @@ fn parse_develop_flags(args: &[String]) -> Result<(DevelopOptions, bool), String
                         .map_err(|_| format!("Invalid --max-edge: {raw}"))?
                         .max(64),
                 );
+            }
+            "--color-space" => {
+                i += 1;
+                let raw = args.get(i).ok_or("Missing value for --color-space")?;
+                options.color_space = OutputColorSpace::from_str_lossy(raw);
             }
             "--recursive" => {
                 recursive = true;
@@ -388,6 +398,11 @@ fn handle_mcp_request(req: &Value) -> Option<Value> {
                                     .get("maxEdge")
                                     .and_then(Value::as_u64)
                                     .map(|v| (v as u32).max(64)),
+                                color_space: args
+                                    .get("colorSpace")
+                                    .and_then(Value::as_str)
+                                    .map(OutputColorSpace::from_str_lossy)
+                                    .unwrap_or_default(),
                             };
                             develop_one_json(inp, outp, &options)
                         }

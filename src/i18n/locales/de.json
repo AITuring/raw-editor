@@ -72,6 +72,8 @@
       },
       "presence": "Präsenz",
       "saturation": "Sättigung",
+      "tatHint": "Auf Farbe ziehen ↑↓ zum Anpassen · Esc zum Beenden",
+      "tatToggle": "Direkt auf dem Bild ziehen (HSL)",
       "temperature": "Temperatur",
       "tint": "Tonung",
       "toggleSliders": "Regler umschalten",

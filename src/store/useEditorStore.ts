@@ -51,6 +51,7 @@ interface EditorState {
   showOriginal: boolean;
   splitCompare: boolean;
   splitComparePosition: number;
+  tatMode: 'off' | 'hsl-hue' | 'hsl-saturation' | 'hsl-luminance';
 
   // Analytics
   histogram: ChannelConfig | null;
@@ -125,6 +126,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   showOriginal: false,
   splitCompare: false,
   splitComparePosition: 50,
+  tatMode: 'off',
   histogram: null,
   waveform: null,
   isWaveformVisible: true,
@@ -217,6 +219,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       snapshots: [],
       activeSnapshotId: null,
       splitCompare: false,
+      tatMode: 'off',
     }),
 
   goToHistoryIndex: (index) =>

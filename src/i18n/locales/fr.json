@@ -72,6 +72,8 @@
       },
       "presence": "Présence",
       "saturation": "Saturation",
+      "tatHint": "Glisser ↑↓ sur une couleur · Échap pour quitter",
+      "tatToggle": "Réglage ciblé sur l'image (TSL)",
       "temperature": "Température",
       "tint": "Teinte",
       "toggleSliders": "Basculer les curseurs",

@@ -1,6 +1,6 @@
 import { useCallback, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Loader2, Pipette, Sliders } from 'lucide-react';
+import { Crosshair, Loader2, Pipette, Sliders } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { message } from '../ui/messageApi';
@@ -464,6 +464,15 @@ export default function ColorPanel({
     ],
     [t],
   );
+  const tatMode = useEditorStore((state) => state.tatMode);
+  const setEditorState = useEditorStore((state) => state.setEditor);
+  const activeTatTarget: 'hsl-hue' | 'hsl-saturation' | 'hsl-luminance' =
+    mixerChannel === 'hue'
+      ? 'hsl-hue'
+      : mixerChannel === 'luminance'
+        ? 'hsl-luminance'
+        : 'hsl-saturation';
+  const isTatActive = tatMode !== 'off';
   const visibleMixerChannels =
     mixerChannel === 'all' ? (['hue', 'saturation', 'luminance'] as const) : ([mixerChannel] as const);
   const showWhiteBalance = variant === 'all' || variant === 'whiteBalance';
@@ -599,12 +608,32 @@ export default function ColorPanel({
           </AdjustmentSubsection>
 
           <AdjustmentSubsection>
-            <AdjustmentTabs
-              ariaLabel={t('adjustments.color.colorMixer')}
-              onChange={setMixerChannel}
-              tabs={mixerTabs}
-              value={mixerChannel}
-            />
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <AdjustmentTabs
+                  ariaLabel={t('adjustments.color.colorMixer')}
+                  onChange={setMixerChannel}
+                  tabs={mixerTabs}
+                  value={mixerChannel}
+                />
+              </div>
+              {!isForMask && (
+                <button
+                  aria-label={t('adjustments.color.tatToggle')}
+                  aria-pressed={isTatActive}
+                  className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border transition-colors ${
+                    isTatActive
+                      ? 'border-accent bg-accent text-button-text'
+                      : 'border-border-primary bg-bg-secondary text-text-secondary hover:text-text-primary'
+                  }`}
+                  onClick={() => setEditorState({ tatMode: isTatActive ? 'off' : activeTatTarget })}
+                  title={t('adjustments.color.tatToggle')}
+                  type="button"
+                >
+                  <Crosshair aria-hidden="true" size={14} strokeWidth={1.8} />
+                </button>
+              )}
+            </div>
 
             <div className="camera-raw-mixer-channels">
               {visibleMixerChannels.map((channel) => (

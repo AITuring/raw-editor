@@ -9,7 +9,7 @@ use crate::app_state::AppState;
 use crate::app_state::PreviewJob;
 use crate::app_state::SharedMaskBitmap;
 use crate::cache_utils::calculate_full_job_hash;
-use crate::color_management::srgb_preview_encoder;
+use crate::color_management::{linear_to_srgb_channel, srgb_preview_encoder};
 use crate::file_management::parse_virtual_path;
 use crate::file_management::read_file_mapped;
 use crate::formats::is_raw_file;
@@ -315,4 +315,94 @@ pub(super) async fn generate_preview_for_path(
     })
     .await
     .map_err(|e| format!("Task execution failed: {}", e))?
+}
+
+/// Samples a 5x5 neighborhood mean RGB (encoded sRGB in `[0, 1]`) at normalized
+/// canvas coordinates for the Canvas Targeted Adjustment Tool (TAT).
+#[tauri::command]
+pub(super) fn sample_preview_pixel_rgb(
+    normalized_x: f32,
+    normalized_y: f32,
+    state: tauri::State<'_, AppState>,
+) -> Result<[f32; 3], String> {
+    let is_raw = state
+        .original_image
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|img| img.is_raw);
+
+    let preview_arc = state
+        .cached_preview
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|cached| std::sync::Arc::clone(&cached.image))
+        .or_else(|| {
+            state
+                .original_image
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|orig| std::sync::Arc::clone(&orig.image))
+        })
+        .ok_or_else(|| "No image loaded for pixel sampling".to_string())?;
+
+    let (w, h) = preview_arc.dimensions();
+    if w == 0 || h == 0 {
+        return Err("Loaded image has zero dimensions".to_string());
+    }
+
+    let cx = ((normalized_x.clamp(0.0, 1.0) * (w.saturating_sub(1) as f32)).round() as i64)
+        .clamp(0, (w - 1) as i64);
+    let cy = ((normalized_y.clamp(0.0, 1.0) * (h.saturating_sub(1) as f32)).round() as i64)
+        .clamp(0, (h - 1) as i64);
+
+    let mut sum = [0.0_f64; 3];
+    let mut count = 0_u32;
+    for dy in -2..=2 {
+        let py = (cy + dy).clamp(0, (h - 1) as i64) as u32;
+        for dx in -2..=2 {
+            let px = (cx + dx).clamp(0, (w - 1) as i64) as u32;
+            let rgb = match preview_arc.as_ref() {
+                image::DynamicImage::ImageRgb32F(buf) => {
+                    let p = buf.get_pixel(px, py);
+                    [p[0], p[1], p[2]]
+                }
+                image::DynamicImage::ImageRgba32F(buf) => {
+                    let p = buf.get_pixel(px, py);
+                    [p[0], p[1], p[2]]
+                }
+                other => {
+                    let p = other.get_pixel(px, py);
+                    [
+                        p[0] as f32 / 255.0,
+                        p[1] as f32 / 255.0,
+                        p[2] as f32 / 255.0,
+                    ]
+                }
+            };
+            sum[0] += rgb[0].max(0.0) as f64;
+            sum[1] += rgb[1].max(0.0) as f64;
+            sum[2] += rgb[2].max(0.0) as f64;
+            count += 1;
+        }
+    }
+
+    let inv = 1.0 / (count.max(1) as f64);
+    let mut out = [
+        (sum[0] * inv) as f32,
+        (sum[1] * inv) as f32,
+        (sum[2] * inv) as f32,
+    ];
+    if is_raw {
+        out[0] = linear_to_srgb_channel(out[0]).clamp(0.0, 1.0);
+        out[1] = linear_to_srgb_channel(out[1]).clamp(0.0, 1.0);
+        out[2] = linear_to_srgb_channel(out[2]).clamp(0.0, 1.0);
+    } else {
+        out[0] = out[0].clamp(0.0, 1.0);
+        out[1] = out[1].clamp(0.0, 1.0);
+        out[2] = out[2].clamp(0.0, 1.0);
+    }
+    Ok(out)
 }

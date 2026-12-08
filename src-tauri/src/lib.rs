@@ -50,7 +50,9 @@ mod window_customizer;
 #[path = "lib/preview_cache.rs"]
 mod preview_cache;
 
-pub use color_management::srgb_preview_encoder;
+pub use color_management::{
+    OutputColorSpace, convert_rgb8_srgb_to_output_space, srgb_preview_encoder,
+};
 pub use exif_processing::read_exif_data;
 pub use formats::is_raw_file;
 pub use image_processing::apply_cpu_default_raw_processing;
@@ -612,6 +614,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             preview_commands::apply_adjustments,
             preview_commands::generate_preview_for_path,
+            preview_commands::sample_preview_pixel_rgb,
             geometry_previews::generate_original_transformed_preview,
             preview_commands::generate_preset_preview,
             geometry_previews::generate_uncropped_preview,

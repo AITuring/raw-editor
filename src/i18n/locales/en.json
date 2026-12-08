@@ -72,6 +72,8 @@
       },
       "presence": "Presence",
       "saturation": "Saturation",
+      "tatHint": "Drag up/down on a color to adjust · Esc to exit",
+      "tatToggle": "Targeted canvas drag (HSL)",
       "temperature": "Temperature",
       "tint": "Tint",
       "toggleSliders": "Toggle Sliders",

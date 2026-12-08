@@ -72,6 +72,8 @@
       },
       "presence": "外観",
       "saturation": "彩度",
+      "tatHint": "色を上下にドラッグして調整 · Escで終了",
+      "tatToggle": "画像上で直接ドラッグ調整 (HSL)",
       "temperature": "色温度",
       "tint": "色かぶり補正",
       "toggleSliders": "スライダー切り替え",
