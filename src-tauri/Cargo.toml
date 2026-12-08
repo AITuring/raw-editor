@@ -1,5 +1,6 @@
 [package]
 name = "raw-editor"
+default-run = "raw-editor"
 version = "0.1.0"
 description = "A cross-platform, non-destructive RAW photo editor."
 authors = ["AITuring contributors"]
