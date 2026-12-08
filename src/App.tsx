@@ -272,8 +272,13 @@ function App() {
   );
   const compactEditorPanelCollapsedHeight = 96;
 
-  const { handleCopyAdjustments, handlePasteAdjustments, handleResetAdjustments, handleZoomChange } =
-    useEditorActions();
+  const {
+    handleCopyAdjustments,
+    handlePasteAdjustments,
+    handleSyncAdjustmentsToSelected,
+    handleResetAdjustments,
+    handleZoomChange,
+  } = useEditorActions();
 
   const navigationRefs = {
     transformWrapperRef,
@@ -922,6 +927,7 @@ function App() {
                       handleClearSelection={handleClearSelection}
                       handleCopyAdjustments={handleCopyAdjustments}
                       handlePasteAdjustments={handlePasteAdjustments}
+                      handleSyncAdjustmentsToSelected={handleSyncAdjustmentsToSelected}
                       handleRate={handleRate}
                       handleZoomChange={handleZoomChange}
                       requestThumbnails={requestThumbnails}

@@ -173,6 +173,7 @@
       "vignette": "Winieta"
     },
     "optics": {
+      "autoDetect": "Wykryj automatycznie",
       "chooseProfile": "Wybierz profil obiektywu",
       "defringe": "Usuwanie obwódek",
       "defringeGreen": "Usuwanie zielonej obwódki",
@@ -2351,6 +2352,12 @@
     "bottomBar": {
       "imagesSelected": "Zaznaczono {{current}} z {{total}} obrazów",
       "navigator": "Nawigator",
+      "syncSettings": "Synchronizuj",
+      "syncSuccess": "Zsynchronizowano ustawienia z {{count}} zdjęciami",
+      "syncSuccess_one": "",
+      "syncSuccess_few": "",
+      "syncSuccess_many": "",
+      "syncSuccess_other": "",
       "tooltips": {
         "collapseFilmstrip": "Zwiń pasek z klatkami",
         "copyPasteSettings": "Kopiuj i Wklej Ustawienia",
@@ -2365,7 +2372,12 @@
         "rateStars_many": "Oceń na {{count}} gwiazdek",
         "rateStars_other": "Oceń na {{count}} gwiazdek",
         "resetZoom": "Dopasuj do okna",
-        "selectToRate": "Zaznacz obraz, aby ocenić"
+        "selectToRate": "Zaznacz obraz, aby ocenić",
+        "syncSettings": "Synchronizuj bieżące korekty z {{count}} zaznaczonymi zdjęciami",
+        "syncSettings_one": "",
+        "syncSettings_few": "",
+        "syncSettings_many": "",
+        "syncSettings_other": ""
       },
       "zoomLabel": "Przybliżenie",
       "zoomLabelReset": "Zresetuj powiększenie"

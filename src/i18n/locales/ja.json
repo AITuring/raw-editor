@@ -173,6 +173,7 @@
       "vignette": "周辺光量補正"
     },
     "optics": {
+      "autoDetect": "自動検出",
       "chooseProfile": "レンズプロファイルを選択",
       "defringe": "フリンジ軽減",
       "defringeGreen": "グリーンフリンジ除去",
@@ -2268,6 +2269,9 @@
     "bottomBar": {
       "imagesSelected": "{{total}}枚中 {{current}}枚の画像を選択中",
       "navigator": "ナビゲーター",
+      "syncSettings": "設定を同期",
+      "syncSuccess": "{{count}}枚の写真に調整を同期しました",
+      "syncSuccess_other": "",
       "tooltips": {
         "collapseFilmstrip": "フィルムストリップをたたむ",
         "copyPasteSettings": "補正設定のコピーと貼り付け",
@@ -2280,7 +2284,9 @@
         "rateStars_one": "星1に評価",
         "rateStars_other": "星 {{count}} に評価",
         "resetZoom": "ズームをウィンドウサイズに合わせる",
-        "selectToRate": "画像を選択して評価を設定"
+        "selectToRate": "画像を選択して評価を設定",
+        "syncSettings": "現在の調整を選択した{{count}}枚の写真に一括同期",
+        "syncSettings_other": ""
       },
       "zoomLabel": "ズーム",
       "zoomLabelReset": "ズームをリセット"

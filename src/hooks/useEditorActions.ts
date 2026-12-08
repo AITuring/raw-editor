@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import i18n from '../i18n';
 import debounce from 'lodash.debounce';
 import { message } from '../components/ui/messageApi';
 import { useEditorStore } from '../store/useEditorStore';
@@ -280,6 +281,61 @@ export function useEditorActions() {
     [setAdjustments],
   );
 
+  const handleSyncAdjustmentsToSelected = useCallback(async () => {
+    const { selectedImage, adjustments } = useEditorStore.getState();
+    const { multiSelectedPaths } = useLibraryStore.getState();
+    const { appSettings } = useSettingsStore.getState();
+    const { setProcess } = useProcessStore.getState();
+
+    if (!selectedImage) return;
+    const targetPaths = multiSelectedPaths.filter((p) => p !== selectedImage.path);
+    if (targetPaths.length === 0) return;
+
+    const copyPaste = appSettings?.copyPasteSettings;
+    const mode = copyPaste?.mode ?? PasteMode.Replace;
+    const includedKeys =
+      copyPaste?.includedAdjustments && copyPaste.includedAdjustments.length > 0
+        ? copyPaste.includedAdjustments
+        : COPYABLE_ADJUSTMENT_KEYS;
+
+    const adjustmentsToApply: Partial<Adjustments> = {};
+    for (const key of includedKeys) {
+      if (Object.prototype.hasOwnProperty.call(adjustments, key)) {
+        const typedKey = key as keyof Adjustments;
+        const value = structuredClone(adjustments[typedKey]);
+        if (mode === PasteMode.Merge) {
+          const defaultValue = INITIAL_ADJUSTMENTS[typedKey];
+          if (JSON.stringify(value) !== JSON.stringify(defaultValue)) {
+            (adjustmentsToApply as Record<string, unknown>)[typedKey] = value;
+          }
+        } else {
+          (adjustmentsToApply as Record<string, unknown>)[typedKey] = value;
+        }
+      }
+    }
+
+    if (includedKeys.includes(LensAdjustment.LensMaker) && !adjustmentsToApply.lensMaker) {
+      adjustmentsToApply.lensDistortionParams = null;
+    }
+
+    if (Object.keys(adjustmentsToApply).length === 0) {
+      setProcess({ isPasted: true });
+      return;
+    }
+
+    targetPaths.forEach((p) => globalImageCache.delete(p));
+    try {
+      await invoke(Invokes.ApplyAdjustmentsToPaths, {
+        paths: targetPaths,
+        adjustments: adjustmentsToApply,
+      });
+      setProcess({ isPasted: true });
+      message.success(i18n.t('ui.bottomBar.syncSuccess', { count: targetPaths.length }));
+    } catch (err) {
+      message.error(`Failed to sync adjustments: ${err}`);
+    }
+  }, []);
+
   const handleZoomChange = useCallback((zoomValue: number, fitToWindow: boolean = false) => {
     const { originalSize, baseRenderSize, adjustments } = useEditorStore.getState();
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
@@ -339,6 +395,7 @@ export function useEditorActions() {
     handleResetAdjustments,
     handleCopyAdjustments,
     handlePasteAdjustments,
+    handleSyncAdjustmentsToSelected,
     handleZoomChange,
   };
 }

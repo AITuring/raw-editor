@@ -173,6 +173,7 @@
       "vignette": "暗角"
     },
     "optics": {
+      "autoDetect": "自动识别",
       "chooseProfile": "选择镜头配置文件",
       "defringe": "去边",
       "defringeGreen": "去绿边",
@@ -2325,6 +2326,9 @@
     "bottomBar": {
       "imagesSelected": "已选择 {{current}} / {{total}} 张图像",
       "navigator": "导航器",
+      "syncSettings": "同步设置",
+      "syncSuccess": "已将当前调整同步到 {{count}} 张照片",
+      "syncSuccess_other": "",
       "tooltips": {
         "collapseFilmstrip": "折叠胶片条",
         "copyPasteSettings": "复制与粘贴设置",
@@ -2337,7 +2341,9 @@
         "rateStars_one": "评分 1 星",
         "rateStars_other": "评分 {{count}} 星",
         "resetZoom": "重置缩放以适应窗口",
-        "selectToRate": "选择一张图像以评分"
+        "selectToRate": "选择一张图像以评分",
+        "syncSettings": "将当前调整一键同步到已选中的 {{count}} 张照片",
+        "syncSettings_other": ""
       },
       "zoomLabel": "缩放",
       "zoomLabelReset": "重置缩放"

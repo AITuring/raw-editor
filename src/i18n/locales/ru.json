@@ -173,6 +173,7 @@
       "vignette": "Виньетирование"
     },
     "optics": {
+      "autoDetect": "Автоопределение",
       "chooseProfile": "Выбрать профиль объектива",
       "defringe": "Устранение каймы",
       "defringeGreen": "Удалить зелёную кайму",
@@ -2351,6 +2352,12 @@
     "bottomBar": {
       "imagesSelected": "Выбрано снимков: {{current}} из {{total}}",
       "navigator": "Навигатор",
+      "syncSettings": "Синхронизировать",
+      "syncSuccess": "Настройки синхронизированы для {{count}} фото",
+      "syncSuccess_one": "",
+      "syncSuccess_few": "",
+      "syncSuccess_many": "",
+      "syncSuccess_other": "",
       "tooltips": {
         "collapseFilmstrip": "Свернуть ленту кадров",
         "copyPasteSettings": "Копирование и вставка настроек",
@@ -2365,7 +2372,12 @@
         "rateStars_many": "Оценить в {{count}} звезд",
         "rateStars_other": "Оценить в {{count}} звезд",
         "resetZoom": "Сбросить масштаб (по размеру окна)",
-        "selectToRate": "Выберите снимок, чтобы выставить ему оценку"
+        "selectToRate": "Выберите снимок, чтобы выставить ему оценку",
+        "syncSettings": "Синхронизировать текущие настройки с {{count}} выбранными фото",
+        "syncSettings_one": "",
+        "syncSettings_few": "",
+        "syncSettings_many": "",
+        "syncSettings_other": ""
       },
       "zoomLabel": "Масштаб",
       "zoomLabelReset": "Сбросить масштаб"

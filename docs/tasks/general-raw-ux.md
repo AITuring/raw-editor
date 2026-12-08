@@ -144,7 +144,7 @@
     - 命中预取缓存的相邻切图直接进入完整 RAW 编辑态 ≤ 150 ms；
     - 连续快速切 20 张 60MP RAW 无内存泄漏、无旧图覆盖新图竞态。
 
-- [ ] **UX.3 1:1 放大零闪烁缩放与平滑平移**
+- [ ] **UX.3 1:1 放大零闪烁缩放与平滑平移**（已合入 `Z` 键 适应窗口/100%/200% 瞬切、画布单击 1:1 实际像素缩放、工具态按住空格抓手平移及 100ms ROI 稳定防抖，待 60MP 实机缩放无闪烁验收后勾选）
   - **涉及文件**：`src-tauri/src/render_strategy.rs`、`src-tauri/src/lib/preview_worker.rs`、`src/components/panel/editor/ImageCanvas.tsx`
   - **改造方案**：
     1. 缩放/平移交互进行中保持当前高清底图做 GPU 仿射变换（零闪烁、60 fps 跟手），手势/滚轮停止 80–120 ms 后在后台生成精确视口 `fullResolutionRoi` 纹理并原子替换。
@@ -154,7 +154,7 @@
 
 ### P1：修图心流重构
 
-- [ ] **UX.4 消灭高频模态弹窗，统一右侧非破坏性面板**
+- [ ] **UX.4 消灭高频模态弹窗，统一右侧非破坏性面板**（已合入 `Optics.tsx` 内联 Lensfun 厂商/镜头下拉选择器与一键 EXIF 自动识别，配合既有右侧 `Geometry` 与 `Details` 内联滑块，常规修图全流程免开 Modal，待桌面端全流程实机验收后勾选）
   - **涉及文件**：`src/components/panel/DevelopPanel.tsx`、`src/components/adjustments/Optics.tsx`、`src/components/adjustments/Geometry.tsx`、`src/components/adjustments/Details.tsx`、`src/components/modals/LensCorrectionModal.tsx`、`src/components/modals/TransformModal.tsx`、`src/components/modals/DenoiseModal.tsx`
   - **改造方案**：
     1. 将镜头校正（畸变/暗角/色差/Lensfun 匹配）、几何透视（Upright 自动/水平/垂直/引导线）、降噪（传统亮度/色彩降噪 + AI 降噪开关与强度）全部收编到右侧 `DevelopPanel` 可折叠手风琴分组，支持与基础影调、裁剪、蒙版同屏实时预览。
@@ -174,7 +174,7 @@
     - 所有新增快捷键纳入 `SettingsPanel` 快捷键列表且支持自定义，无按键冲突；
     - 吸管与 TAT 在旋转/裁剪后的画布上坐标映射 100% 准确。
 
-- [ ] **UX.6 快照对比、选择性同步与批量操作打磨**（已合入编辑快照保存/一键切换/删除，待补齐胶片栏一键同步与 50 张批量取消实测后勾选）
+- [ ] **UX.6 快照对比、选择性同步与批量操作打磨**（已合入编辑快照保存/一键切换/删除，以及底栏/胶片栏多选一键“同步设置” `handleSyncAdjustmentsToSelected`，待 50 张批量同步性能与取消实测后勾选）
   - **涉及文件**：`src/components/modals/CopyPasteSettingsModal.tsx`、`src/components/panel/Filmstrip.tsx`、`src-tauri/src/file_management/sidecar_edits.rs`
   - **改造方案**：
     1. 编辑历史支持“创建快照（Snapshot）”并一键对比任意快照与当前状态。

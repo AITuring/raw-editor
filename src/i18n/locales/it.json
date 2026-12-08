@@ -173,6 +173,7 @@
       "vignette": "Vignettatura"
     },
     "optics": {
+      "autoDetect": "Rileva automaticamente",
       "chooseProfile": "Scegli profilo obiettivo",
       "defringe": "Rimozione aloni",
       "defringeGreen": "Rimuovi alone verde",
@@ -2313,6 +2314,11 @@
     "bottomBar": {
       "imagesSelected": "{{current}} di {{total}} immagini selezionate",
       "navigator": "Navigatore",
+      "syncSettings": "Sincronizza",
+      "syncSuccess": "Impostazioni sincronizzate su {{count}} foto",
+      "syncSuccess_one": "",
+      "syncSuccess_many": "",
+      "syncSuccess_other": "",
       "tooltips": {
         "collapseFilmstrip": "Comprimi Striscia Immagini",
         "copyPasteSettings": "Copia e Incolla Impostazioni",
@@ -2326,7 +2332,11 @@
         "rateStars_many": "Valuta {{count}} stelle",
         "rateStars_other": "Valuta {{count}} stelle",
         "resetZoom": "Ripristina Zoom per Adattare alla Finestra",
-        "selectToRate": "Seleziona un'immagine da valutare"
+        "selectToRate": "Seleziona un'immagine da valutare",
+        "syncSettings": "Sincronizza le regolazioni correnti su {{count}} foto selezionate",
+        "syncSettings_one": "",
+        "syncSettings_many": "",
+        "syncSettings_other": ""
       },
       "zoomLabel": "Zoom",
       "zoomLabelReset": "Ripristina Zoom"

@@ -31,6 +31,7 @@ interface EditorViewProps {
   handleClearSelection: () => void;
   handleCopyAdjustments: () => void;
   handlePasteAdjustments: () => void;
+  handleSyncAdjustmentsToSelected?: () => void;
   handleRate: (...args: any) => void;
   handleZoomChange: (zoom: number) => void;
   requestThumbnails: any;
@@ -52,6 +53,7 @@ export default function EditorView({
   handleClearSelection,
   handleCopyAdjustments,
   handlePasteAdjustments,
+  handleSyncAdjustmentsToSelected,
   handleRate,
   handleZoomChange,
   requestThumbnails,
@@ -117,6 +119,7 @@ export default function EditorView({
       onOpenCopyPasteSettings={() => setUI({ isCopyPasteSettingsModalOpen: true })}
       onImageSelect={handleImageClick}
       onPaste={() => handlePasteAdjustments()}
+      onSyncSelected={handleSyncAdjustmentsToSelected}
       onRate={handleRate}
       onRequestThumbnails={requestThumbnails}
       onZoomChange={handleZoomChange}

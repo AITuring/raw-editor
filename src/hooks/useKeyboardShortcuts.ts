@@ -643,6 +643,42 @@ export const useKeyboardShortcuts = ({
           s.editor.setEditor({ splitCompare: !s.editor.splitCompare, showOriginal: false });
         },
       },
+      {
+        match: (e: KeyboardEvent, s: any) =>
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          !e.shiftKey &&
+          e.code === 'KeyZ' &&
+          s.ui.activeView === 'editor' &&
+          !!s.editor.selectedImage &&
+          !comboMap.has(normalizeCombo(e, s.settings.osPlatform).join('+')),
+        execute: (e: KeyboardEvent, s: any) => {
+          e.preventDefault();
+          const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+          const { originalSize, displaySize, baseRenderSize } = s.editor;
+          const currentRatio =
+            originalSize?.width > 0 && displaySize?.width > 0
+              ? (displaySize.width * dpr) / originalSize.width
+              : 1.0;
+          let fitRatio = 1.0;
+          if (originalSize?.width > 0 && baseRenderSize?.width > 0) {
+            const originalAspect = originalSize.width / originalSize.height;
+            const baseAspect = baseRenderSize.width / baseRenderSize.height;
+            fitRatio =
+              originalAspect > baseAspect
+                ? (baseRenderSize.width * dpr) / originalSize.width
+                : (baseRenderSize.height * dpr) / originalSize.height;
+          }
+          if (Math.abs(currentRatio - fitRatio) < 0.06 || currentRatio < 0.94) {
+            handleZoomChange(1.0);
+          } else if (Math.abs(currentRatio - 1.0) < 0.08) {
+            handleZoomChange(2.0);
+          } else {
+            handleZoomChange(0, true);
+          }
+        },
+      },
     );
 
     const handleKeyDown = (event: KeyboardEvent) => {

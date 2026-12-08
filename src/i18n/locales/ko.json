@@ -173,6 +173,7 @@
       "vignette": "비네트"
     },
     "optics": {
+      "autoDetect": "자동 감지",
       "chooseProfile": "렌즈 프로필 선택",
       "defringe": "색 번짐 제거",
       "defringeGreen": "녹색 색수차 제거",
@@ -2268,6 +2269,9 @@
     "bottomBar": {
       "imagesSelected": "이미지 {{total}}개 중 {{current}}개 선택됨",
       "navigator": "탐색기",
+      "syncSettings": "설정 동기화",
+      "syncSuccess": "{{count}}장의 사진에 설정을 동기화했습니다",
+      "syncSuccess_other": "",
       "tooltips": {
         "collapseFilmstrip": "필름스트립 접기",
         "copyPasteSettings": "설정 복사 및 붙여넣기",
@@ -2280,7 +2284,9 @@
         "rateStars_one": "1점 평가",
         "rateStars_other": "{{count}}점 평가",
         "resetZoom": "창에 맞게 확대/축소 초기화",
-        "selectToRate": "평가할 이미지를 선택하세요"
+        "selectToRate": "평가할 이미지를 선택하세요",
+        "syncSettings": "현재 조정을 선택한 {{count}}장의 사진에 일괄 동기화",
+        "syncSettings_other": ""
       },
       "zoomLabel": "확대/축소",
       "zoomLabelReset": "확대/축소 초기화"

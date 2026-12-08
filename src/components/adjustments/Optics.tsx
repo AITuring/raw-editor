@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
-import { Aperture, Check, ChevronRight, Loader2, TriangleAlert } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { Aperture, Check, ChevronRight, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   DetailsAdjustment,
@@ -11,10 +12,12 @@ import {
 import type { AppSettings } from '../ui/AppProperties';
 import { useEditorStore } from '../../store/useEditorStore';
 import LensCorrectionModal from '../modals/LensCorrectionModal';
+import Dropdown from '../ui/Dropdown';
 import Slider from '../ui/Slider';
 import Switch from '../ui/Switch';
 import { AdjustmentSubsection, AdjustmentTabs } from '../ui/AdjustmentSubsection';
 import type { LensProfileStatus } from '../../hooks/useAutoLensProfile';
+import { detectLensProfileFromExif, parseExifNumber, type LensDistortionParams } from '../../utils/lensProfiles';
 
 interface OpticsPanelProps {
   adjustments: Adjustments;
@@ -34,6 +37,99 @@ export default function OpticsPanel({
   const selectedImage = useEditorStore((state) => state.selectedImage);
   const [isLensModalOpen, setIsLensModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'profile' | 'manual'>('profile');
+  const [makers, setMakers] = useState<string[]>([]);
+  const [lenses, setLenses] = useState<string[]>([]);
+  const [isDetectingInline, setIsDetectingInline] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== 'profile' || makers.length > 0) return;
+    invoke<string[]>('get_lensfun_makers')
+      .then((list) => {
+        if (Array.isArray(list)) setMakers(list);
+      })
+      .catch(console.error);
+  }, [activeTab, makers.length]);
+
+  useEffect(() => {
+    if (activeTab !== 'profile' || !adjustments.lensMaker) {
+      setLenses([]);
+      return;
+    }
+    let cancelled = false;
+    invoke<string[]>('get_lensfun_lenses_for_maker', { maker: adjustments.lensMaker })
+      .then((list) => {
+        if (!cancelled && Array.isArray(list)) setLenses(list);
+      })
+      .catch(console.error);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, adjustments.lensMaker]);
+
+  const makerOptions = useMemo(() => makers.map((m) => ({ label: m, value: m })), [makers]);
+  const lensOptions = useMemo(() => lenses.map((l) => ({ label: l, value: l })), [lenses]);
+
+  const handleInlineMakerChange = (maker: string) => {
+    setAdjustments((prev: Adjustments) => ({
+      ...prev,
+      lensCorrectionMode: 'manual',
+      lensMaker: maker,
+      lensModel: null,
+      lensDistortionParams: null,
+    }));
+  };
+
+  const handleInlineLensChange = async (model: string) => {
+    const maker = adjustments.lensMaker;
+    if (!maker) return;
+    const exif = selectedImage?.exif;
+    const focalLength = parseExifNumber(exif?.FocalLength) ?? parseExifNumber(exif?.FocalLengthIn35mmFilm) ?? 50;
+    const aperture = parseExifNumber(exif?.FNumber) ?? parseExifNumber(exif?.ApertureValue);
+    const distance = parseExifNumber(exif?.SubjectDistance);
+    try {
+      const distParams = await invoke<LensDistortionParams | null>('get_lens_distortion_params', {
+        maker,
+        model,
+        focalLength,
+        aperture,
+        distance,
+      });
+      setAdjustments((prev: Adjustments) => ({
+        ...prev,
+        lensCorrectionMode: 'manual',
+        lensMaker: maker,
+        lensModel: model,
+        lensDistortionParams: distParams,
+        lensDistortionEnabled: Boolean(distParams),
+        lensVignetteEnabled: Boolean(distParams),
+      }));
+    } catch (err) {
+      console.error('Failed to fetch inline lens distortion params:', err);
+    }
+  };
+
+  const handleInlineAutoDetect = async () => {
+    if (!selectedImage?.exif || isDetectingInline) return;
+    setIsDetectingInline(true);
+    try {
+      const profile = await detectLensProfileFromExif(selectedImage.exif);
+      if (profile) {
+        setAdjustments((prev: Adjustments) => ({
+          ...prev,
+          lensCorrectionMode: 'auto',
+          lensMaker: profile.maker,
+          lensModel: profile.model,
+          lensDistortionParams: profile.params,
+          lensDistortionEnabled: Boolean(profile.params),
+          lensVignetteEnabled: Boolean(profile.params),
+        }));
+      }
+    } catch (err) {
+      console.error('Inline auto-detect lens profile failed:', err);
+    } finally {
+      setIsDetectingInline(false);
+    }
+  };
 
   const tabs = useMemo(
     () => [
@@ -141,26 +237,49 @@ export default function OpticsPanel({
                 </>
               )}
             </div>
-            <dl className="camera-raw-profile-summary">
-              <div>
-                <dt>{t('modals.lensCorrection.selectManufacturer')}</dt>
-                <dd className="semantic-result" data-state={adjustments.lensMaker ? 'available' : 'missing'}>
-                  {adjustments.lensMaker || t('modals.lensCorrection.notFound')}
-                </dd>
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] text-text-secondary">{t('modals.lensCorrection.selectManufacturer')}</span>
+                <Dropdown
+                  ariaLabel={t('modals.lensCorrection.selectManufacturer')}
+                  onChange={handleInlineMakerChange}
+                  options={makerOptions}
+                  placeholder={adjustments.lensMaker || t('modals.lensCorrection.notFound')}
+                  value={adjustments.lensMaker || null}
+                />
               </div>
-              <div>
-                <dt>{t('modals.lensCorrection.selectLensModel')}</dt>
-                <dd className="semantic-result" data-state={adjustments.lensModel ? 'available' : 'missing'}>
-                  {adjustments.lensModel || t('modals.lensCorrection.notFound')}
-                </dd>
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] text-text-secondary">{t('modals.lensCorrection.selectLensModel')}</span>
+                <Dropdown
+                  ariaLabel={t('modals.lensCorrection.selectLensModel')}
+                  disabled={!adjustments.lensMaker}
+                  onChange={(model) => void handleInlineLensChange(model)}
+                  options={lensOptions}
+                  placeholder={adjustments.lensModel || t('modals.lensCorrection.notFound')}
+                  value={adjustments.lensModel || null}
+                />
               </div>
-            </dl>
-
-            <button className="camera-raw-action-row" onClick={() => setIsLensModalOpen(true)} type="button">
-              <Aperture aria-hidden="true" size={14} strokeWidth={1.8} />
-              <span className="camera-raw-action-title grow">{t('adjustments.optics.chooseProfile')}</span>
-              <ChevronRight aria-hidden="true" size={14} strokeWidth={1.8} />
-            </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  className="ui-button ui-button--secondary ui-button--xs flex-1 inline-flex items-center justify-center gap-1.5"
+                  disabled={!selectedImage?.exif || isDetectingInline}
+                  onClick={() => void handleInlineAutoDetect()}
+                  type="button"
+                >
+                  <RefreshCw aria-hidden="true" className={isDetectingInline ? 'animate-spin' : undefined} size={12} />
+                  <span>{t('adjustments.optics.autoDetect')}</span>
+                </button>
+                <button
+                  className="ui-button ui-button--secondary ui-button--xs inline-flex items-center gap-1"
+                  onClick={() => setIsLensModalOpen(true)}
+                  type="button"
+                >
+                  <Aperture aria-hidden="true" size={12} strokeWidth={1.8} />
+                  <span>{t('adjustments.optics.chooseProfile')}</span>
+                  <ChevronRight aria-hidden="true" size={12} strokeWidth={1.8} />
+                </button>
+              </div>
+            </div>
           </AdjustmentSubsection>
 
           {hasProfile && (

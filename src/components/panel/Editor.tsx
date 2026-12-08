@@ -46,7 +46,7 @@ const parseRgb = (rgbStr: string): [number, number, number, number] => {
   return [0, 0, 0, 1.0];
 };
 
-const TRANSFORM_SETTLE_DELAY_MS = 140;
+const TRANSFORM_SETTLE_DELAY_MS = 100;
 const PREVIEW_BAKE_FALLBACK_MS = 1000;
 
 interface WgpuRenderState {
@@ -167,6 +167,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const panVelocityHistory = useRef<{ x: number; y: number; t: number }[]>([]);
   const wheelSnapTimeout = useRef<number | null>(null);
   const isMiddleMousePanning = useRef(false);
+  const [isSpacePanning, setIsSpacePanning] = useState(false);
   const wasPanningDisabledOnDown = useRef(false);
 
   const prevRenderState = useRef({
@@ -813,7 +814,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     return null;
   }, [adjustments.masks, adjustments.aiPatches, activeMaskId, activeAiSubMaskId, isMasking, isAiEditing]);
 
-  const isPanningDisabled =
+  const isToolPanningBlocked =
     isMaskHovered ||
     isMaskTouchInteracting ||
     isCropping ||
@@ -836,6 +837,34 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         activeSubMask?.type === Mask.Luminance ||
         activeSubMask?.parameters?.isInitialDraw)) ||
     isWbPickerActive;
+
+  const isPanningDisabled = isToolPanningBlocked && !isSpacePanning;
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || event.repeat) return;
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+      if (isToolPanningBlocked && !isCropping) {
+        event.preventDefault();
+        setIsSpacePanning(true);
+      }
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space') {
+        setIsSpacePanning(false);
+      }
+    };
+    const handleWindowBlur = () => setIsSpacePanning(false);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+  }, [isToolPanningBlocked, isCropping]);
 
   useEffect(() => {
     const container = imageContainerRef.current;
@@ -1082,7 +1111,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
       if (e.button !== 0) return;
-      if (isPanningDisabled || wasPanningDisabledOnDown.current) return;
+      if (isSpacePanning || isPanningDisabled || wasPanningDisabledOnDown.current) return;
 
       if (mouseDownPos.current) {
         const dx = Math.abs(e.clientX - mouseDownPos.current.x);
@@ -1118,9 +1147,12 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         const mouseX = e.clientX - rect.left;
         const mouseY = e.clientY - rect.top;
 
-        const zoomTarget = savedZoomState.current
-          ? savedZoomState.current.scale
-          : Math.min(currentScale * 2, maxScaleRef.current);
+        const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+        const oneToOneScale =
+          imageRenderSizeRef.current.scale > 0
+            ? Math.max(1.25, Math.min(1 / (imageRenderSizeRef.current.scale * dpr), maxScaleRef.current))
+            : Math.min(currentScale * 2, maxScaleRef.current);
+        const zoomTarget = savedZoomState.current ? savedZoomState.current.scale : oneToOneScale;
         const ratio = zoomTarget / currentScale;
 
         const newPositionX = mouseX - (mouseX - currentPositionX) * ratio;
@@ -1129,7 +1161,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         animateTransform(newPositionX, newPositionY, zoomTarget, clickAnimationTime);
       }
     },
-    [isCropping, isMasking, isAiEditing, isWbPickerActive, animateTransform],
+    [isCropping, isMasking, isAiEditing, isWbPickerActive, isPanningDisabled, isSpacePanning, animateTransform],
   );
 
   useEffect(() => {
@@ -2264,8 +2296,10 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     imageRenderSize.height * transformState.scale > imageRenderSize.containerHeight + 0.5;
 
   let cursorStyle = 'default';
-  if (isPanningState && isMiddleMousePanning.current) {
+  if (isPanningState && (isMiddleMousePanning.current || isSpacePanning)) {
     cursorStyle = 'grabbing';
+  } else if (isSpacePanning) {
+    cursorStyle = 'grab';
   } else if (isZoomActionActive) {
     if (isPanningState) {
       cursorStyle = 'grabbing';

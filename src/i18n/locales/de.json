@@ -173,6 +173,7 @@
       "vignette": "Vignettierung"
     },
     "optics": {
+      "autoDetect": "Automatisch erkennen",
       "chooseProfile": "Objektivprofil auswählen",
       "defringe": "Farbsäume entfernen",
       "defringeGreen": "Grünsaum entfernen",
@@ -2275,6 +2276,10 @@
     "bottomBar": {
       "imagesSelected": "{{current}} von {{total}} Bildern ausgewählt",
       "navigator": "Navigator",
+      "syncSettings": "Synchronisieren",
+      "syncSuccess": "Einstellungen mit {{count}} Fotos synchronisiert",
+      "syncSuccess_one": "",
+      "syncSuccess_other": "",
       "tooltips": {
         "collapseFilmstrip": "Filmstreifen minimieren",
         "copyPasteSettings": "Einstellungen kopieren & einfügen",
@@ -2287,7 +2292,10 @@
         "rateStars_one": "Mit 1 Stern bewerten",
         "rateStars_other": "Mit {{count}} Sternen bewerten",
         "resetZoom": "Zoom auf Einpassen zurücksetzen",
-        "selectToRate": "Bild zur Bewertung auswählen"
+        "selectToRate": "Bild zur Bewertung auswählen",
+        "syncSettings": "Aktuelle Anpassungen mit {{count}} ausgewählten Fotos synchronisieren",
+        "syncSettings_one": "",
+        "syncSettings_other": ""
       },
       "zoomLabel": "Zoom",
       "zoomLabelReset": "Zoom zurücksetzen"

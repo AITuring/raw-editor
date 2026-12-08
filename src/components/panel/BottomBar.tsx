@@ -14,6 +14,7 @@ import {
   Download,
   SquarePen,
   Scan,
+  RefreshCw,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -54,6 +55,7 @@ interface BottomBarProps {
   onOpenCopyPasteSettings?(): void;
   onRequestThumbnails?(paths: string[]): void;
   onPaste(): void;
+  onSyncSelected?(): void;
   onQuickPreview?(): void;
   onRate(rate: number): void;
   onReset?(): void;
@@ -340,6 +342,7 @@ export default function BottomBar({
   onOpenCopyPasteSettings,
   onRequestThumbnails,
   onPaste,
+  onSyncSelected,
   onQuickPreview,
   onRate,
   onZoomChange = () => {},
@@ -606,6 +609,27 @@ export default function BottomBar({
                 )}
               </AnimatePresence>
             </button>
+
+            {!isLibraryView &&
+              onSyncSelected &&
+              selectedImage &&
+              multiSelectedPaths.filter((p) => p !== selectedImage.path).length > 0 && (() => {
+                const syncTargetCount = multiSelectedPaths.filter((p) => p !== selectedImage.path).length;
+                return (
+                  <button
+                    aria-label={t('ui.bottomBar.tooltips.syncSettings', { count: syncTargetCount })}
+                    className="ui-button ui-button--primary ui-button--xs h-6 px-2 text-[11px] font-medium inline-flex items-center gap-1"
+                    onClick={onSyncSelected}
+                    data-tooltip={t('ui.bottomBar.tooltips.syncSettings', { count: syncTargetCount })}
+                    type="button"
+                  >
+                    <RefreshCw aria-hidden="true" size={12} />
+                    <span>
+                      {t('ui.bottomBar.syncSettings')} ({syncTargetCount})
+                    </span>
+                  </button>
+                );
+              })()}
 
             <button
               aria-label={t('ui.bottomBar.tooltips.copyPasteSettings')}

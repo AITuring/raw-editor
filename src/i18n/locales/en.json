@@ -173,6 +173,7 @@
       "vignette": "Vignette"
     },
     "optics": {
+      "autoDetect": "Auto-Detect",
       "chooseProfile": "Choose lens profile",
       "defringe": "Defringe",
       "defringeGreen": "Green defringe",
@@ -2332,6 +2333,10 @@
     "bottomBar": {
       "imagesSelected": "{{current}} of {{total}} images selected",
       "navigator": "Navigator",
+      "syncSettings": "Sync",
+      "syncSuccess": "Synced settings to {{count}} photos",
+      "syncSuccess_one": "",
+      "syncSuccess_other": "",
       "tooltips": {
         "collapseFilmstrip": "Collapse Filmstrip",
         "copyPasteSettings": "Copy & Paste Settings",
@@ -2344,7 +2349,10 @@
         "rateStars_one": "Rate 1 star",
         "rateStars_other": "Rate {{count}} stars",
         "resetZoom": "Reset Zoom to Fit Window",
-        "selectToRate": "Select an image to rate"
+        "selectToRate": "Select an image to rate",
+        "syncSettings": "Sync current adjustments to {{count}} selected photos",
+        "syncSettings_one": "",
+        "syncSettings_other": ""
       },
       "zoomLabel": "Zoom",
       "zoomLabelReset": "Reset Zoom"
