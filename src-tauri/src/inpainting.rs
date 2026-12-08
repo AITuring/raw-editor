@@ -94,6 +94,43 @@ async fn generate_stroke_cleanup_patch(
     .map_err(|error| error.to_string())?
 }
 
+#[inline]
+fn sample_srgb_rgb8(img: &image::DynamicImage, x: u32, y: u32, is_raw: bool) -> [u8; 3] {
+    if is_raw {
+        match img {
+            image::DynamicImage::ImageRgb32F(buf) => {
+                let p = buf.get_pixel(x, y);
+                [
+                    (crate::color_management::linear_to_srgb_channel(p[0]).clamp(0.0, 1.0) * 255.0)
+                        .round() as u8,
+                    (crate::color_management::linear_to_srgb_channel(p[1]).clamp(0.0, 1.0) * 255.0)
+                        .round() as u8,
+                    (crate::color_management::linear_to_srgb_channel(p[2]).clamp(0.0, 1.0) * 255.0)
+                        .round() as u8,
+                ]
+            }
+            image::DynamicImage::ImageRgba32F(buf) => {
+                let p = buf.get_pixel(x, y);
+                [
+                    (crate::color_management::linear_to_srgb_channel(p[0]).clamp(0.0, 1.0) * 255.0)
+                        .round() as u8,
+                    (crate::color_management::linear_to_srgb_channel(p[1]).clamp(0.0, 1.0) * 255.0)
+                        .round() as u8,
+                    (crate::color_management::linear_to_srgb_channel(p[2]).clamp(0.0, 1.0) * 255.0)
+                        .round() as u8,
+                ]
+            }
+            _ => {
+                let p = img.get_pixel(x, y);
+                [p[0], p[1], p[2]]
+            }
+        }
+    } else {
+        let p = img.get_pixel(x, y);
+        [p[0], p[1], p[2]]
+    }
+}
+
 #[tauri::command]
 pub async fn generate_manual_cleanup_patch(
     patch_definition: AiPatchDefinition,
@@ -118,13 +155,7 @@ pub async fn generate_manual_cleanup_patch(
     let composited = composite_patches_on_image_cow(&base_image, &source_image_adjustments)
         .map_err(|e| format!("Failed to prepare source image: {}", e))?;
 
-    let source_image: Cow<'_, image::DynamicImage> = if is_raw {
-        Cow::Owned(apply_linear_to_srgb(composited.into_owned()))
-    } else {
-        composited
-    };
-
-    let (img_w, img_h) = source_image.dimensions();
+    let (img_w, img_h) = composited.dimensions();
 
     let orientation_steps = current_adjustments
         .get("orientationSteps")
@@ -266,11 +297,11 @@ pub async fn generate_manual_cleanup_patch(
                 if mask_bitmap.get_pixel(px_x, px_y)[0] > 0 {
                     let src_x = (px_x as i32 + offset_x).clamp(0, img_w as i32 - 1) as u32;
                     let src_y = (px_y as i32 + offset_y).clamp(0, img_h as i32 - 1) as u32;
-                    let src_px = source_image.get_pixel(src_x, src_y);
+                    let src_px = sample_srgb_rgb8(&composited, src_x, src_y, is_raw);
 
                     let dest_x = px_x - min_x_u32;
                     let dest_y = px_y - min_y_u32;
-                    color_image.put_pixel(dest_x, dest_y, Rgb([src_px[0], src_px[1], src_px[2]]));
+                    color_image.put_pixel(dest_x, dest_y, Rgb(src_px));
                 }
             }
         }
@@ -318,8 +349,8 @@ pub async fn generate_manual_cleanup_patch(
                         let src_x = (img_x as i32 + offset_x).clamp(0, img_w as i32 - 1) as u32;
                         let src_y = (img_y as i32 + offset_y).clamp(0, img_h as i32 - 1) as u32;
 
-                        let dest_px = source_image.get_pixel(img_x, img_y);
-                        let src_px = source_image.get_pixel(src_x, src_y);
+                        let dest_px = sample_srgb_rgb8(&composited, img_x, img_y, is_raw);
+                        let src_px = sample_srgb_rgb8(&composited, src_x, src_y, is_raw);
 
                         v_r[y * bw + x] = dest_px[0] as f32 - src_px[0] as f32;
                         v_g[y * bw + x] = dest_px[1] as f32 - src_px[1] as f32;
@@ -332,7 +363,11 @@ pub async fn generate_manual_cleanup_patch(
         }
 
         let omega = 1.6f32;
-        let iterations = 400;
+        let iterations = if omega_coords.len() > 40_000 {
+            120
+        } else {
+            240
+        };
 
         for _ in 0..iterations {
             for &(x, y) in &omega_coords {
@@ -352,7 +387,7 @@ pub async fn generate_manual_cleanup_patch(
 
             let src_x = (img_x as i32 + offset_x).clamp(0, img_w as i32 - 1) as u32;
             let src_y = (img_y as i32 + offset_y).clamp(0, img_h as i32 - 1) as u32;
-            let src_px = source_image.get_pixel(src_x, src_y);
+            let src_px = sample_srgb_rgb8(&composited, src_x, src_y, is_raw);
 
             let idx = y * bw + x;
             let out_r = (src_px[0] as f32 + v_r[idx]).clamp(0.0, 255.0) as u8;

@@ -512,3 +512,156 @@
     min-width: 60px;
   }
 }
+
+/*
+ * Unified right-side Develop panel typography & layout rhythm
+ *
+ * Ensures Crop, Masks, AI Cleanup (Clone/Heal), Presets, Metadata, and Export
+ * share the same compact, high-density Camera Raw hierarchy as ControlsPanel
+ * without Tailwind utility classes inflating headings or cramping segmented bars.
+ */
+.develop-panel-content .ui-panel-root > .ui-panel-header {
+  box-sizing: border-box;
+  min-height: var(--ui-panel-header-height);
+  padding: var(--ui-space-2) var(--ui-editor-panel-inset);
+  background: color-mix(in srgb, var(--app-bg-secondary) 96%, var(--app-surface));
+}
+
+.develop-panel-content .ui-panel-root > .ui-panel-header h3 {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--ui-font-size-title);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.develop-panel-content .ui-panel-body {
+  padding: var(--ui-space-2) var(--ui-editor-panel-inset);
+  gap: var(--ui-space-2-5);
+  font-size: var(--ui-font-size-body);
+}
+
+.develop-panel-content .ui-panel-body h3,
+.develop-panel-content .ui-panel-body h4,
+.develop-panel-content .crop-section-heading,
+.develop-panel-content .crop-collapsible-trigger {
+  font-size: var(--ui-font-size-body);
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: -0.005em;
+  color: var(--app-text-primary);
+}
+
+.develop-panel-content .crop-geometry-group > .mb-2,
+.develop-panel-content .crop-upright-heading {
+  margin-top: 2px;
+  margin-bottom: 4px;
+  font-size: var(--ui-font-size-label);
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--app-text-secondary);
+}
+
+/* CropPanel: 3x2 clean Upright grid (zero text overflow across all locales) */
+.develop-panel-content .crop-upright-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--ui-radius-control);
+  background: color-mix(in srgb, var(--app-surface) 72%, transparent);
+  box-shadow: var(--ui-shadow-tool-rest);
+}
+
+.develop-panel-content .crop-upright-mode {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: calc(var(--ui-radius-control) - 1px);
+  color: var(--app-text-secondary);
+  font-size: var(--ui-font-size-label);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.develop-panel-content .crop-upright-mode.is-active {
+  background: var(--app-accent);
+  color: var(--app-button-text);
+  font-weight: 600;
+  box-shadow: var(--ui-shadow-button-rest);
+}
+
+.develop-panel-content .crop-upright-glyph {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.develop-panel-content .crop-panel-scroll {
+  padding-top: 2px;
+}
+
+.develop-panel-content .crop-panel-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-space-2);
+  min-height: 42px;
+  padding: var(--ui-space-2) var(--ui-editor-panel-inset);
+}
+
+.develop-panel-content .crop-session-button {
+  min-width: 68px;
+  height: var(--ui-button-height-sm);
+  padding: 0 12px;
+  border-radius: var(--ui-radius-control);
+  font-size: var(--ui-font-size-label);
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.develop-panel-content .crop-session-button.is-primary {
+  background: var(--app-accent);
+  color: var(--app-button-text);
+}
+
+/* AIPanel / MasksPanel: flush collapsible headers & crisp filled choice buttons */
+.develop-panel-content .develop-collapsible-header {
+  min-height: var(--ui-editor-section-header-height);
+  padding-inline: 0;
+  font-size: var(--ui-font-size-body);
+  font-weight: 600;
+}
+
+.develop-panel-content .ui-choice-button {
+  height: var(--ui-button-height-sm);
+  padding: 0 10px;
+  border-radius: var(--ui-radius-control);
+  background: var(--app-surface);
+  color: var(--app-text-secondary);
+  font-size: var(--ui-font-size-label);
+  font-weight: 500;
+  box-shadow: var(--ui-shadow-button-rest);
+  transition:
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+.develop-panel-content .ui-choice-button:hover:not(:disabled) {
+  background: var(--app-card-active);
+  color: var(--app-text-primary);
+}
+
+.develop-panel-content .ui-choice-button.is-active {
+  background: var(--app-accent);
+  color: var(--app-button-text);
+  font-weight: 600;
+  box-shadow: var(--ui-shadow-button-rest);
+}
