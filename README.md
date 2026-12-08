@@ -8,6 +8,8 @@ RAW Editor 是一款桌面照片编辑工具，提供 RAW 调整、局部编辑�
 
 开发与验收统一入口：**[项目进度与任务总览](docs/project-progress.md)**。查看整体状态、待办顺序、真实素材验收和各专项文档；[分区亮度与接缝诊断](docs/adaptive-brightness.md)单独记录功能细节。
 
+与 Adobe Camera Raw 19.0 的逐项功能对比及后续追赶顺序见 [Camera Raw 差距清单](docs/camera-raw-19-gap-audit-2026-12-09.md)。
+
 ## 图片管理
 
 - 从文件或文件夹导入照片，浏览缩略图与胶片栏。
