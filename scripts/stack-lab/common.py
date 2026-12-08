@@ -21,7 +21,9 @@ DATA = Path(os.environ.get('RAW_EDITOR_FOCUS_STACK_DATA_ROOT', '/Users/dp/Downlo
 ACCEPTANCE = MAIN / 'output/acceptance'
 SLOTS = ACCEPTANCE / '.slots'
 BINARIES = ACCEPTANCE / 'binaries'
-SHARED_TARGET = MAIN / 'src-tauri/target'
+# Stack builds use their own Cargo target (2026-12-07: the main checkout's
+# src-tauri/target belongs to main-site development on v1).
+SHARED_TARGET = MAIN / 'output/cargo-target-stack'
 CHECKOUT = Path(__file__).resolve().parents[2]
 MATRIX = CHECKOUT / 'tests/acceptance/regression-matrix.json'
 GIB = 1024 ** 3

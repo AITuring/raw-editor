@@ -29,7 +29,7 @@ python3 scripts/stack-lab/freeze.py --label base-2026-11-12 --adopt output/accep
 
 freeze 自动占 build 槽，**从构建/采用到复制、核对、发布全过程持有该槽**。在已有 build/exclusive 槽中直接调用也可，不重复占槽。只允许作为监督进程的直接子命令运行。
 
-新构建使用主仓库 `src-tauri/target`，执行 `cargo test --release --lib --offline --no-run --message-format=json`，从 Cargo 消息精确选出唯一库测试可执行文件，不运行库测试。冻结前后核对提交与构建输入摘要，输入变化就拒绝发布。源码清单包含 Rust、Cargo、build.rs、配置、资源和未忽略的新输入；删除的已跟踪输入记为空摘要。外部工具链、依赖缓存及忽略文件不在此清单中，不宣称覆盖一切外部构建条件。
+新构建使用主仓库 `output/cargo-target-stack`（2026-12-07 起与主站的 `src-tauri/target` 分开），执行 `cargo test --release --lib --offline --no-run --message-format=json`，从 Cargo 消息精确选出唯一库测试可执行文件，不运行库测试。冻结前后核对提交与构建输入摘要，输入变化就拒绝发布。源码清单包含 Rust、Cargo、build.rs、配置、资源和未忽略的新输入；删除的已跟踪输入记为空摘要。外部工具链、依赖缓存及忽略文件不在此清单中，不宣称覆盖一切外部构建条件。
 
 `--adopt` 要求可执行文件旁有 `build.json`，其中的 SHA 必须匹配，且包含原始完整提交与源码清单。保留原记录的来源，不根据当前 HEAD 猜测旧二进制的提交。旧记录只列 Rust 源码时照实保留范围；`frozen_by_commit` 单独记录冻结时的工作区提交。二进制内容和原有记录是来源依据，不宣称重建可复现。
 
