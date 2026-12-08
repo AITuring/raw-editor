@@ -550,6 +550,31 @@ pub fn convert_rgb8_srgb_to_output_space(
     Ok(true)
 }
 
+/// Converts packed 8-bit sRGB RGBA bytes in place into `target` color space while
+/// leaving every alpha byte untouched (used by 60MP streaming export rows).
+pub fn convert_rgba8_srgb_to_output_space(
+    rgba8: &mut [u8],
+    target: OutputColorSpace,
+) -> Result<bool, String> {
+    if target == OutputColorSpace::Srgb || rgba8.is_empty() {
+        return Ok(false);
+    }
+    let pixel_count = rgba8.len() / 4;
+    let mut floats = Vec::with_capacity(pixel_count * 3);
+    for px in rgba8.chunks_exact(4) {
+        floats.push((px[0] as f32) / 255.0);
+        floats.push((px[1] as f32) / 255.0);
+        floats.push((px[2] as f32) / 255.0);
+    }
+    convert_encoded_srgb_to_output_space(&mut floats, target)?;
+    for (px, rgb) in rgba8.chunks_exact_mut(4).zip(floats.chunks_exact(3)) {
+        px[0] = (rgb[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+        px[1] = (rgb[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+        px[2] = (rgb[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    Ok(true)
+}
+
 pub fn srgb_preview_encoder(preset: Preset) -> Encoder {
     Encoder::new(preset).icc_profile(srgb_v4_profile().to_vec())
 }
@@ -678,6 +703,13 @@ mod output_color_space_tests {
         assert!(bt2020_px[0] < p3_px[0] && bt2020_px[1] > p3_px[1]);
         assert_eq!(OutputColorSpace::DisplayP3.cicp_bytes(), [12, 13, 0, 1]);
         assert_eq!(OutputColorSpace::Rec2020.cicp_bytes(), [9, 13, 0, 1]);
+
+        let mut rgba = [255_u8, 0, 0, 128];
+        assert!(
+            convert_rgba8_srgb_to_output_space(&mut rgba, OutputColorSpace::DisplayP3).unwrap()
+        );
+        assert_eq!(rgba[3], 128, "alpha must remain untouched");
+        assert!(rgba[0] < 250 && rgba[1] > 20);
     }
 }
 

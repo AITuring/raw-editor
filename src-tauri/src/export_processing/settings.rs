@@ -44,6 +44,8 @@ pub struct ExportSettings {
     pub strip_gps: bool,
     #[serde(default = "default_embed_color_profile")]
     pub embed_color_profile: bool,
+    #[serde(default)]
+    pub color_space: Option<String>,
     pub filename_template: Option<String>,
     pub watermark: Option<WatermarkSettings>,
     #[serde(default)]

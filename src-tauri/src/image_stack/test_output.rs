@@ -55,6 +55,7 @@ pub(super) fn default_image_stack_export_settings() -> ExportSettings {
         preserve_timestamps: false,
         strip_gps: true,
         embed_color_profile: true,
+        color_space: None,
         filename_template: None,
         watermark: None,
         export_masks: false,

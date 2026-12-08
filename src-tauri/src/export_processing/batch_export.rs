@@ -598,6 +598,7 @@ pub async fn run_headless_export(
         preserve_timestamps: true,
         strip_gps: false,
         embed_color_profile: true,
+        color_space: None,
         filename_template: None,
         watermark: None,
         export_masks: false,

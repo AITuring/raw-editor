@@ -52,7 +52,7 @@ function resolveHslBandWeights(hueDeg: number): Array<{ key: HslColorKey; weight
 }
 
 interface TargetedAdjustmentOverlayProps {
-  mode: 'off' | 'hsl-hue' | 'hsl-saturation' | 'hsl-luminance';
+  mode: 'off' | 'hsl-hue' | 'hsl-saturation' | 'hsl-luminance' | 'curve-luma';
   imageRenderSize: RenderSize;
   adjustments: Adjustments;
   setAdjustments(update: Partial<Adjustments> | ((previous: Adjustments) => Adjustments)): void;
@@ -68,12 +68,24 @@ export default function TargetedAdjustmentOverlay({
 }: TargetedAdjustmentOverlayProps) {
   const { t } = useTranslation();
   const frameRef = useRef<HTMLDivElement>(null);
-  const dragSessionRef = useRef<{
-    startY: number;
-    channel: 'hue' | 'saturation' | 'luminance';
-    weights: Array<{ key: HslColorKey; weight: number }>;
-    baseHsl: Record<HslColorKey, { hue: number; saturation: number; luminance: number }>;
-  } | null>(null);
+  const dragSessionRef = useRef<
+    | {
+        kind: 'hsl';
+        startY: number;
+        channel: 'hue' | 'saturation' | 'luminance';
+        weights: Array<{ key: HslColorKey; weight: number }>;
+        baseHsl: Record<HslColorKey, { hue: number; saturation: number; luminance: number }>;
+      }
+    | {
+        kind: 'curve-luma';
+        startY: number;
+        pointIndex: number;
+        pointX: number;
+        baseY: number;
+        basePoints: Array<{ x: number; y: number }>;
+      }
+    | null
+  >(null);
   const [hudText, setHudText] = useState<string | null>(null);
 
   useEffect(() => {
@@ -100,14 +112,57 @@ export default function TargetedAdjustmentOverlay({
 
       const normalizedX = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
       const normalizedY = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
-      const channel =
-        mode === 'hsl-hue' ? 'hue' : mode === 'hsl-saturation' ? 'saturation' : 'luminance';
 
       try {
         const rgb = await invoke<[number, number, number]>(Invokes.SamplePreviewPixelRgb, {
           normalizedX,
           normalizedY,
         });
+
+        if (mode === 'curve-luma') {
+          const sampledLuma = Math.min(0.95, Math.max(0.05, 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]));
+          const existing = (adjustments.curves?.luma ?? [
+            { x: 0, y: 0 },
+            { x: 1, y: 1 },
+          ]).map((pt) => ({ ...pt }));
+          existing.sort((a, b) => a.x - b.x);
+
+          let pointIndex = existing.findIndex(
+            (pt, idx) => idx > 0 && idx < existing.length - 1 && Math.abs(pt.x - sampledLuma) < 0.06,
+          );
+          if (pointIndex < 0 && existing.length < 16) {
+            // Interpolate initial Y on current curve before inserting control point
+            let interpY = sampledLuma;
+            for (let i = 0; i < existing.length - 1; i += 1) {
+              if (sampledLuma >= existing[i].x && sampledLuma <= existing[i + 1].x) {
+                const span = Math.max(1e-5, existing[i + 1].x - existing[i].x);
+                const t = (sampledLuma - existing[i].x) / span;
+                interpY = existing[i].y + (existing[i + 1].y - existing[i].y) * t;
+                break;
+              }
+            }
+            existing.push({ x: sampledLuma, y: interpY });
+            existing.sort((a, b) => a.x - b.x);
+            pointIndex = existing.findIndex((pt) => Math.abs(pt.x - sampledLuma) < 1e-4);
+          }
+          if (pointIndex < 0) {
+            pointIndex = Math.max(1, Math.min(existing.length - 2, Math.floor(existing.length / 2)));
+          }
+
+          dragSessionRef.current = {
+            kind: 'curve-luma',
+            startY: event.clientY,
+            pointIndex,
+            pointX: existing[pointIndex].x,
+            baseY: existing[pointIndex].y,
+            basePoints: existing,
+          };
+          setHudText(`LUMA ${Math.round(existing[pointIndex].x * 100)}%`);
+          return;
+        }
+
+        const channel =
+          mode === 'hsl-hue' ? 'hue' : mode === 'hsl-saturation' ? 'saturation' : 'luminance';
         const hue = rgbToHueDeg(rgb[0], rgb[1], rgb[2]);
         const weights = resolveHslBandWeights(hue);
         const currentHsl = { ...INITIAL_ADJUSTMENTS.hsl, ...(adjustments.hsl || {}) };
@@ -116,6 +171,7 @@ export default function TargetedAdjustmentOverlay({
         ) as Record<HslColorKey, { hue: number; saturation: number; luminance: number }>;
 
         dragSessionRef.current = {
+          kind: 'hsl',
           startY: event.clientY,
           channel,
           weights,
@@ -126,7 +182,7 @@ export default function TargetedAdjustmentOverlay({
         dragSessionRef.current = null;
       }
     },
-    [mode, adjustments.hsl],
+    [mode, adjustments.hsl, adjustments.curves?.luma],
   );
 
   const handlePointerMove = useCallback(
@@ -134,6 +190,25 @@ export default function TargetedAdjustmentOverlay({
       const session = dragSessionRef.current;
       if (!session) return;
       event.stopPropagation();
+
+      if (session.kind === 'curve-luma') {
+        const deltaY = (session.startY - event.clientY) / 260;
+        const nextY = Math.min(1, Math.max(0, session.baseY + deltaY));
+        const nextPoints = session.basePoints.map((pt, idx) =>
+          idx === session.pointIndex ? { x: pt.x, y: nextY } : pt,
+        );
+        setAdjustments((prev) => ({
+          ...prev,
+          curveMode: 'point',
+          curves: {
+            ...INITIAL_ADJUSTMENTS.curves,
+            ...(prev.curves || {}),
+            luma: nextPoints,
+          },
+        }));
+        setHudText(`LUMA ${Math.round(session.pointX * 100)}% → ${Math.round(nextY * 100)}%`);
+        return;
+      }
 
       const delta = Math.round((session.startY - event.clientY) * 0.6);
       setAdjustments((prev) => {
@@ -183,7 +258,7 @@ export default function TargetedAdjustmentOverlay({
       }}
     >
       <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-white/25 bg-black/75 px-3 py-1 text-xs font-medium text-white shadow-md backdrop-blur-xs">
-        {hudText ?? t('adjustments.color.tatHint')}
+        {hudText ?? t(mode === 'curve-luma' ? 'adjustments.curves.tatHint' : 'adjustments.color.tatHint')}
       </div>
     </div>
   );

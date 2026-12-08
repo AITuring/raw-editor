@@ -96,7 +96,7 @@
     - Sony / Nikon / Canon / Fujifilm 各至少 1 台主流机身实测，开图默认观感（中性灰、肤色、植被绿、天空蓝）接近机内标准风格或 Adobe Neutral；
     - 支持用户切换内置/外部 DCP 且参数写入 sidecar 可复现。
 
-- [ ] **IQ.6 线性编辑工作空间升级至 Linear Rec.2020**（已合入 `OutputColorSpace` sRGB/Display P3/Rec.2020 `moxcms` 转换引擎与 CLI `--color-space` 支持及单测；GPU 主管线 Linear Rec.2020 切换与导出 UI 下拉菜单待续）
+- [ ] **IQ.6 线性编辑工作空间升级至 Linear Rec.2020**（已合入 `OutputColorSpace` sRGB/Display P3/Rec.2020 `moxcms` 引擎、60MP 流式导出行级色域转换、`ExportPanel` 色彩空间选择器与 CLI `--color-space`；GPU 主管线 Linear Rec.2020 切换与宽色域 ICC 实图验收待续）
   - **涉及文件**：`src-tauri/src/color_management.rs`、`src-tauri/src/raw_processing.rs`、`src-tauri/src/shaders/shader.wgsl`、`docs/color-pipeline.md`、`tests/color-contract-boundary.mjs`
   - **改造方案**：
     1. RAW 解码与普通图输入 ICC 转换后统一进入 **Linear Rec.2020（D65）** 浮点工作空间（`RGBA16Float` / `RGB32F`）。
@@ -163,7 +163,7 @@
     - 完成“基础影调 + 镜头校正 + 透视拉直 + 降噪 + 裁剪 + 导出”全流程无需打开任何编辑类 Modal；
     - 所有面板参数统一走 `sidecar-v1` 撤销/重做栈。
 
-- [ ] **UX.5 画布直觉工具与高频快捷键补齐**（已完整合入 `J` 键溢出警告、`\` 原图对比、`Y` 键可拖动左右分屏对比、以及 HSL 画布直接拖拽目标调整工具 `TargetedAdjustmentOverlay` + `sample_preview_pixel_rgb`，待桌面端全流程实机体验验收后勾选）
+- [ ] **UX.5 画布直觉工具与高频快捷键补齐**（已完整合入 `J`/`\`/`Y` 快捷键、可拖动左右分屏对比、以及 HSL + 曲线双模式画布直接拖拽目标调整工具 `TargetedAdjustmentOverlay`，待桌面端全流程实机体验验收后勾选）
   - **涉及文件**：`src/components/panel/editor/EditorToolbar.tsx`、`src/components/panel/editor/ImageCanvas.tsx`、`src/components/adjustments/Curves.tsx`、`src/components/adjustments/Color.tsx`、`src/components/panel/DevelopHistogram.tsx`
   - **改造方案**：
     1. **白平衡吸管（`W`）**：画布悬浮显示 5×5 像素 RGB 放大镜，点击自动计算中性灰色温/色调。

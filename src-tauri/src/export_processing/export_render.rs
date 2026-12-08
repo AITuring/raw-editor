@@ -6,6 +6,7 @@
 use crate::AppState;
 use crate::apply_all_transformations;
 use crate::cache_utils::calculate_full_job_hash;
+use crate::color_management::{OutputColorSpace, convert_rgba8_srgb_to_output_space};
 use crate::exif_processing;
 use crate::gpu_processing::process_and_stream_rgba_rows;
 use crate::image_processing::AllAdjustments;
@@ -447,9 +448,22 @@ pub(super) fn process_and_save_streaming_export(
             export_settings.watermark.as_ref(),
             &mut checked_encoder_sink,
             |transform_sink| {
+                let target_space = export_settings
+                    .color_space
+                    .as_deref()
+                    .map(OutputColorSpace::from_str_lossy)
+                    .unwrap_or_default();
+                let mut converted_row = Vec::new();
                 let mut checked_sink = |row: &[u8]| -> Result<(), String> {
                     ensure_export_not_cancelled(cancellation_token)?;
-                    transform_sink(row)
+                    if target_space != OutputColorSpace::Srgb {
+                        converted_row.clear();
+                        converted_row.extend_from_slice(row);
+                        convert_rgba8_srgb_to_output_space(&mut converted_row, target_space)?;
+                        transform_sink(&converted_row)
+                    } else {
+                        transform_sink(row)
+                    }
                 };
                 let rendered_dimensions = process_and_stream_rgba_rows(
                     context,

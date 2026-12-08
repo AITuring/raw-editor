@@ -1,10 +1,11 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { RotateCcw, Copy, ClipboardPaste, Spline, Settings2 } from 'lucide-react';
+import { Crosshair, RotateCcw, Copy, ClipboardPaste, Spline, Settings2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ActiveChannel, Adjustments, Coord, ParametricCurveSettings } from '../../utils/adjustments';
 import { Theme, OPTION_SEPARATOR } from '../ui/AppProperties';
 import { useContextMenu } from '../../context/ContextMenuContext';
+import { useEditorStore } from '../../store/useEditorStore';
 import Text from '../ui/Text';
 import Slider from '../ui/Slider';
 import { TextColors, TextVariants, TextWeights } from '../../types/typography';
@@ -48,10 +49,14 @@ export default function CurveGraph({
   adjustments,
   setAdjustments,
   histogram,
+  isForMask = false,
   theme,
   onDragStateChange,
 }: CurveGraphProps) {
   const { t } = useTranslation();
+  const tatMode = useEditorStore((state) => state.tatMode);
+  const setEditorState = useEditorStore((state) => state.setEditor);
+  const isCurveTatActive = tatMode === 'curve-luma';
   const { showContextMenu } = useContextMenu();
   const [curveMode, setCurveMode] = useState<'point' | 'parametric'>(adjustments.curveMode || 'point');
   const [activeChannel, setActiveChannel] = useState<ActiveChannel>(ActiveChannel.Luma);
@@ -584,6 +589,25 @@ export default function CurveGraph({
           >
             <Settings2 size={16} />
           </button>
+          {!isForMask && (
+            <button
+              aria-label={t('adjustments.curves.tatToggle')}
+              aria-pressed={isCurveTatActive}
+              className={`flex h-8 w-8 items-center justify-center rounded-md transition-[background-color,color] duration-150 ${
+                isCurveTatActive ? 'bg-accent text-button-text' : 'text-text-secondary hover:text-text-primary'
+              }`}
+              data-tooltip={t('adjustments.curves.tatToggle')}
+              onClick={() => {
+                if (!isCurveTatActive && isParametricMode) {
+                  handleToggleMode('point');
+                }
+                setEditorState({ tatMode: isCurveTatActive ? 'off' : 'curve-luma' });
+              }}
+              type="button"
+            >
+              <Crosshair size={15} />
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1 shrink-0">

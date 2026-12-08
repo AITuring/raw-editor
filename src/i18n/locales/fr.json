@@ -120,7 +120,9 @@
       "resetAllParametric": "Réinitialiser toutes les courbes paramétriques",
       "resetAllPoint": "Réinitialiser toutes les courbes à points",
       "resetParametric": "Réinitialiser la courbe paramétrique {{channel}}",
-      "resetPoint": "Réinitialiser la courbe à points {{channel}}"
+      "resetPoint": "Réinitialiser la courbe à points {{channel}}",
+      "tatHint": "Glisser ↑↓ sur un ton · Échap pour quitter",
+      "tatToggle": "Réglage ciblé de courbe"
     },
     "details": {
       "blueYellow": "Bleu/Jaune",
@@ -925,7 +927,7 @@
       "bitDepth8Only": "This format supports 8-bit output only.",
       "cancel": "Cancel",
       "close": "Close export window",
-      "colorSpace": "Color space",
+      "colorSpace": "Espace colorimétrique",
       "contact": "Contact information",
       "convertTo": "Convert to",
       "copyright": "Copyright notice",

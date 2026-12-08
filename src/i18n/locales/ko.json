@@ -120,7 +120,9 @@
       "resetAllParametric": "모든 파라메트릭 커브 초기화",
       "resetAllPoint": "모든 포인트 커브 초기화",
       "resetParametric": "{{channel}} 파라메트릭 커브 초기화",
-      "resetPoint": "{{channel}} 포인트 커브 초기화"
+      "resetPoint": "{{channel}} 포인트 커브 초기화",
+      "tatHint": "밝기 위에서 위/아래로 드래그 · Esc로 종료",
+      "tatToggle": "캔버스 직접 톤 커브 드래그"
     },
     "details": {
       "blueYellow": "파랑/노랑",
@@ -901,7 +903,7 @@
       "bitDepth8Only": "This format supports 8-bit output only.",
       "cancel": "Cancel",
       "close": "Close export window",
-      "colorSpace": "Color space",
+      "colorSpace": "색 공간",
       "contact": "Contact information",
       "convertTo": "Convert to",
       "copyright": "Copyright notice",

@@ -51,7 +51,7 @@ interface EditorState {
   showOriginal: boolean;
   splitCompare: boolean;
   splitComparePosition: number;
-  tatMode: 'off' | 'hsl-hue' | 'hsl-saturation' | 'hsl-luminance';
+  tatMode: 'off' | 'hsl-hue' | 'hsl-saturation' | 'hsl-luminance' | 'curve-luma';
 
   // Analytics
   histogram: ChannelConfig | null;

@@ -120,7 +120,9 @@
       "resetAllParametric": "Сбросить все параметрические кривые",
       "resetAllPoint": "Сбросить все точечные кривые",
       "resetParametric": "Сбросить параметрическую кривую {{channel}}",
-      "resetPoint": "Сбросить точечную кривую {{channel}}"
+      "resetPoint": "Сбросить точечную кривую {{channel}}",
+      "tatHint": "Тяните ↑↓ по тону · Esc для выхода",
+      "tatToggle": "Точечная кривая на холсте"
     },
     "details": {
       "blueYellow": "Синий/Желтый",
@@ -947,7 +949,7 @@
       "bitDepth8Only": "This format supports 8-bit output only.",
       "cancel": "Cancel",
       "close": "Close export window",
-      "colorSpace": "Color space",
+      "colorSpace": "Цветовое пространство",
       "contact": "Contact information",
       "convertTo": "Convert to",
       "copyright": "Copyright notice",

@@ -95,6 +95,8 @@ export default function ExportPanel({
     setFileFormat,
     bitDepth,
     setBitDepth,
+    colorSpace,
+    setColorSpace,
     jpegQuality,
     setJpegQuality,
     enableResize,
@@ -298,6 +300,7 @@ export default function ExportPanel({
 
     const exportSettings: ExportSettings = {
       bitDepth,
+      colorSpace,
       filenameTemplate,
       jpegQuality,
       keepMetadata,
@@ -567,6 +570,39 @@ export default function ExportPanel({
                   )}
                 </div>
               )}
+
+              <div className="space-y-1.5 pt-2">
+                <div className="text-xs text-text-secondary">{t('export.exportDialog.colorSpace')}</div>
+                <div
+                  aria-label={t('export.exportDialog.colorSpace')}
+                  className="grid grid-cols-3 gap-1.5"
+                  role="radiogroup"
+                >
+                  {(
+                    [
+                      { id: 'srgb', label: 'sRGB' },
+                      { id: 'display-p3', label: 'Display P3' },
+                      { id: 'rec2020', label: 'Rec.2020' },
+                    ] as const
+                  ).map((space) => (
+                    <button
+                      aria-checked={colorSpace === space.id}
+                      className={`rounded-md px-2 py-1.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                        colorSpace === space.id
+                          ? 'bg-accent text-text-primary'
+                          : 'bg-surface text-text-secondary hover:bg-card-active'
+                      }`}
+                      disabled={isExporting}
+                      key={space.id}
+                      onClick={() => setColorSpace(space.id)}
+                      role="radio"
+                      type="button"
+                    >
+                      {space.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </Section>
 
             {numImages > 1 && (

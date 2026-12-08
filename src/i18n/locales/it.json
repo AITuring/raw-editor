@@ -120,7 +120,9 @@
       "resetAllParametric": "Ripristina Tutte le Curve Parametriche",
       "resetAllPoint": "Ripristina Tutte le Curve per Punti",
       "resetParametric": "Ripristina Curva Parametrica {{channel}}",
-      "resetPoint": "Ripristina Curva per Punti {{channel}}"
+      "resetPoint": "Ripristina Curva per Punti {{channel}}",
+      "tatHint": "Trascina ↑↓ su un tono · Esc per uscire",
+      "tatToggle": "Trascinamento mirato curva"
     },
     "details": {
       "blueYellow": "Blu/Giallo",
@@ -925,7 +927,7 @@
       "bitDepth8Only": "This format supports 8-bit output only.",
       "cancel": "Cancel",
       "close": "Close export window",
-      "colorSpace": "Color space",
+      "colorSpace": "Spazio colore",
       "contact": "Contact information",
       "convertTo": "Convert to",
       "copyright": "Copyright notice",

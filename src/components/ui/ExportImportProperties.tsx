@@ -34,9 +34,11 @@ export const FILENAME_VARIABLES: Array<string> = [
 ];
 
 export type ExportBitDepth = 8 | 16;
+export type ExportColorSpace = 'srgb' | 'display-p3' | 'rec2020';
 
 export interface ExportSettings {
   bitDepth?: ExportBitDepth;
+  colorSpace?: ExportColorSpace;
   embedColorProfile?: boolean;
   filenameTemplate: string | null;
   jpegQuality: number;

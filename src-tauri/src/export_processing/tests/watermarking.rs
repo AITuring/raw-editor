@@ -87,6 +87,7 @@ fn streaming_watermark_matches_the_existing_full_frame_blend() {
         preserve_timestamps: false,
         strip_gps: false,
         embed_color_profile: true,
+        color_space: None,
         filename_template: None,
         watermark: Some(WatermarkSettings {
             path: watermark_path.to_string_lossy().into_owned(),

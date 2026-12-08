@@ -120,7 +120,9 @@
       "resetAllParametric": "重置所有参数曲线",
       "resetAllPoint": "重置所有点曲线",
       "resetParametric": "重置 {{channel}} 参数曲线",
-      "resetPoint": "重置 {{channel}} 点曲线"
+      "resetPoint": "重置 {{channel}} 点曲线",
+      "tatHint": "按住画面明暗区域上下拖拽调节曲线 · 按 Esc 退出",
+      "tatToggle": "画布直接拖拽曲线 (Luma)"
     },
     "details": {
       "blueYellow": "蓝/黄",
@@ -912,7 +914,7 @@
       "bitDepth8Only": "当前格式仅支持 8 位输出",
       "cancel": "取消",
       "close": "关闭导出窗口",
-      "colorSpace": "色彩空间",
+      "colorSpace": "输出色彩空间",
       "contact": "联系信息",
       "convertTo": "转换为",
       "copyright": "版权声明",

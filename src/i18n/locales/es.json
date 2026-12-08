@@ -120,7 +120,9 @@
       "resetAllParametric": "Restablecer todas las curvas paramétricas",
       "resetAllPoint": "Restablecer todas las curvas de puntos",
       "resetParametric": "Restablecer curva paramétrica de {{channel}}",
-      "resetPoint": "Restablecer curva de puntos de {{channel}}"
+      "resetPoint": "Restablecer curva de puntos de {{channel}}",
+      "tatHint": "Arrastra ↑↓ sobre un tono · Esc para salir",
+      "tatToggle": "Arrastre dirigido de curva"
     },
     "details": {
       "blueYellow": "Azul/Amarillo",
@@ -925,7 +927,7 @@
       "bitDepth8Only": "This format supports 8-bit output only.",
       "cancel": "Cancel",
       "close": "Close export window",
-      "colorSpace": "Color space",
+      "colorSpace": "Espacio de color",
       "contact": "Contact information",
       "convertTo": "Convert to",
       "copyright": "Copyright notice",

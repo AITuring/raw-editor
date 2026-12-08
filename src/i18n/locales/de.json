@@ -120,7 +120,9 @@
       "resetAllParametric": "Alle parametrischen Kurven zurücksetzen",
       "resetAllPoint": "Alle Punktkurven zurücksetzen",
       "resetParametric": "Parametrische {{channel}}-Kurve zurücksetzen",
-      "resetPoint": "Punktkurve ({{channel}}) zurücksetzen"
+      "resetPoint": "Punktkurve ({{channel}}) zurücksetzen",
+      "tatHint": "Tonwert im Bild ↑↓ ziehen · Esc zum Beenden",
+      "tatToggle": "Kurve direkt auf Bild ziehen"
     },
     "details": {
       "blueYellow": "Blau/Gelb",
@@ -903,7 +905,7 @@
       "bitDepth8Only": "This format supports 8-bit output only.",
       "cancel": "Cancel",
       "close": "Close export window",
-      "colorSpace": "Color space",
+      "colorSpace": "Farbraum",
       "contact": "Contact information",
       "convertTo": "Convert to",
       "copyright": "Copyright notice",

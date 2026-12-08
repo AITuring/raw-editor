@@ -521,6 +521,7 @@ pub async fn batch_geometry_correction(
         preserve_timestamps: true,
         strip_gps: false,
         embed_color_profile: true,
+        color_space: None,
         filename_template: Some("{original_filename}_corrected_{sequence}".to_string()),
         watermark: None,
         export_masks: false,

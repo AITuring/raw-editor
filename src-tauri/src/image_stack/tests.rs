@@ -848,6 +848,7 @@ fn shared_export_settings_resize_stack_output_and_write_selected_metadata() {
         preserve_timestamps: false,
         strip_gps: true,
         embed_color_profile: false,
+        color_space: None,
         filename_template: None,
         watermark: None,
         export_masks: false,

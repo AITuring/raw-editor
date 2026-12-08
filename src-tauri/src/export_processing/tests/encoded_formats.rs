@@ -142,6 +142,7 @@ fn no_resize_export_keeps_the_full_input_dimensions() {
         preserve_timestamps: false,
         strip_gps: false,
         embed_color_profile: true,
+        color_space: None,
         filename_template: None,
         watermark: None,
         export_masks: false,

@@ -120,7 +120,9 @@
       "resetAllParametric": "Resetuj wszystkie krzywe parametryczne",
       "resetAllPoint": "Resetuj wszystkie krzywe punktowe",
       "resetParametric": "Resetuj krzywą parametryczną ({{channel}})",
-      "resetPoint": "Resetuj krzywą punktową ({{channel}})"
+      "resetPoint": "Resetuj krzywą punktową ({{channel}})",
+      "tatHint": "Przeciągnij ↑↓ na tonie · Esc aby wyjść",
+      "tatToggle": "Bezpośrednia regulacja krzywej"
     },
     "details": {
       "blueYellow": "Niebieski/Żółty",
@@ -947,7 +949,7 @@
       "bitDepth8Only": "This format supports 8-bit output only.",
       "cancel": "Cancel",
       "close": "Close export window",
-      "colorSpace": "Color space",
+      "colorSpace": "Przestrzeń barw",
       "contact": "Contact information",
       "convertTo": "Convert to",
       "copyright": "Copyright notice",

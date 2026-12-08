@@ -120,7 +120,9 @@
       "resetAllParametric": "すべてのパラメトリックカーブをリセット",
       "resetAllPoint": "すべてのポイントカーブをリセット",
       "resetParametric": "{{channel}} パラメトリックカーブをリセット",
-      "resetPoint": "{{channel}} ポイントカーブをリセット"
+      "resetPoint": "{{channel}} ポイントカーブをリセット",
+      "tatHint": "明るさを上下にドラッグして調整 · Escで終了",
+      "tatToggle": "画像上で直接トーンカーブ調整"
     },
     "details": {
       "blueYellow": "ブルー/イエロー",
@@ -901,7 +903,7 @@
       "bitDepth8Only": "This format supports 8-bit output only.",
       "cancel": "Cancel",
       "close": "Close export window",
-      "colorSpace": "Color space",
+      "colorSpace": "色空間",
       "contact": "Contact information",
       "convertTo": "Convert to",
       "copyright": "Copyright notice",

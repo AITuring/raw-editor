@@ -1,5 +1,11 @@
 import { useState, useMemo, useCallback } from 'react';
-import { ExportBitDepth, ExportPreset, FileFormats, WatermarkAnchor } from '../components/ui/ExportImportProperties';
+import {
+  ExportBitDepth,
+  ExportColorSpace,
+  ExportPreset,
+  FileFormats,
+  WatermarkAnchor,
+} from '../components/ui/ExportImportProperties';
 import { DEFAULT_WATERMARK_PATH, normalizeWatermarkPath } from '../features/export/watermark';
 
 const WATERMARK_ANCHORS = new Set<string>(Object.values(WatermarkAnchor));
@@ -7,6 +13,7 @@ const WATERMARK_ANCHORS = new Set<string>(Object.values(WatermarkAnchor));
 export function useExportSettings() {
   const [fileFormat, setFileFormatState] = useState('jpeg');
   const [bitDepth, setBitDepth] = useState<ExportBitDepth>(8);
+  const [colorSpace, setColorSpace] = useState<ExportColorSpace>('srgb');
   const [jpegQuality, setJpegQuality] = useState(90);
   const [enableResize, setEnableResize] = useState(false);
   const [resizeMode, setResizeMode] = useState('longEdge');
@@ -113,6 +120,8 @@ export function useExportSettings() {
     setFileFormat,
     bitDepth,
     setBitDepth,
+    colorSpace,
+    setColorSpace,
     jpegQuality,
     setJpegQuality,
     enableResize,
