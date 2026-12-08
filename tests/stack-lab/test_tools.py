@@ -324,7 +324,7 @@ print(json.dumps(dict(reason='compiler-artifact',executable=str(p),profile=dict(
         self.assertIn('src-tauri/Cargo.toml', [item['path'] for item in data['source_manifest']])
         env = json.loads((self.root / 'cargo-env.json').read_text())
         self.assertEqual(env['CARGO_BUILD_JOBS'], '3')
-        self.assertEqual(env['CARGO_TARGET_DIR'], str(self.root / 'src-tauri/target'))
+        self.assertEqual(env['CARGO_TARGET_DIR'], str(self.root / 'output/cargo-target-stack'))
 
     def test_changed_source_during_build_is_rejected(self):
         code, _, err = self.run_tool('freeze.py', '--label', 'changed', env=self.fake_cargo(mutate=True))
