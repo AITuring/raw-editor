@@ -82,6 +82,7 @@
 ### 3.1 基础版本与素材
 
 - **分支（2026-12-07 用户决定）**：堆栈开发移到 `focus-stack` 分支（worktree `.worktrees/focus-stack`，自 v1 `918380a7` 分出），`v1` 留给主站开发。堆栈的代码、文档、tasks.md 只提交到 `focus-stack`；需要主站改动时把 v1 合并进来，回合 v1 须用户批准。堆栈编译用独立 target 目录，不与主站共用 `src-tauri/target`。
+- **工作目录（2026-12-08 用户规定）**：只在 `.worktrees/focus-stack` 里工作，不切分支，只用 `git push origin focus-stack`；不改主目录 `/Users/dp/Desktop/raw-editor` 的代码、分支和文件，v1 的合并由用户在推送时自己处理。例外：运行工具仍把输出、冻结程序、槽状态和堆栈编译目录写到主目录的 `output/`（被 git 忽略；用户选 a）。任务 22 的提交已从 `lane/2B.31/determinism-matrix` 原样移到 `focus-stack`（`20eb4c67`），该 lane 分支与 `.worktrees/2B.31-determinism` 不再使用。
 - **基础版本**：`v1` 上的标签 `base-2026-11-12`（I1 + codex 移植，回归输出与 I1 逐字节相同，见 [base-p1 摘要](../../../docs/benchmarks/base-p1-codex-port.json)）。之后每次 L0 合入并冻结的版本都直接落在 `v1` 上；其他历史分支不作开发起点。
 - 素材目录 `/Users/dp/Downloads/书画拼图`（只读），清单 `tests/acceptance/focus-stack-datasets.json`。
 
