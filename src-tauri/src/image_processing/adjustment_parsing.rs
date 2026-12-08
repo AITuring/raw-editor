@@ -342,9 +342,9 @@ pub(super) fn get_global_adjustments_from_json(
         } else {
             0.0
         },
-        _pad_color1: 0.0,
-        _pad_color2: 0.0,
-        _pad_color3: 0.0,
+        dehaze_airlight_r: 0.0,
+        dehaze_airlight_g: 0.0,
+        dehaze_airlight_b: 0.0,
 
         sharpness: get_val("details", "sharpness", SCALES.sharpness, None),
         luma_noise_reduction: get_val(

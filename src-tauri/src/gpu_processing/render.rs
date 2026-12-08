@@ -8,7 +8,9 @@ use crate::AppState;
 use crate::GpuImageCache;
 use crate::image_processing::GpuContext;
 use crate::render_strategy::GpuProcessorTexturePlan;
+use crate::color_management::srgb_to_linear_channel;
 use crate::render_strategy::should_reclaim_gpu_resources;
+use half::f16;
 use image::DynamicImage;
 use image::ImageBuffer;
 use image::Rgba;
@@ -184,12 +186,133 @@ pub fn process_and_get_dynamic_image_with_analytics(
     )
 }
 
+const DEFAULT_DEHAZE_AIRLIGHT: [f32; 3] = [0.95, 0.97, 1.0];
+
+fn needs_dehaze_airlight(adjustments: &crate::image_processing::AllAdjustments) -> bool {
+    if adjustments.global.dehaze_airlight_r > 0.001
+        && adjustments.global.dehaze_airlight_g > 0.001
+        && adjustments.global.dehaze_airlight_b > 0.001
+    {
+        return false;
+    }
+    if adjustments.global.dehaze.abs() > 1.0e-6 {
+        return true;
+    }
+    let mask_count = (adjustments.mask_count as usize).min(adjustments.mask_adjustments.len());
+    adjustments.mask_adjustments[..mask_count]
+        .iter()
+        .any(|mask| mask.dehaze.abs() > 1.0e-6)
+}
+
+fn estimate_dehaze_atmospheric_light(
+    base_image: &dyn GpuInputSource,
+    is_raw: bool,
+) -> [f32; 3] {
+    let (width, height) = base_image.dimensions();
+    if width == 0 || height == 0 {
+        return DEFAULT_DEHAZE_AIRLIGHT;
+    }
+
+    let sample_rows = height.min(48);
+    let sample_cols = width.min(64);
+    let mut row_buf = vec![f16::ZERO; (width as usize).saturating_mul(4)];
+    let mut candidates: Vec<(f32, [f32; 3])> =
+        Vec::with_capacity((sample_rows as usize) * (sample_cols as usize));
+
+    for r in 0..sample_rows {
+        let y = ((r as u64) * (height as u64) / (sample_rows as u64)) as u32;
+        if base_image.write_rgba_f16_row(y, &mut row_buf).is_err() {
+            return DEFAULT_DEHAZE_AIRLIGHT;
+        }
+        for c in 0..sample_cols {
+            let x = ((c as u64) * (width as u64) / (sample_cols as u64)) as usize;
+            let idx = x * 4;
+            let raw_r = row_buf[idx].to_f32();
+            let raw_g = row_buf[idx + 1].to_f32();
+            let raw_b = row_buf[idx + 2].to_f32();
+            if !(raw_r.is_finite() && raw_g.is_finite() && raw_b.is_finite()) {
+                continue;
+            }
+            let (lr, lg, lb) = if is_raw {
+                (raw_r.max(0.0), raw_g.max(0.0), raw_b.max(0.0))
+            } else {
+                (
+                    srgb_to_linear_channel(raw_r.clamp(0.0, 1.0)),
+                    srgb_to_linear_channel(raw_g.clamp(0.0, 1.0)),
+                    srgb_to_linear_channel(raw_b.clamp(0.0, 1.0)),
+                )
+            };
+            let max_c = lr.max(lg).max(lb);
+            let min_c = lr.min(lg).min(lb);
+            // Skip near-black pixels and clipped > 1.0 highlights to avoid biasing airlight.
+            if !(0.05..=1.05).contains(&max_c) {
+                continue;
+            }
+            candidates.push((min_c, [lr, lg, lb]));
+        }
+    }
+
+    if candidates.is_empty() {
+        return DEFAULT_DEHAZE_AIRLIGHT;
+    }
+
+    candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let top_k = ((candidates.len() as f32) * 0.02).ceil().max(1.0) as usize;
+    let take_count = top_k.min(candidates.len());
+
+    let mut sum = [0.0_f64; 3];
+    for (_, rgb) in &candidates[..take_count] {
+        sum[0] += rgb[0] as f64;
+        sum[1] += rgb[1] as f64;
+        sum[2] += rgb[2] as f64;
+    }
+    let inv_n = 1.0 / (take_count as f64);
+    let mut est = [
+        (sum[0] * inv_n) as f32,
+        (sum[1] * inv_n) as f32,
+        (sum[2] * inv_n) as f32,
+    ];
+
+    // Normalize peak brightness into [0.85, 1.0] while preserving scene hue,
+    // then softly blend 30% toward neutral D65 airlight to prevent extreme tinting.
+    let peak = est[0].max(est[1]).max(est[2]);
+    if peak > 1.0e-4 {
+        let target_peak = peak.clamp(0.85, 1.0);
+        let scale = target_peak / peak;
+        for ch in &mut est {
+            *ch *= scale;
+        }
+    } else {
+        return DEFAULT_DEHAZE_AIRLIGHT;
+    }
+
+    [
+        (est[0] * 0.7 + DEFAULT_DEHAZE_AIRLIGHT[0] * 0.3).clamp(0.25, 1.0),
+        (est[1] * 0.7 + DEFAULT_DEHAZE_AIRLIGHT[1] * 0.3).clamp(0.25, 1.0),
+        (est[2] * 0.7 + DEFAULT_DEHAZE_AIRLIGHT[2] * 0.3).clamp(0.25, 1.0),
+    ]
+}
+
+fn populate_dehaze_airlight(
+    adjustments: &mut crate::image_processing::AllAdjustments,
+    base_image: &dyn GpuInputSource,
+) {
+    if !needs_dehaze_airlight(adjustments) {
+        return;
+    }
+    let is_raw = adjustments.global.is_raw_image != 0;
+    let airlight = estimate_dehaze_atmospheric_light(base_image, is_raw);
+    adjustments.global.dehaze_airlight_r = airlight[0];
+    adjustments.global.dehaze_airlight_g = airlight[1];
+    adjustments.global.dehaze_airlight_b = airlight[2];
+}
+
 pub fn process_and_stream_rgba_rows(
     context: &GpuContext,
     state: &tauri::State<AppState>,
     base_image: &dyn GpuInputSource,
     transform_hash: u64,
-    request: RenderRequest,
+    mut request: RenderRequest,
     caller_id: &str,
     row_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(u32, u32), String> {
@@ -203,6 +326,7 @@ pub fn process_and_stream_rgba_rows(
         ));
     }
 
+    populate_dehaze_airlight(&mut request.adjustments, base_image);
     let (processor_lock, cache_lock) =
         lock_gpu_resources(context, state.inner(), base_image, transform_hash, false)?;
     let processor_state = processor_lock.as_ref().unwrap();
@@ -274,7 +398,7 @@ pub(super) fn process_and_get_dynamic_image_inner(
     state: &tauri::State<AppState>,
     base_image: &dyn GpuInputSource,
     transform_hash: u64,
-    request: RenderRequest,
+    mut request: RenderRequest,
     caller_id: &str,
     output_to_display: bool,
     analytics_config: Option<crate::AnalyticsConfig>,
@@ -303,6 +427,7 @@ pub(super) fn process_and_get_dynamic_image_inner(
             });
     }
 
+    populate_dehaze_airlight(&mut request.adjustments, base_image);
     let (processor_lock, cache_lock) = lock_gpu_resources(
         context,
         state.inner(),
@@ -560,4 +685,35 @@ pub(super) fn process_and_get_dynamic_image_inner(
     }
 
     Ok(shared_image)
+}
+
+#[cfg(test)]
+mod dehaze_airlight_tests {
+    use super::*;
+    use image::{ImageBuffer, Rgb};
+
+    #[test]
+    fn warm_scene_produces_warm_adaptive_airlight() {
+        let warm = DynamicImage::ImageRgb32F(ImageBuffer::from_pixel(
+            32,
+            32,
+            Rgb([0.92_f32, 0.72_f32, 0.45_f32]),
+        ));
+        let airlight = estimate_dehaze_atmospheric_light(&warm, true);
+        assert!(airlight[0] > airlight[1] && airlight[1] > airlight[2]);
+        assert!((0.25..=1.0).contains(&airlight[2]));
+    }
+
+    #[test]
+    fn dark_scene_falls_back_to_default_airlight() {
+        let black = DynamicImage::ImageRgb32F(ImageBuffer::from_pixel(
+            16,
+            16,
+            Rgb([0.0_f32, 0.0_f32, 0.0_f32]),
+        ));
+        assert_eq!(
+            estimate_dehaze_atmospheric_light(&black, true),
+            DEFAULT_DEHAZE_AIRLIGHT
+        );
+    }
 }

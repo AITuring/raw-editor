@@ -81,9 +81,9 @@ pub struct GlobalAdjustments {
     pub tint: f32,
     pub vibrance: f32,
     pub hue: f32,
-    pub(super) _pad_color1: f32,
-    pub(super) _pad_color2: f32,
-    pub(super) _pad_color3: f32,
+    pub dehaze_airlight_r: f32,
+    pub dehaze_airlight_g: f32,
+    pub dehaze_airlight_b: f32,
 
     pub sharpness: f32,
     pub luma_noise_reduction: f32,

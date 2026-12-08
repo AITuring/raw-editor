@@ -43,9 +43,9 @@ struct GlobalAdjustments {
     tint: f32,
     vibrance: f32,
     hue: f32,
-    _pad_color1: f32,
-    _pad_color2: f32,
-    _pad_color3: f32,
+    dehaze_airlight_r: f32,
+    dehaze_airlight_g: f32,
+    dehaze_airlight_b: f32,
 
     sharpness: f32,
     luma_noise_reduction: f32,
@@ -586,12 +586,62 @@ fn apply_color_calibration(color: vec3<f32>, cal: ColorCalibrationSettings) -> v
     return c;
 }
 
+fn daylight_chromaticity_xy(kelvin: f32) -> vec2<f32> {
+    let t = clamp(kelvin, 2500.0, 25000.0);
+    let inv_t = 1.0 / t;
+    let inv_t2 = inv_t * inv_t;
+    let inv_t3 = inv_t2 * inv_t;
+    let x_low = -4.6070e9 * inv_t3 + 2.9678e6 * inv_t2 + 0.09911e3 * inv_t + 0.244063;
+    let x_high = -2.0064e9 * inv_t3 + 1.9018e6 * inv_t2 + 0.24748e3 * inv_t + 0.237040;
+    let x = select(x_high, x_low, t <= 7000.0);
+    let y = -3.000 * x * x + 2.870 * x - 0.275;
+    return vec2<f32>(x, y);
+}
+
 fn apply_white_balance(color: vec3<f32>, temp: f32, tnt: f32) -> vec3<f32> {
-    var rgb = color;
-    let temp_kelvin_mult = vec3<f32>(1.0 + temp * 0.2, 1.0 + temp * 0.05, 1.0 - temp * 0.2);
-    let tint_mult = vec3<f32>(1.0 + tnt * 0.25, 1.0 - tnt * 0.25, 1.0 + tnt * 0.25);
-    rgb *= temp_kelvin_mult * tint_mult;
-    return rgb;
+    if (abs(temp) < 1.0e-6 && abs(tnt) < 1.0e-6) {
+        return color;
+    }
+
+    // Column-major linear sRGB <-> CIE XYZ (D65) and Bradford XYZ <-> LMS matrices.
+    let srgb_to_xyz = mat3x3<f32>(
+        vec3<f32>(0.4124564, 0.2126729, 0.0193339),
+        vec3<f32>(0.3575761, 0.7151522, 0.1191920),
+        vec3<f32>(0.1804375, 0.0721750, 0.9503041),
+    );
+    let xyz_to_srgb = mat3x3<f32>(
+        vec3<f32>(3.2404542, -0.9692660, 0.0556434),
+        vec3<f32>(-1.5371385, 1.8760108, -0.2040259),
+        vec3<f32>(-0.4985314, 0.0415560, 1.0572252),
+    );
+    let xyz_to_lms = mat3x3<f32>(
+        vec3<f32>(0.8951000, -0.7502000, 0.0389000),
+        vec3<f32>(0.2664000, 1.7135000, -0.0685000),
+        vec3<f32>(-0.1614000, 0.0367000, 1.0296000),
+    );
+    let lms_to_xyz = mat3x3<f32>(
+        vec3<f32>(0.9869929, 0.4323053, -0.0085287),
+        vec3<f32>(-0.1470543, 0.5183603, 0.0400428),
+        vec3<f32>(0.1599627, 0.0492912, 0.9684867),
+    );
+
+    // D65 reference mired (1e6 / 6504 K). Positive temp warms the output by
+    // adapting from a cooler source illuminant to D65; positive tint shifts
+    // toward magenta by adapting from a greener source illuminant.
+    let mired_src = clamp(153.75154 - temp * 28.0, 40.0, 400.0);
+    let xy_src = daylight_chromaticity_xy(1.0e6 / mired_src);
+    let y_src = clamp(xy_src.y + tnt * 0.045, 0.10, 0.60);
+    let x_src = clamp(xy_src.x, 0.10, 0.65);
+    let xyz_src = vec3<f32>(x_src / y_src, 1.0, max(1.0 - x_src - y_src, 0.01) / y_src);
+    let xyz_d65 = vec3<f32>(0.95047, 1.00000, 1.08883);
+
+    let lms_src = max(xyz_to_lms * xyz_src, vec3<f32>(1.0e-4));
+    let lms_d65 = xyz_to_lms * xyz_d65;
+    let lms_gain = lms_d65 / lms_src;
+
+    let lms = xyz_to_lms * (srgb_to_xyz * color);
+    let xyz_adapted = lms_to_xyz * (lms * lms_gain);
+    return xyz_to_srgb * xyz_adapted;
 }
 
 fn apply_creative_color(color: vec3<f32>, sat: f32, vib: f32) -> vec3<f32> {
@@ -857,7 +907,18 @@ fn apply_dehaze(color: vec3<f32>, blurred_color_input_space: vec3<f32>, is_raw: 
         blurred_linear = srgb_to_linear(blurred_color_input_space);
     }
 
-    let atmospheric_light = vec3<f32>(0.95, 0.97, 1.0);
+    let has_adaptive_airlight = adjustments.global.dehaze_airlight_r > 0.001
+        && adjustments.global.dehaze_airlight_g > 0.001
+        && adjustments.global.dehaze_airlight_b > 0.001;
+    let atmospheric_light = select(
+        vec3<f32>(0.95, 0.97, 1.0),
+        vec3<f32>(
+            adjustments.global.dehaze_airlight_r,
+            adjustments.global.dehaze_airlight_g,
+            adjustments.global.dehaze_airlight_b,
+        ),
+        has_adaptive_airlight,
+    );
 
     if (amount > 0.0) {
         let pixel_dark = min(color.r, min(color.g, color.b));
