@@ -108,7 +108,7 @@
 
 ### P2：高阶调色细节
 
-- [ ] **IQ.7 点颜色（Point Color）、USM 边缘遮罩与去紫边（Defringe）**（已合入 GPU 去紫边/去绿边与 Alt 拖动 USM 边缘遮罩实时预览；Point Color 待续）
+- [ ] **IQ.7 点颜色（Point Color）、USM 边缘遮罩与去紫边（Defringe）**（已完整合入 GPU 去紫边/去绿边、Alt 拖动 USM 边缘遮罩实时预览与 8 槽位 Point Color 点颜色+范围可视化，待真实逆光/色彩样片验收后勾选）
   - **涉及文件**：`src-tauri/src/shaders/shader.wgsl`、`src/components/adjustments/Color.tsx`、`src/components/adjustments/Details.tsx`、`src/components/adjustments/Optics.tsx`
   - **改造方案**：
     1. 新增最多 8 组 **Point Color** 采样槽（支持画布吸管取色、H/S/L 偏移与范围衰减控制，带蒙版范围预览）。

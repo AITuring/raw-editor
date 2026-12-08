@@ -140,6 +140,7 @@ export const INITIAL_ADJUSTMENTS: Adjustments = {
   chromaticAberrationBlueYellow: 0,
   defringePurple: 0,
   defringeGreen: 0,
+  pointColor: [],
   chromaticAberrationRedCyan: 0,
   colorCalibration: { ...INITIAL_COLOR_CALIBRATION },
   colorGrading: { ...INITIAL_COLOR_GRADING },

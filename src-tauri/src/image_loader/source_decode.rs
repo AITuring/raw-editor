@@ -106,16 +106,15 @@ pub(super) fn load_base_image_from_bytes_with_exif_persistence(
             .as_deref()
             .map(str::trim)
             .filter(|p| !p.is_empty())
-            .and_then(|dcp_path| match crate::dcp_profile::load_dcp_file(Path::new(dcp_path)) {
-                Ok(profile) => Some(profile),
-                Err(error) => {
-                    log::warn!(
-                        "Ignoring unreadable DCP profile '{}': {error}",
-                        dcp_path
-                    );
-                    None
-                }
-            });
+            .and_then(
+                |dcp_path| match crate::dcp_profile::load_dcp_file(Path::new(dcp_path)) {
+                    Ok(profile) => Some(profile),
+                    Err(error) => {
+                        log::warn!("Ignoring unreadable DCP profile '{}': {error}", dcp_path);
+                        None
+                    }
+                },
+            );
         match panic::catch_unwind(move || {
             crate::raw_processing::develop_raw_image_with_dcp(
                 bytes,

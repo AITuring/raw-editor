@@ -40,6 +40,19 @@ export interface ParametricCurve {
   red: ParametricCurveSettings;
 }
 
+export interface PointColorSwatchItem {
+  id: string;
+  hex: string;
+  srcHue: number;
+  srcSat: number;
+  srcLum: number;
+  range: number;
+  hueShift: number;
+  satShift: number;
+  lumShift: number;
+  enabled: boolean;
+}
+
 export interface Adjustments {
   [index: string]: any;
   aiPatches: Array<AiPatch>;
@@ -120,6 +133,8 @@ export interface Adjustments {
   sharpnessThreshold: number;
   showClipping: boolean;
   showSharpnessMask?: boolean;
+  pointColor?: PointColorSwatchItem[];
+  pointColorPreviewIndex?: number;
   structure: number;
   temperature: number;
   tint: number;

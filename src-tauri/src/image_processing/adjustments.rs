@@ -17,6 +17,21 @@ pub struct Point {
     pub(super) _pad2: f32,
 }
 
+pub const MAX_POINT_COLORS: usize = 8;
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Pod, Zeroable, Default)]
+#[repr(C)]
+pub struct PointColorSwatch {
+    pub src_hue: f32,
+    pub src_sat: f32,
+    pub src_lum: f32,
+    pub range: f32,
+    pub hue_shift: f32,
+    pub sat_shift: f32,
+    pub lum_shift: f32,
+    pub enabled: f32,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Pod, Zeroable, Default)]
 #[repr(C)]
 pub struct HslColor {
@@ -153,6 +168,12 @@ pub struct GlobalAdjustments {
     pub halation_amount: f32,
     pub flare_amount: f32,
     pub sharpness_threshold: f32,
+
+    pub point_color: [PointColorSwatch; MAX_POINT_COLORS],
+    pub point_color_count: u32,
+    pub point_color_preview_index: i32,
+    pub(super) _pad_pc1: u32,
+    pub(super) _pad_pc2: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Pod, Zeroable, Default)]

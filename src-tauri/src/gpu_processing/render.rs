@@ -6,9 +6,9 @@
 
 use crate::AppState;
 use crate::GpuImageCache;
+use crate::color_management::srgb_to_linear_channel;
 use crate::image_processing::GpuContext;
 use crate::render_strategy::GpuProcessorTexturePlan;
-use crate::color_management::srgb_to_linear_channel;
 use crate::render_strategy::should_reclaim_gpu_resources;
 use half::f16;
 use image::DynamicImage;
@@ -204,10 +204,7 @@ fn needs_dehaze_airlight(adjustments: &crate::image_processing::AllAdjustments) 
         .any(|mask| mask.dehaze.abs() > 1.0e-6)
 }
 
-fn estimate_dehaze_atmospheric_light(
-    base_image: &dyn GpuInputSource,
-    is_raw: bool,
-) -> [f32; 3] {
+fn estimate_dehaze_atmospheric_light(base_image: &dyn GpuInputSource, is_raw: bool) -> [f32; 3] {
     let (width, height) = base_image.dimensions();
     if width == 0 || height == 0 {
         return DEFAULT_DEHAZE_AIRLIGHT;

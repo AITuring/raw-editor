@@ -61,6 +61,15 @@
         "reds": "Rouges",
         "yellows": "Jaunes"
       },
+      "pointColor": {
+        "add": "Ajouter",
+        "range": "Plage",
+        "remove": "Supprimer l'échantillon",
+        "swatch": "Échantillon",
+        "targetColor": "Couleur cible",
+        "title": "Couleur ponctuelle",
+        "visualizeRange": "Voir la plage"
+      },
       "presence": "Présence",
       "saturation": "Saturation",
       "temperature": "Température",

@@ -5,6 +5,7 @@
 
 use crate::mask_generation::MaskDefinition;
 
+use super::adjustments::{MAX_POINT_COLORS, PointColorSwatch};
 use super::{
     AllAdjustments, ColorCalibrationSettings, ColorGradeSettings, GlobalAdjustments, HslColor,
     MAX_MASKS, MaskAdjustments, Point, calculate_agx_matrices,
@@ -518,6 +519,46 @@ pub(super) fn get_global_adjustments_from_json(
             SCALES.sharpness_threshold,
             Some(15.0),
         ),
+
+        point_color: {
+            let mut swatches = [PointColorSwatch::default(); MAX_POINT_COLORS];
+            if is_visible_with_legacy("colorMixer", "color")
+                && let Some(arr) = js_adjustments["pointColor"].as_array()
+            {
+                for (slot, item) in swatches.iter_mut().zip(arr.iter().take(MAX_POINT_COLORS)) {
+                    let enabled = item["enabled"].as_bool().unwrap_or(true);
+                    *slot = PointColorSwatch {
+                        src_hue: (item["srcHue"].as_f64().unwrap_or(0.0) as f32).rem_euclid(360.0),
+                        src_sat: (item["srcSat"].as_f64().unwrap_or(0.5) as f32).clamp(0.0, 1.0),
+                        src_lum: (item["srcLum"].as_f64().unwrap_or(0.5) as f32).clamp(0.0, 1.0),
+                        range: ((item["range"].as_f64().unwrap_or(50.0) as f32) / 100.0)
+                            .clamp(0.05, 1.0),
+                        hue_shift: ((item["hueShift"].as_f64().unwrap_or(0.0) as f32) * 1.8)
+                            .clamp(-180.0, 180.0),
+                        sat_shift: ((item["satShift"].as_f64().unwrap_or(0.0) as f32) / 100.0)
+                            .clamp(-1.0, 1.0),
+                        lum_shift: ((item["lumShift"].as_f64().unwrap_or(0.0) as f32) / 100.0)
+                            .clamp(-1.0, 1.0),
+                        enabled: if enabled { 1.0 } else { 0.0 },
+                    };
+                }
+            }
+            swatches
+        },
+        point_color_count: if is_visible_with_legacy("colorMixer", "color") {
+            js_adjustments["pointColor"]
+                .as_array()
+                .map(|arr| arr.len().min(MAX_POINT_COLORS) as u32)
+                .unwrap_or(0)
+        } else {
+            0
+        },
+        point_color_preview_index: js_adjustments["pointColorPreviewIndex"]
+            .as_i64()
+            .map(|idx| idx.clamp(-1, (MAX_POINT_COLORS as i64) - 1) as i32)
+            .unwrap_or(-1),
+        _pad_pc1: 0,
+        _pad_pc2: 0,
     }
 }
 
@@ -683,5 +724,44 @@ pub fn get_all_adjustments_from_json(
         tile_offset_x: 0,
         tile_offset_y: 0,
         mask_atlas_cols: 1,
+    }
+}
+
+#[cfg(test)]
+mod point_color_tests {
+    use super::*;
+    use serde_json::json;
+    use std::mem::size_of;
+
+    #[test]
+    fn point_color_swatch_layout_and_json_parsing_are_aligned() {
+        assert_eq!(size_of::<PointColorSwatch>(), 32);
+        assert_eq!(size_of::<GlobalAdjustments>() % 16, 0);
+
+        let payload = json!({
+            "pointColor": [
+                {
+                    "srcHue": 210.0,
+                    "srcSat": 0.65,
+                    "srcLum": 0.55,
+                    "range": 40.0,
+                    "hueShift": 20.0,
+                    "satShift": 25.0,
+                    "lumShift": -15.0,
+                    "enabled": true
+                }
+            ],
+            "pointColorPreviewIndex": 0
+        });
+        let parsed = get_all_adjustments_from_json(&payload, true, None);
+        assert_eq!(parsed.global.point_color_count, 1);
+        assert_eq!(parsed.global.point_color_preview_index, 0);
+        let swatch = parsed.global.point_color[0];
+        assert!((swatch.src_hue - 210.0).abs() < 1.0e-4);
+        assert!((swatch.range - 0.40).abs() < 1.0e-4);
+        assert!((swatch.hue_shift - 36.0).abs() < 1.0e-4);
+        assert!((swatch.sat_shift - 0.25).abs() < 1.0e-4);
+        assert!((swatch.lum_shift + 0.15).abs() < 1.0e-4);
+        assert!((swatch.enabled - 1.0).abs() < 1.0e-4);
     }
 }

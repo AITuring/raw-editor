@@ -578,7 +578,11 @@ mod tests {
         assert!(pixels[4][0] <= 2.5 && pixels[4][1] <= 2.5 && pixels[4][2] <= 2.5);
         let triple_spread = pixels[4][0].max(pixels[4][1]).max(pixels[4][2])
             - pixels[4][0].min(pixels[4][1]).min(pixels[4][2]);
-        assert!(triple_spread < 0.25, "expected smooth roll-off, got {:?}", pixels[4]);
+        assert!(
+            triple_spread < 0.25,
+            "expected smooth roll-off, got {:?}",
+            pixels[4]
+        );
     }
 
     #[test]

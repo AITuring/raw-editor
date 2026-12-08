@@ -23,11 +23,11 @@ pub struct LoadImageResult {
 
 mod source_decode;
 
+#[cfg(test)]
+use source_decode::read_embedded_icc;
 use source_decode::{
     extract_fast_embedded_preview, load_base_image_from_bytes_with_exif_persistence,
 };
-#[cfg(test)]
-use source_decode::read_embedded_icc;
 pub use source_decode::{
     load_base_image_from_bytes, load_base_image_from_bytes_without_exif_persistence,
     load_image_with_orientation,
@@ -209,7 +209,8 @@ pub async fn load_fast_embedded_preview(
     let (source_path, _) = parse_virtual_path(&path);
     let source_path_str = source_path.to_string_lossy().to_string();
 
-    if !is_raw_file(&source_path_str) || crate::file_management::is_cloud_placeholder(&source_path) {
+    if !is_raw_file(&source_path_str) || crate::file_management::is_cloud_placeholder(&source_path)
+    {
         return Ok(tauri::ipc::Response::new(Vec::new()));
     }
 

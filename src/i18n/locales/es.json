@@ -61,6 +61,15 @@
         "reds": "Rojos",
         "yellows": "Amarillos"
       },
+      "pointColor": {
+        "add": "Añadir",
+        "range": "Rango",
+        "remove": "Eliminar muestra",
+        "swatch": "Muestra",
+        "targetColor": "Color objetivo",
+        "title": "Color puntual",
+        "visualizeRange": "Ver rango"
+      },
       "presence": "Presencia",
       "saturation": "Saturación",
       "temperature": "Temperatura",

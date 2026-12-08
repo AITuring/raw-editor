@@ -61,6 +61,15 @@
         "reds": "紅色",
         "yellows": "黃色"
       },
+      "pointColor": {
+        "add": "新增",
+        "range": "範圍",
+        "remove": "刪除色樣",
+        "swatch": "色樣",
+        "targetColor": "目標顏色",
+        "title": "點顏色",
+        "visualizeRange": "顯示範圍"
+      },
       "presence": "質感",
       "saturation": "飽和度",
       "temperature": "色溫",

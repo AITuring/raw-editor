@@ -61,6 +61,15 @@
         "reds": "レッド",
         "yellows": "イエロー"
       },
+      "pointColor": {
+        "add": "追加",
+        "range": "範囲",
+        "remove": "スウォッチを削除",
+        "swatch": "スウォッチ",
+        "targetColor": "対象色",
+        "title": "ポイントカラー",
+        "visualizeRange": "範囲を表示"
+      },
       "presence": "外観",
       "saturation": "彩度",
       "temperature": "色温度",

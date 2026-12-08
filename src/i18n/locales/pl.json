@@ -61,6 +61,15 @@
         "reds": "Czerwone",
         "yellows": "Żółte"
       },
+      "pointColor": {
+        "add": "Dodaj",
+        "range": "Zakres",
+        "remove": "Usuń próbkę",
+        "swatch": "Próbka",
+        "targetColor": "Kolor docelowy",
+        "title": "Kolor punktowy",
+        "visualizeRange": "Pokaż zakres"
+      },
       "presence": "Prezencja",
       "saturation": "Nasycenie",
       "temperature": "Temperatura",

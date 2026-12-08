@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { message } from '../ui/messageApi';
 import Slider from '../ui/Slider';
 import ColorWheel from '../ui/ColorWheel';
+import PointColorPanel from './PointColorPanel';
 import { ColorAdjustment, ColorCalibration, HueSatLum, INITIAL_ADJUSTMENTS } from '../../utils/adjustments';
 import { Adjustments, ColorGrading } from '../../utils/adjustments';
 import { AppSettings, Invokes, SelectedImage } from '../ui/AppProperties';
@@ -642,6 +643,14 @@ export default function ColorPanel({
               ))}
             </div>
           </AdjustmentSubsection>
+
+          {!isForMask && (
+            <PointColorPanel
+              adjustments={adjustments}
+              setAdjustments={setAdjustments}
+              onDragStateChange={onDragStateChange}
+            />
+          )}
         </div>
       )}
 

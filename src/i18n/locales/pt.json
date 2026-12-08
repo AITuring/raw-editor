@@ -61,6 +61,15 @@
         "reds": "Vermelhos",
         "yellows": "Amarelos"
       },
+      "pointColor": {
+        "add": "Adicionar",
+        "range": "Intervalo",
+        "remove": "Remover amostra",
+        "swatch": "Amostra",
+        "targetColor": "Cor alvo",
+        "title": "Cor pontual",
+        "visualizeRange": "Ver intervalo"
+      },
       "presence": "Presença",
       "saturation": "Saturação",
       "temperature": "Temperatura",

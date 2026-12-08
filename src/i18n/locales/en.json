@@ -61,6 +61,15 @@
         "reds": "Reds",
         "yellows": "Yellows"
       },
+      "pointColor": {
+        "add": "Add",
+        "range": "Range",
+        "remove": "Remove swatch",
+        "swatch": "Swatch",
+        "targetColor": "Target color",
+        "title": "Point Color",
+        "visualizeRange": "Visualize range"
+      },
       "presence": "Presence",
       "saturation": "Saturation",
       "temperature": "Temperature",

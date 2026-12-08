@@ -61,6 +61,15 @@
         "reds": "Rot",
         "yellows": "Gelb"
       },
+      "pointColor": {
+        "add": "Hinzufügen",
+        "range": "Bereich",
+        "remove": "Farbfeld entfernen",
+        "swatch": "Farbfeld",
+        "targetColor": "Zielfarbe",
+        "title": "Punktfarbe",
+        "visualizeRange": "Bereich anzeigen"
+      },
       "presence": "Präsenz",
       "saturation": "Sättigung",
       "temperature": "Temperatur",

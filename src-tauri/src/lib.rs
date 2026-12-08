@@ -55,13 +55,13 @@ pub use exif_processing::read_exif_data;
 pub use formats::is_raw_file;
 pub use image_processing::apply_cpu_default_raw_processing;
 pub use image_stack::source_lock_sidecar;
-pub use raw_processing::{develop_raw_image_with_dcp, estimate_as_shot_temperature};
 #[cfg(test)]
 use preview_cache::transformed_image_into_arc;
 pub use preview_cache::{
     AI_WARPED_PROXY_MAX_EDGE, TransformedPreview, generate_transformed_preview,
     get_cached_ai_warped_preview,
 };
+pub use raw_processing::{develop_raw_image_with_dcp, estimate_as_shot_temperature};
 
 #[path = "lib/preview_worker.rs"]
 mod preview_worker;

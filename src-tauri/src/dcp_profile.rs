@@ -113,21 +113,31 @@ impl DcpProfile {
     pub fn camera_to_linear_srgb_matrix(&self, temp_kelvin: f32) -> Option<Matrix3<f32>> {
         // Bradford chromatic adaptation from CIE D50 PCS to CIE D65.
         let bradford_d50_to_d65 = Matrix3::from_row_slice(&[
-            0.955_576_6, -0.023_039_3, 0.063_163_6,
-            -0.028_289_5, 1.009_941_6, 0.021_007_7,
-            0.012_298_2, -0.020_483_0, 1.329_909_8,
+            0.955_576_6,
+            -0.023_039_3,
+            0.063_163_6,
+            -0.028_289_5,
+            1.009_941_6,
+            0.021_007_7,
+            0.012_298_2,
+            -0.020_483_0,
+            1.329_909_8,
         ]);
         let xyz_d65_to_srgb = Matrix3::from_row_slice(&[
-            3.240_454_2, -1.537_138_5, -0.498_531_4,
-            -0.969_266, 1.876_010_8, 0.041_556_0,
-            0.055_643_4, -0.204_025_9, 1.057_225_2,
+            3.240_454_2,
+            -1.537_138_5,
+            -0.498_531_4,
+            -0.969_266,
+            1.876_010_8,
+            0.041_556_0,
+            0.055_643_4,
+            -0.204_025_9,
+            1.057_225_2,
         ]);
 
-        if let Some(fm) = self.interpolate_matrix(
-            self.forward_matrix_1,
-            self.forward_matrix_2,
-            temp_kelvin,
-        ) {
+        if let Some(fm) =
+            self.interpolate_matrix(self.forward_matrix_1, self.forward_matrix_2, temp_kelvin)
+        {
             return Some(xyz_d65_to_srgb * bradford_d50_to_d65 * fm);
         }
 
@@ -254,7 +264,8 @@ impl DcpProfile {
 }
 
 pub fn load_dcp_file(path: &Path) -> Result<DcpProfile, String> {
-    let bytes = fs::read(path).map_err(|e| format!("Failed to read DCP '{}': {e}", path.display()))?;
+    let bytes =
+        fs::read(path).map_err(|e| format!("Failed to read DCP '{}': {e}", path.display()))?;
     parse_dcp_bytes(&bytes)
 }
 
@@ -370,11 +381,9 @@ pub fn parse_dcp_bytes(bytes: &[u8]) -> Result<DcpProfile, String> {
                 profile.forward_matrix_2 = read_srational_mat3(data_off, &rdi32);
             }
             TAG_HUE_SAT_MAP_DIMS if field_type == 4 && count_usize == 3 => {
-                if let (Some(h), Some(s), Some(v)) = (
-                    rd32(data_off),
-                    rd32(data_off + 4),
-                    rd32(data_off + 8),
-                ) {
+                if let (Some(h), Some(s), Some(v)) =
+                    (rd32(data_off), rd32(data_off + 4), rd32(data_off + 8))
+                {
                     let total = (h as usize)
                         .saturating_mul(s as usize)
                         .saturating_mul(v as usize);
@@ -401,7 +410,8 @@ pub fn parse_dcp_bytes(bytes: &[u8]) -> Result<DcpProfile, String> {
                 let pairs = (count_usize / 2).min(4096);
                 let mut pts = Vec::with_capacity(pairs);
                 for i in 0..pairs {
-                    if let (Some(x), Some(y)) = (rdf32(data_off + i * 8), rdf32(data_off + i * 8 + 4))
+                    if let (Some(x), Some(y)) =
+                        (rdf32(data_off + i * 8), rdf32(data_off + i * 8 + 4))
                         && x.is_finite()
                         && y.is_finite()
                     {
@@ -445,21 +455,21 @@ fn decode_ascii_tag(raw: &[u8]) -> String {
 
 fn exif_illuminant_to_kelvin(code: u16) -> Option<f32> {
     match code {
-        1 | 9 | 20 => Some(5500.0),  // Daylight / Fine weather / D55
-        2 | 14 => Some(4200.0),      // Fluorescent / Cool White
-        3 | 17 => Some(2856.0),      // Tungsten / Standard Light A
-        4 => Some(5500.0),           // Flash
-        10 => Some(6500.0),          // Cloudy
-        11 => Some(7500.0),          // Shade
-        12 => Some(6400.0),          // Daylight fluorescent
-        13 => Some(5000.0),          // Day white fluorescent
-        15 => Some(3500.0),          // White fluorescent
-        18 => Some(4874.0),          // Standard Light B
-        19 => Some(6774.0),          // Standard Light C
-        21 => Some(6504.0),          // D65
-        22 => Some(7504.0),          // D75
-        23 => Some(5003.0),          // D50
-        24 => Some(3200.0),          // ISO Studio Tungsten
+        1 | 9 | 20 => Some(5500.0), // Daylight / Fine weather / D55
+        2 | 14 => Some(4200.0),     // Fluorescent / Cool White
+        3 | 17 => Some(2856.0),     // Tungsten / Standard Light A
+        4 => Some(5500.0),          // Flash
+        10 => Some(6500.0),         // Cloudy
+        11 => Some(7500.0),         // Shade
+        12 => Some(6400.0),         // Daylight fluorescent
+        13 => Some(5000.0),         // Day white fluorescent
+        15 => Some(3500.0),         // White fluorescent
+        18 => Some(4874.0),         // Standard Light B
+        19 => Some(6774.0),         // Standard Light C
+        21 => Some(6504.0),         // D65
+        22 => Some(7504.0),         // D75
+        23 => Some(5003.0),         // D50
+        24 => Some(3200.0),         // ISO Studio Tungsten
         _ => None,
     }
 }
@@ -561,25 +571,41 @@ mod tests {
         let entries: Vec<(u16, u16, u32, Vec<u8>)> = vec![
             (TAG_UNIQUE_CAMERA_MODEL, 2, 10, b"Sony A7RV\0".to_vec()),
             (TAG_PROFILE_NAME, 2, 14, b"Camera Neutral\0"[..14].to_vec()),
-            (TAG_CALIBRATION_ILLUMINANT_1, 3, 1, 17_u16.to_le_bytes().to_vec()), // StdA 2856K
-            (TAG_CALIBRATION_ILLUMINANT_2, 3, 1, 21_u16.to_le_bytes().to_vec()), // D65 6504K
+            (
+                TAG_CALIBRATION_ILLUMINANT_1,
+                3,
+                1,
+                17_u16.to_le_bytes().to_vec(),
+            ), // StdA 2856K
+            (
+                TAG_CALIBRATION_ILLUMINANT_2,
+                3,
+                1,
+                21_u16.to_le_bytes().to_vec(),
+            ), // D65 6504K
             (
                 TAG_COLOR_MATRIX_1,
                 10,
                 9,
-                [10000_i32, 10000, 0, 10000, 0, 10000, 0, 10000, 10000, 10000, 0, 10000, 0, 10000, 0, 10000, 10000, 10000]
-                    .iter()
-                    .flat_map(|v| v.to_le_bytes())
-                    .collect(),
+                [
+                    10000_i32, 10000, 0, 10000, 0, 10000, 0, 10000, 10000, 10000, 0, 10000, 0,
+                    10000, 0, 10000, 10000, 10000,
+                ]
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect(),
             ),
             (
                 TAG_COLOR_MATRIX_2,
                 10,
                 9,
-                [20000_i32, 10000, 0, 10000, 0, 10000, 0, 10000, 20000, 10000, 0, 10000, 0, 10000, 0, 10000, 20000, 10000]
-                    .iter()
-                    .flat_map(|v| v.to_le_bytes())
-                    .collect(),
+                [
+                    20000_i32, 10000, 0, 10000, 0, 10000, 0, 10000, 20000, 10000, 0, 10000, 0,
+                    10000, 0, 10000, 20000, 10000,
+                ]
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect(),
             ),
             (
                 TAG_HUE_SAT_MAP_DIMS,
@@ -592,10 +618,12 @@ mod tests {
                 11,
                 12,
                 // 2 hue * 2 sat * 1 val entries: slight +10 deg hue shift, 1.1x sat, 1.0x val
-                [10.0_f32, 1.1, 1.0, 10.0, 1.1, 1.0, 10.0, 1.1, 1.0, 10.0, 1.1, 1.0]
-                    .iter()
-                    .flat_map(|v| v.to_le_bytes())
-                    .collect(),
+                [
+                    10.0_f32, 1.1, 1.0, 10.0, 1.1, 1.0, 10.0, 1.1, 1.0, 10.0, 1.1, 1.0,
+                ]
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect(),
             ),
             (
                 TAG_PROFILE_TONE_CURVE,

@@ -61,6 +61,15 @@
         "reds": "Красные",
         "yellows": "Желтые"
       },
+      "pointColor": {
+        "add": "Добавить",
+        "range": "Диапазон",
+        "remove": "Удалить образец",
+        "swatch": "Образец",
+        "targetColor": "Целевой цвет",
+        "title": "Точечный цвет",
+        "visualizeRange": "Показать диапазон"
+      },
       "presence": "Внешний вид",
       "saturation": "Насыщенность",
       "temperature": "Температура",

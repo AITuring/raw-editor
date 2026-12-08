@@ -61,6 +61,15 @@
         "reds": "Rossi",
         "yellows": "Gialli"
       },
+      "pointColor": {
+        "add": "Aggiungi",
+        "range": "Intervallo",
+        "remove": "Rimuovi campione",
+        "swatch": "Campione",
+        "targetColor": "Colore target",
+        "title": "Colore punto",
+        "visualizeRange": "Visualizza intervallo"
+      },
       "presence": "Presenza",
       "saturation": "Saturazione",
       "temperature": "Temperatura",

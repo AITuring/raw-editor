@@ -61,6 +61,15 @@
         "reds": "레드",
         "yellows": "옐로우"
       },
+      "pointColor": {
+        "add": "추가",
+        "range": "범위",
+        "remove": "견본 삭제",
+        "swatch": "견본",
+        "targetColor": "대상 색상",
+        "title": "포인트 컬러",
+        "visualizeRange": "범위 보기"
+      },
       "presence": "외관",
       "saturation": "채도",
       "temperature": "색온도",

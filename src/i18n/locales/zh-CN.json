@@ -61,6 +61,15 @@
         "reds": "红色",
         "yellows": "黄色"
       },
+      "pointColor": {
+        "add": "添加",
+        "range": "范围",
+        "remove": "删除色样",
+        "swatch": "色样",
+        "targetColor": "目标颜色",
+        "title": "点颜色",
+        "visualizeRange": "显示范围"
+      },
       "presence": "质感",
       "saturation": "饱和度",
       "temperature": "色温",

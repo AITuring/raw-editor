@@ -5,6 +5,17 @@ struct Point {
     _pad2: f32,
 }
 
+struct PointColorSwatch {
+    src_hue: f32,
+    src_sat: f32,
+    src_lum: f32,
+    range: f32,
+    hue_shift: f32,
+    sat_shift: f32,
+    lum_shift: f32,
+    enabled: f32,
+}
+
 struct HslColor {
     hue: f32,
     saturation: f32,
@@ -115,6 +126,12 @@ struct GlobalAdjustments {
     halation_amount: f32,
     flare_amount: f32,
     sharpness_threshold: f32,
+
+    point_color: array<PointColorSwatch, 8>,
+    point_color_count: u32,
+    point_color_preview_index: i32,
+    _pad_pc1: u32,
+    _pad_pc2: u32,
 }
 
 struct MaskAdjustments {
@@ -694,6 +711,62 @@ fn apply_creative_color(color: vec3<f32>, sat: f32, vib: f32) -> vec3<f32> {
         processed = mix(vec3<f32>(luma), processed, 1.0 + amount);
     }
     return processed;
+}
+
+fn point_color_weight(hsv: vec3<f32>, swatch: PointColorSwatch) -> f32 {
+    if (swatch.enabled < 0.5) {
+        return 0.0;
+    }
+    let r = clamp(swatch.range, 0.05, 1.0);
+    let hue_span = mix(10.0, 55.0, r);
+    let sat_span = mix(0.12, 0.65, r);
+    let lum_span = mix(0.15, 0.75, r);
+
+    let dh_raw = abs(hsv.x - swatch.src_hue);
+    let dh = min(dh_raw, 360.0 - dh_raw) / hue_span;
+    let ds = abs(hsv.y - swatch.src_sat) / sat_span;
+    let dl = abs(hsv.z - swatch.src_lum) / lum_span;
+
+    let dist = sqrt(dh * dh + ds * ds * 0.75 + dl * dl * 0.55);
+    let w = 1.0 - smoothstep(0.35, 1.35, dist);
+    // Avoid shifting near-neutral grays unless the swatch itself is low-saturation.
+    let chroma_gate = select(smoothstep(0.03, 0.12, hsv.y), 1.0, swatch.src_sat < 0.12);
+    return w * chroma_gate;
+}
+
+fn apply_point_color(color: vec3<f32>) -> vec3<f32> {
+    let count = min(adjustments.global.point_color_count, 8u);
+    if (count == 0u) {
+        return color;
+    }
+
+    var current = max(color, vec3<f32>(0.0));
+    for (var i = 0u; i < count; i = i + 1u) {
+        let swatch = adjustments.global.point_color[i];
+        if (swatch.enabled < 0.5) {
+            continue;
+        }
+        if (abs(swatch.hue_shift) < 0.001 && abs(swatch.sat_shift) < 0.001 && abs(swatch.lum_shift) < 0.001) {
+            continue;
+        }
+
+        let max_c = max(current.r, max(current.g, current.b));
+        let norm_rgb = current / max(max_c, 1.0);
+        let hsv = rgb_to_hsv(norm_rgb);
+        let perceptual_lum = clamp(pow(max(get_luma(norm_rgb), 0.0), 0.4545), 0.0, 1.0);
+        let weight = point_color_weight(vec3<f32>(hsv.x, hsv.y, perceptual_lum), swatch);
+        if (weight < 0.001) {
+            continue;
+        }
+
+        let new_h = (hsv.x + swatch.hue_shift * weight + 360.0) % 360.0;
+        let sat_factor = max(0.0, 1.0 + swatch.sat_shift * weight);
+        let new_s = clamp(hsv.y * sat_factor, 0.0, 1.0);
+        let lum_scale = pow(2.0, swatch.lum_shift * weight * 1.15);
+        let shifted = hsv_to_rgb(vec3<f32>(new_h, new_s, hsv.z)) * max(max_c, 1.0) * lum_scale;
+        current = mix(current, shifted, weight);
+    }
+    return current;
 }
 
 fn apply_hsl_panel(color: vec3<f32>, hsl_adjustments: array<HslColor, 8>, coords_i: vec2<i32>) -> vec3<f32> {
@@ -1789,6 +1862,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     composite_rgb_linear = apply_highlights_adjustment(composite_rgb_linear, tonal_blurred, is_raw, t_highlights);
     composite_rgb_linear = apply_color_calibration(composite_rgb_linear, adjustments.global.color_calibration);
     composite_rgb_linear = apply_hsl_panel(composite_rgb_linear, final_hsl, absolute_coord_i);
+    composite_rgb_linear = apply_point_color(composite_rgb_linear);
     composite_rgb_linear = apply_hue_shift(composite_rgb_linear, t_hue);
     composite_rgb_linear = apply_creative_color(composite_rgb_linear, t_saturation, t_vibrance);
 
@@ -1886,6 +1960,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let noise_rough = gradient_noise(rough_coord + vec2<f32>(5.2, 1.3));
         let noise_val = mix(noise_base, noise_rough, roughness);
         final_rgb += vec3<f32>(noise_val) * amount * luma_mask;
+    }
+
+    if (adjustments.global.point_color_preview_index >= 0) {
+        let p_idx = u32(adjustments.global.point_color_preview_index);
+        if (p_idx < min(adjustments.global.point_color_count, 8u)) {
+            let swatch = adjustments.global.point_color[p_idx];
+            let srgb_clamped = clamp(final_rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+            let hsv = rgb_to_hsv(srgb_clamped);
+            let lum = get_luma(srgb_clamped);
+            let w = point_color_weight(vec3<f32>(hsv.x, hsv.y, lum), swatch);
+            final_rgb = mix(vec3<f32>(lum), srgb_clamped, w);
+        }
     }
 
     if (adjustments.global.show_clipping == 1u) {
