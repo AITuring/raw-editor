@@ -477,7 +477,8 @@
       "noImageSelected": "No hay imagen seleccionada.",
       "params": {
         "feather": "Desvanecimiento",
-        "grow": "Expandir"
+        "grow": "Expandir",
+        "reflectionStrength": "Intensidad"
       },
       "patches": {
         "aiEdit": "Edición IA {{count}}",
@@ -515,6 +516,7 @@
         "invertSelection": "Invertir selección",
         "placeholder": "ej., un campo de flores",
         "quickEraseDesc": "Rellenar la selección para eliminar el objeto.",
+        "reduceReflectionDesc": "Haz clic en una zona del fondo sin reflejo y pinta sobre el reflejo. Mantén pulsada Ctrl o Comando al hacer clic para cambiar la referencia.",
         "removeLineDesc": "Pinta sobre todo el ancho de la línea para integrarla con el fondo.",
         "selectionPropertiesTitle": "Propiedades de la selección",
         "useBasicInpaint": "Usar Inpainting básico"
@@ -1296,6 +1298,7 @@
       "quickErase": "Borrado rápido",
       "quickEraser": "Borrador rápido",
       "radial": "Radial",
+      "reduceReflection": "Atenuar reflejo",
       "removeLine": "Eliminar línea",
       "sky": "Cielo",
       "subject": "Sujeto"

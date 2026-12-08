@@ -1,15 +1,14 @@
 //! Reconstruct the background gradient across a brushed line using the same image.
 
-use base64::{Engine as _, engine::general_purpose};
-use image::{DynamicImage, GenericImageView, GrayImage, ImageEncoder, Luma, Rgb, RgbImage};
+use image::{DynamicImage, GenericImageView, GrayImage, Luma, Rgb, RgbImage};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::color_management::linear_to_srgb_channel;
 use crate::image_processing::{inverse_transform_mask, inverse_transform_point};
 use crate::mask_generation::{AiPatchDefinition, MaskDefinition, generate_mask_bitmap};
 
-type Color = [f32; 3];
+use super::local_patch::{Color, Patch, Source, encode_patch, nonzero_bounds};
+
 type Chroma = [f32; 2];
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -60,12 +59,6 @@ struct Stroke {
 struct Point {
     x: f64,
     y: f64,
-}
-
-struct Patch {
-    origin: (u32, u32),
-    color: RgbImage,
-    mask: GrayImage,
 }
 
 pub(super) fn build_patch(
@@ -199,51 +192,6 @@ fn stroke_direction(
     } else {
         // A click is still useful for a short mark.
         (Axis::Vertical, 0.0, 1.0)
-    }
-}
-
-fn nonzero_bounds(mask: &GrayImage) -> Option<(u32, u32, u32, u32)> {
-    let (mut x0, mut y0, mut x1, mut y1) = (mask.width(), mask.height(), 0, 0);
-    for (y, row) in mask
-        .as_raw()
-        .chunks_exact(mask.width() as usize)
-        .enumerate()
-    {
-        if let Some(first) = row.iter().position(|&alpha| alpha != 0) {
-            let end = row.iter().rposition(|&alpha| alpha != 0).unwrap_or(first) + 1;
-            (x0, y0, x1, y1) = (
-                x0.min(first as u32),
-                y0.min(y as u32),
-                x1.max(end as u32),
-                y as u32 + 1,
-            );
-        }
-    }
-    (x0 < x1 && y0 < y1).then_some((x0, y0, x1, y1))
-}
-
-struct Source<'a> {
-    image: &'a DynamicImage,
-    is_raw: bool,
-}
-
-impl Source<'_> {
-    fn pixel(&self, x: u32, y: u32) -> Color {
-        if self.is_raw {
-            let linear_rgb = match self.image {
-                DynamicImage::ImageRgb32F(image) => Some(image.get_pixel(x, y).0),
-                DynamicImage::ImageRgba32F(image) => {
-                    let [r, g, b, _] = image.get_pixel(x, y).0;
-                    Some([r, g, b])
-                }
-                _ => None,
-            };
-            if let Some(rgb) = linear_rgb {
-                return rgb.map(|value| 255.0 * linear_to_srgb_channel(value));
-            }
-        }
-        let [r, g, b, _] = self.image.get_pixel(x, y).0;
-        [r as f32, g as f32, b as f32]
     }
 }
 
@@ -574,25 +522,6 @@ fn repair(
             patch.mask.put_pixel(px, py, Luma([alpha]));
         }
     }
-}
-
-fn encode_patch(patch: Patch, is_raw: bool) -> Result<Value, String> {
-    let encode = |pixels: &[u8], color_type: image::ExtendedColorType| {
-        let mut bytes = Vec::new();
-        image::codecs::png::PngEncoder::new(&mut bytes)
-            .write_image(pixels, patch.mask.width(), patch.mask.height(), color_type)
-            .map_err(|err| err.to_string())?;
-        Ok::<String, String>(general_purpose::STANDARD.encode(bytes))
-    };
-    Ok(serde_json::json!({
-        "color": encode(patch.color.as_raw(), image::ExtendedColorType::Rgb8)?,
-        "mask": encode(patch.mask.as_raw(), image::ExtendedColorType::L8)?,
-        "offsetX": patch.origin.0,
-        "offsetY": patch.origin.1,
-        "width": patch.mask.width(),
-        "height": patch.mask.height(),
-        "isSrgbEncoded": is_raw,
-    }))
 }
 
 #[cfg(test)]

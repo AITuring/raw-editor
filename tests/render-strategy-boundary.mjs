@@ -103,7 +103,7 @@ assert.match(maskGeneration, /\*final_mask = Some\(sub_bitmap\)/);
 assert.match(maskGeneration, /enum TiledSubMaskRasterizer/);
 assert.match(maskGeneration, /let Some\(rasterizer\) = TiledSubMaskRasterizer::new\(sub_mask\)/);
 assert.match(maskGeneration, /rasterizer\s*\.rasterize\(/);
-assert.match(maskGeneration, /"brush" \| "clone" \| "heal" \| "remove-line" =>/);
+assert.match(maskGeneration, /"brush" \| "clone" \| "heal" \| "remove-line" \| "reduce-reflection" =>/);
 assert.match(maskGeneration, /"radial" \| "linear" \| "all" => has_composition/);
 assert.match(maskGeneration, /struct GrowFeatherPlan/);
 assert.match(maskGeneration, /feather_radius: \(2\.0 \* feather_sigma\)\.ceil\(\) as u32/);

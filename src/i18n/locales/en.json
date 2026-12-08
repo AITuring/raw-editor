@@ -461,7 +461,8 @@
       "noImageSelected": "No image selected.",
       "params": {
         "feather": "Feather",
-        "grow": "Grow"
+        "grow": "Grow",
+        "reflectionStrength": "Intensity"
       },
       "patches": {
         "aiEdit": "AI Edit {{count}}",
@@ -495,6 +496,7 @@
         "invertSelection": "Invert Selection",
         "placeholder": "e.g., a field of flowers",
         "quickEraseDesc": "Fill selection to remove the object.",
+        "reduceReflectionDesc": "Click a clean part of the background first. Then brush over the reflection. Use Ctrl or Command-click to change the sample.",
         "removeLineDesc": "Brush over the full width of the line to blend it into the surrounding background.",
         "selectionPropertiesTitle": "Selection Properties",
         "useBasicInpaint": "Use basic inpainting"
@@ -1283,6 +1285,7 @@
       "quickErase": "Quick Erase",
       "quickEraser": "Quick Eraser",
       "radial": "Radial",
+      "reduceReflection": "Reduce Reflection",
       "removeLine": "Remove Line",
       "sky": "Sky",
       "subject": "Subject"

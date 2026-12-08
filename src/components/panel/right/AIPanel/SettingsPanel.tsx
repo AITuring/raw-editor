@@ -27,13 +27,14 @@ const PLACEHOLDER_PATCH: AiPatch = {
 
 export function SettingsPanel({
   container,
-  lineRemovalOnly,
+  localCleanupOnly,
   activeSubMask,
   aiModelDownloadStatus,
   brushSettings,
   setBrushSettings,
   updateContainer,
   updateSubMask,
+  onDragStateChange,
   isGeneratingAi,
   isGeneratingAiMask,
   onGenerativeReplace,
@@ -68,7 +69,7 @@ export function SettingsPanel({
       className={`space-y-2 transition-opacity duration-300 ${!isActive ? 'opacity-50 pointer-events-none' : ''}`}
       onClick={(e) => e.stopPropagation()}
     >
-      {!lineRemovalOnly && !isManualPatch && (
+      {!localCleanupOnly && !isManualPatch && (
         <CollapsibleSection
           title={t('editor.ai.settings.generativeReplaceTitle')}
           isOpen={collapsibleState.generative}
@@ -132,7 +133,7 @@ export function SettingsPanel({
         isContentVisible={true}
       >
         <div className="space-y-4 pt-2">
-          {!lineRemovalOnly && !isManualPatch && (
+          {!localCleanupOnly && !isManualPatch && (
             <Switch
               checked={!!(isComponentMode ? activeSubMask.invert : displayContainer.invert)}
               label={
@@ -190,6 +191,27 @@ export function SettingsPanel({
 
               {activeSubMask.type === Mask.RemoveLine && (
                 <Text variant={TextVariants.small}>{t('editor.ai.settings.removeLineDesc')}</Text>
+              )}
+              {activeSubMask.type === Mask.ReduceReflection && (
+                <>
+                  <Text variant={TextVariants.small}>{t('editor.ai.settings.reduceReflectionDesc')}</Text>
+                  <Slider
+                    label={t('editor.ai.params.reflectionStrength')}
+                    min={0}
+                    max={100}
+                    step={1}
+                    defaultValue={100}
+                    value={activeSubMask.parameters?.reflectionStrength ?? 100}
+                    fillOrigin="min"
+                    showPositiveSign={false}
+                    onDragStateChange={onDragStateChange}
+                    onChange={(event) =>
+                      updateSubMask(activeSubMask.id, {
+                        parameters: { ...activeSubMask.parameters, reflectionStrength: Number(event.target.value) },
+                      })
+                    }
+                  />
+                </>
               )}
               {subMaskConfig.showBrushTools && brushSettings && (
                 <BrushTools settings={brushSettings} onSettingsChange={setBrushSettings} />

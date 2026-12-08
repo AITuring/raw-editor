@@ -477,7 +477,8 @@
       "noImageSelected": "Aucune image sélectionnée.",
       "params": {
         "feather": "Contour progressif",
-        "grow": "Agrandir"
+        "grow": "Agrandir",
+        "reflectionStrength": "Intensité"
       },
       "patches": {
         "aiEdit": "Retouche IA {{count}}",
@@ -515,6 +516,7 @@
         "invertSelection": "Inverser la sélection",
         "placeholder": "ex. : un champ de fleurs",
         "quickEraseDesc": "Remplir la sélection pour supprimer l'objet.",
+        "reduceReflectionDesc": "Cliquez sur une zone sans reflet à l’arrière-plan, puis peignez sur le reflet. Maintenez Ctrl ou Commande en cliquant pour changer la référence.",
         "removeLineDesc": "Peignez sur toute la largeur de la ligne pour la fondre dans le fond environnant.",
         "selectionPropertiesTitle": "Propriétés de sélection",
         "useBasicInpaint": "Utiliser l'inpainting simple"
@@ -1297,6 +1299,7 @@
       "quickErase": "Gommage rapide",
       "quickEraser": "Gomme rapide",
       "radial": "Radial",
+      "reduceReflection": "Atténuer le reflet",
       "removeLine": "Supprimer la ligne",
       "sky": "Ciel",
       "subject": "Sujet"

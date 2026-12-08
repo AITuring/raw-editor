@@ -4,8 +4,8 @@ import { message } from '../components/ui/messageApi';
 import { useEditorStore } from '../store/useEditorStore';
 import { useEditorActions } from './useEditorActions';
 import { Adjustments, AiPatch, MaskContainer, Coord } from '../utils/adjustments';
-import { Mask, SubMask } from '../components/panel/right/Masks';
-import type { DrawnLine } from '../components/panel/editor/ImageCanvas/types';
+import { Mask, SubMask, isStrokeCleanup } from '../components/panel/right/Masks';
+import type { StrokeCleanupEdit } from '../components/panel/editor/ImageCanvas/types';
 import { Invokes } from '../components/ui/AppProperties';
 
 const getTransformAdjustments = (adj: Adjustments) => ({
@@ -94,24 +94,31 @@ export function useAiMasking() {
     [setAdjustments],
   );
 
-  const lineCleanupQueue = useRef(Promise.resolve());
-  const handleRemoveLine = useCallback(
-    (subMaskId: string, line: DrawnLine) => {
+  const strokeCleanupQueue = useRef(Promise.resolve());
+  const handleStrokeCleanup = useCallback(
+    (subMaskId: string, edit: StrokeCleanupEdit) => {
       const path = useEditorStore.getState().selectedImage?.path;
       if (!path) return;
 
-      lineCleanupQueue.current = lineCleanupQueue.current.then(async () => {
+      strokeCleanupQueue.current = strokeCleanupQueue.current.then(async () => {
         const { selectedImage, adjustments } = useEditorStore.getState();
         if (selectedImage?.path !== path || !selectedImage.isReady) return;
         const patch = adjustments.aiPatches.find((entry) =>
-          entry.subMasks.some((mask) => mask.type === Mask.RemoveLine && mask.id === subMaskId),
+          entry.subMasks.some((mask) => isStrokeCleanup(mask.type) && mask.id === subMaskId),
         );
         if (!patch) return;
-        const subMasks = patch.subMasks.map((mask) =>
-          mask.id === subMaskId
-            ? { ...mask, parameters: { ...mask.parameters, lines: [...(mask.parameters?.lines ?? []), line] } }
-            : mask,
-        );
+        const activeMask = patch.subMasks.find((mask) => mask.id === subMaskId);
+        if (!activeMask) return;
+        const parameters = { ...activeMask.parameters };
+        if ('line' in edit) {
+          parameters.lines = [...(parameters.lines ?? []), edit.line];
+        } else if (activeMask.type === Mask.ReduceReflection) {
+          parameters.sourceX = edit.reference.x;
+          parameters.sourceY = edit.reference.y;
+        } else {
+          return;
+        }
+        const subMasks = patch.subMasks.map((mask) => (mask.id === subMaskId ? { ...mask, parameters } : mask));
 
         const updatePatch = (prev: Adjustments, changes: Partial<AiPatch>) => {
           if (useEditorStore.getState().selectedImage?.path !== path) return prev;
@@ -122,9 +129,17 @@ export function useAiMasking() {
           return { ...prev, aiPatches: entries };
         };
 
+        if (!parameters.lines?.length) {
+          setAdjustments((prev) => updatePatch(prev, { subMasks }));
+          return;
+        }
+        const command =
+          activeMask.type === Mask.ReduceReflection
+            ? 'generate_reflection_cleanup_patch'
+            : 'generate_line_cleanup_patch';
         setEditor((state) => ({ adjustments: updatePatch(state.adjustments, { isLoading: true }) }));
         try {
-          const payload = await invoke<string>('generate_line_cleanup_patch', {
+          const payload = await invoke<string>(command, {
             imagePath: path,
             currentAdjustments: adjustments,
             patchDefinition: { ...patch, subMasks },
@@ -461,7 +476,7 @@ export function useAiMasking() {
     updateSubMask,
     handleGenerativeReplace,
     handleManualCleanup,
-    handleRemoveLine,
+    handleStrokeCleanup,
     handleQuickErase,
     handleDeleteMaskContainer,
     handleDeleteAiPatch,

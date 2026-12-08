@@ -177,7 +177,7 @@ fn composite_visible_patches(
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
 
-            let mask_bitmap = if let Some(mask_b64) = patch_data
+            let mut mask_bitmap = if let Some(mask_b64) = patch_data
                 .get("mask")
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty())
@@ -237,6 +237,24 @@ fn composite_visible_patches(
                 }
                 gen_mask
             };
+
+            let reflection_strength = patch_obj
+                .get("subMasks")
+                .and_then(Value::as_array)
+                .and_then(|masks| {
+                    masks
+                        .iter()
+                        .find(|mask| mask["type"] == "reduce-reflection")
+                })
+                .and_then(|mask| mask["parameters"]["reflectionStrength"].as_f64())
+                .unwrap_or(100.0)
+                .clamp(0.0, 100.0) as f32
+                / 100.0;
+            if reflection_strength < 1.0 {
+                for alpha in mask_bitmap.as_mut() {
+                    *alpha = (f32::from(*alpha) * reflection_strength).round() as u8;
+                }
+            }
 
             let color_b64 = patch_data
                 .get("color")

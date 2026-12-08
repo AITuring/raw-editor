@@ -641,6 +641,7 @@ pub fn run() {
             inpainting::invoke_generative_replace_with_mask_def,
             inpainting::generate_manual_cleanup_patch,
             inpainting::generate_line_cleanup_patch,
+            inpainting::generate_reflection_cleanup_patch,
             denoising::apply_denoising,
             denoising::batch_denoise_images,
             denoising::save_denoised_image,

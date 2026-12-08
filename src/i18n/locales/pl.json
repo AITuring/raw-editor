@@ -493,7 +493,8 @@
       "noImageSelected": "Brak zaznaczonego obrazu.",
       "params": {
         "feather": "Wtapianie",
-        "grow": "Rozszerzanie"
+        "grow": "Rozszerzanie",
+        "reflectionStrength": "Intensywność"
       },
       "patches": {
         "aiEdit": "Edycja AI {{count}}",
@@ -535,6 +536,7 @@
         "invertSelection": "Odwróć zaznaczenie",
         "placeholder": "np. pole pełne kwiatów",
         "quickEraseDesc": "Wypełnij zaznaczenie, aby usunąć obiekt.",
+        "reduceReflectionDesc": "Najpierw kliknij fragment tła bez odbicia, a potem zamaluj odbicie. Kliknięcie z klawiszem Ctrl lub Command zmienia punkt odniesienia.",
         "removeLineDesc": "Zamaluj linię na całej szerokości, aby wtopić ją w otaczające tło.",
         "selectionPropertiesTitle": "Właściwości zaznaczenia",
         "useBasicInpaint": "Użyj podstawowego inpaintingu"
@@ -1320,6 +1322,7 @@
       "quickErase": "Szybkie wymazanie",
       "quickEraser": "Szybka gumka",
       "radial": "Radialny",
+      "reduceReflection": "Osłab odbicie",
       "removeLine": "Usuń linię",
       "sky": "Niebo",
       "subject": "Temat"

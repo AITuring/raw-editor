@@ -17,20 +17,59 @@ use crate::mask_generation::{
 };
 
 mod line_removal;
+mod local_patch;
+mod reflection_reduction;
+
+type StrokePatchBuilder =
+    fn(&image::DynamicImage, bool, &AiPatchDefinition, &Value) -> Result<Option<Value>, String>;
 
 #[tauri::command]
 pub async fn generate_line_cleanup_patch(
     image_path: String,
     patch_definition: AiPatchDefinition,
+    current_adjustments: Value,
+    state: tauri::State<'_, AppState>,
+) -> Result<String, String> {
+    generate_stroke_cleanup_patch(
+        image_path,
+        patch_definition,
+        current_adjustments,
+        state,
+        line_removal::build_patch,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn generate_reflection_cleanup_patch(
+    image_path: String,
+    patch_definition: AiPatchDefinition,
+    current_adjustments: Value,
+    state: tauri::State<'_, AppState>,
+) -> Result<String, String> {
+    generate_stroke_cleanup_patch(
+        image_path,
+        patch_definition,
+        current_adjustments,
+        state,
+        reflection_reduction::build_patch,
+    )
+    .await
+}
+
+async fn generate_stroke_cleanup_patch(
+    image_path: String,
+    patch_definition: AiPatchDefinition,
     mut current_adjustments: Value,
     state: tauri::State<'_, AppState>,
+    build_patch: StrokePatchBuilder,
 ) -> Result<String, String> {
     let (base_image, is_raw) = {
         let image = state.original_image.lock().unwrap();
         let loaded = image
             .as_ref()
             .filter(|image| image.path == image_path)
-            .ok_or("The image changed before line repair could start.")?;
+            .ok_or("The image changed before repair could start.")?;
         (loaded.image.clone(), loaded.is_raw)
     };
     crate::adjustment_utils::hydrate_adjustments(&state, &mut current_adjustments);
@@ -48,7 +87,7 @@ pub async fn generate_line_cleanup_patch(
         }
         let source = composite_patches_on_image_cow(&base_image, &current_adjustments)
             .map_err(|error| error.to_string())?;
-        line_removal::build_patch(&source, is_raw, &patch_definition, &current_adjustments)
+        build_patch(&source, is_raw, &patch_definition, &current_adjustments)
             .map(|patch| patch.unwrap_or(Value::Null).to_string())
     })
     .await

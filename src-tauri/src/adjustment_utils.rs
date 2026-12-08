@@ -56,15 +56,18 @@ pub fn hydrate_adjustments(state: &tauri::State<AppState>, adjustments: &mut ser
                 .unwrap_or_default()
                 .to_string();
 
-            let is_line_removal = patch
+            let is_stroke_cleanup = patch
                 .get("subMasks")
                 .and_then(|masks| masks.as_array())
                 .is_some_and(|masks| {
                     masks.iter().any(|mask| {
-                        mask.get("type").and_then(|kind| kind.as_str()) == Some("remove-line")
+                        matches!(
+                            mask.get("type").and_then(|kind| kind.as_str()),
+                            Some("remove-line" | "reduce-reflection")
+                        )
                     })
                 });
-            if !id.is_empty() && !is_line_removal {
+            if !id.is_empty() && !is_stroke_cleanup {
                 let has_data = patch.get("patchData").is_some_and(|v| !v.is_null());
 
                 if has_data {

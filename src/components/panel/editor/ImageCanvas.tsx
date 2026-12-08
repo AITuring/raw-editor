@@ -5,7 +5,15 @@ import clsx from 'clsx';
 import { Stage, Layer, Line, Group, Circle, Rect, Text } from 'react-konva';
 import { Check } from 'lucide-react';
 import { Adjustments, AiPatch, Coord, MaskContainer } from '../../../utils/adjustments';
-import { MASK_ICON_MAP, Mask, SubMask, ToolType, isManualCleanup, isSampledCleanup } from '../right/Masks';
+import {
+  MASK_ICON_MAP,
+  Mask,
+  SubMask,
+  ToolType,
+  isManualCleanup,
+  isSampledCleanup,
+  isStrokeCleanup,
+} from '../right/Masks';
 import { RenderSize } from '../../../hooks/useImageRenderSize';
 import { useOsPlatform } from '../../../hooks/useOsPlatform';
 import { useTranslation } from 'react-i18next';
@@ -43,7 +51,7 @@ const ImageCanvas = memo(
     onGenerateAiMask,
     onLiveMaskPreview,
     onManualCleanup,
-    onRemoveLine,
+    onStrokeCleanup,
     onQuickErase,
     onSelectAiSubMask,
     onSelectMask,
@@ -104,7 +112,7 @@ const ImageCanvas = memo(
     const [isFadingIn, setIsFadingIn] = useState(false);
     const prevImageIdentityRef = useRef(selectedImage.thumbnailUrl);
 
-    const [baseTool, setBaseTool] = useState<ToolType>(brushSettings?.tool ?? ToolType.Brush);
+    const baseTool = brushSettings?.tool ?? ToolType.Brush;
     const [isAltPressed, setIsAltPressed] = useState(false);
     const [isCtrlPressed, setIsCtrlPressed] = useState(false);
     const retainedPatchRef = useRef<typeof interactivePatch>(null);
@@ -295,10 +303,6 @@ const ImageCanvas = memo(
     }, [finalPreviewUrl, selectedImage.thumbnailUrl, isSliderDragging, renderPreviewExternally]);
 
     useEffect(() => {
-      setBaseTool(brushSettings?.tool ?? ToolType.Brush);
-    }, [brushSettings?.tool]);
-
-    useEffect(() => {
       const handleKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'Alt') {
           e.preventDefault();
@@ -403,7 +407,9 @@ const ImageCanvas = memo(
       (activeSubMask?.type === Mask.Brush || activeSubMask?.type === Mask.Flow || isManualCleanup(activeSubMask?.type));
     const isManualCleanupActive = isAiEditing && isManualCleanup(activeSubMask?.type);
     const isSampledCleanupActive = isAiEditing && isSampledCleanup(activeSubMask?.type);
-    const isRemoveLineActive = isAiEditing && activeSubMask?.type === Mask.RemoveLine;
+    const isStrokeCleanupActive = isAiEditing && isStrokeCleanup(activeSubMask?.type);
+    const isReflectionActive = isAiEditing && activeSubMask?.type === Mask.ReduceReflection;
+    const needsCleanupSample = isSampledCleanupActive || isReflectionActive;
 
     const isCloneOrHealActive = (isMasking || isAiEditing) && isSampledCleanup(activeSubMask?.type);
 
@@ -762,7 +768,7 @@ const ImageCanvas = memo(
           return;
         }
 
-        if (isSampledCleanupActive && activeSubMask) {
+        if (needsCleanupSample && activeSubMask) {
           const isCtrlPressedLocal = e.evt.ctrlKey || e.evt.metaKey || (window as any).ctrlKeyDown;
           if (isCtrlPressedLocal || activeSubMask.parameters?.sourceX === undefined) {
             const pos = getCanvasPointer(e.target.getStage());
@@ -773,7 +779,9 @@ const ImageCanvas = memo(
             const y = pos.y / scale + cropY;
 
             const activeId = activeAiSubMaskId;
-            if (activeId) {
+            if (activeId && isReflectionActive) {
+              onStrokeCleanup?.(activeId, { reference: { x, y } });
+            } else if (activeId) {
               updateSubMask(activeId, {
                 parameters: { ...activeSubMask.parameters, sourceX: x, sourceY: y },
               });
@@ -854,8 +862,8 @@ const ImageCanvas = memo(
             const activeId = isMasking ? activeMaskId : activeAiSubMaskId;
             const existingLines = activeSubMask?.parameters?.lines || [];
 
-            if (isRemoveLineActive && activeId) {
-              onRemoveLine?.(activeId, imageSpaceLine);
+            if (isStrokeCleanupActive && activeId) {
+              onStrokeCleanup?.(activeId, { line: imageSpaceLine });
             } else {
               updateSubMask(activeId, {
                 parameters: {
@@ -902,9 +910,10 @@ const ImageCanvas = memo(
         isInitialDrawing,
         isBrushActive,
         isManualCleanupActive,
-        isSampledCleanupActive,
-        isRemoveLineActive,
-        onRemoveLine,
+        needsCleanupSample,
+        isReflectionActive,
+        isStrokeCleanupActive,
+        onStrokeCleanup,
         activeLineFlow,
         isAiSubjectActive,
         isParametricActive,
@@ -1089,7 +1098,7 @@ const ImageCanvas = memo(
             if (sourceX !== undefined && sourceY !== undefined) {
               triggerManualCleanup(activeId, sourceX, sourceY);
             }
-          } else if (!isRemoveLineActive && onLiveMaskPreview && activeContainer && activeSubMask && isBrushActive) {
+          } else if (!isStrokeCleanupActive && onLiveMaskPreview && activeContainer && activeSubMask && isBrushActive) {
             const { scale } = imageRenderSize;
 
             const imageSpaceLine: DrawnLine = {
@@ -1136,7 +1145,7 @@ const ImageCanvas = memo(
         activeSubMask,
         isBrushActive,
         isSampledCleanupActive,
-        isRemoveLineActive,
+        isStrokeCleanupActive,
         onManualCleanup,
         activeLineFlow,
         isAiSubjectActive,
@@ -1260,8 +1269,8 @@ const ImageCanvas = memo(
           tool: line.tool,
         };
 
-        if (isRemoveLineActive && activeId) {
-          onRemoveLine?.(activeId, imageSpaceLine);
+        if (isStrokeCleanupActive && activeId) {
+          onStrokeCleanup?.(activeId, { line: imageSpaceLine });
         } else {
           const existingLines = activeSubMask?.parameters?.lines ? [...activeSubMask.parameters.lines] : [];
           if (activeStrokeIndex.current !== null) {
@@ -1305,12 +1314,12 @@ const ImageCanvas = memo(
       isAiEditing,
       isBrushActive,
       isSampledCleanupActive,
-      isRemoveLineActive,
+      isStrokeCleanupActive,
       triggerManualCleanup,
       activeLineFlow,
       isMasking,
       onGenerateAiMask,
-      onRemoveLine,
+      onStrokeCleanup,
       onQuickErase,
       updateSubMask,
       effectiveImageDimensions,
@@ -1624,9 +1633,9 @@ const ImageCanvas = memo(
       if (isParametricActive) return 'crosshair';
       if (isInitialDrawing) return 'crosshair';
 
-      if (isBrushActive && !isSampledCleanupActive) return 'none';
+      if (isBrushActive && !needsCleanupSample) return 'none';
 
-      if (isSampledCleanupActive) {
+      if (needsCleanupSample) {
         if (activeSubMask?.parameters?.sourceX === undefined || isCtrlPressed) {
           const targetSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5" style="filter: drop-shadow(0px 1px 2px rgba(0,0,0,0.8));">
         <circle cx="12" cy="12" r="5" />
@@ -1648,7 +1657,7 @@ const ImageCanvas = memo(
       isWbPickerActive,
       isInitialDrawing,
       isBrushActive,
-      isSampledCleanupActive,
+      needsCleanupSample,
       activeSubMask,
       isAiSubjectActive,
       isParametricActive,
@@ -1888,11 +1897,14 @@ const ImageCanvas = memo(
 
               {!isDrawing.current &&
                 activeSubMask &&
-                isSampledCleanup(activeSubMask.type) &&
+                (isSampledCleanup(activeSubMask.type) || isReflectionActive) &&
                 activeSubMask.parameters?.sourceX !== undefined &&
                 activeSubMask.parameters?.sourceY !== undefined && (
                   <div
-                    className="absolute pointer-events-auto rounded-full"
+                    className={clsx(
+                      'absolute pointer-events-auto rounded-full',
+                      isReflectionActive && 'border border-white/80 shadow-sm shadow-black/70',
+                    )}
                     style={{
                       left:
                         (activeSubMask.parameters.sourceX - cropX) * imageRenderSize.scale + imageRenderSize.offsetX,
@@ -1991,7 +2003,7 @@ const ImageCanvas = memo(
                           );
                         })}
 
-                      {isRemoveLineActive && isDrawing.current && currentLine.current && (
+                      {isStrokeCleanupActive && isDrawing.current && currentLine.current && (
                         <Line
                           points={currentLine.current.points.flatMap(({ x, y }) => [x, y])}
                           stroke={
@@ -2019,7 +2031,7 @@ const ImageCanvas = memo(
                       )}
                       {isBrushActive &&
                         cursorPreview.visible &&
-                        (!isSampledCleanupActive ||
+                        (!needsCleanupSample ||
                           (activeSubMask?.parameters?.sourceX !== undefined && !isCtrlPressed)) && (
                           <Circle
                             {...(brushCursorPreview.colorStops

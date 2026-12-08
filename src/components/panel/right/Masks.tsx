@@ -34,6 +34,7 @@ export enum Mask {
   Clone = 'clone',
   Heal = 'heal',
   RemoveLine = 'remove-line',
+  ReduceReflection = 'reduce-reflection',
 }
 
 export enum SubMaskMode {
@@ -73,8 +74,12 @@ export function isSampledCleanup(type: Mask | undefined) {
   return type === Mask.Clone || type === Mask.Heal;
 }
 
+export function isStrokeCleanup(type: Mask | undefined) {
+  return type === Mask.RemoveLine || type === Mask.ReduceReflection;
+}
+
 export function isManualCleanup(type: Mask | undefined) {
-  return isSampledCleanup(type) || type === Mask.RemoveLine;
+  return isSampledCleanup(type) || isStrokeCleanup(type);
 }
 
 export function isStandaloneCleanup(subMasks: SubMask[]) {
@@ -97,6 +102,7 @@ export function formatMaskTypeName(type: string) {
   if (type === Mask.Clone) return i18n.t('masks.types.clone');
   if (type === Mask.Heal) return i18n.t('masks.types.heal');
   if (type === Mask.RemoveLine) return i18n.t('masks.types.removeLine');
+  if (type === Mask.ReduceReflection) return i18n.t('masks.types.reduceReflection');
   return type.charAt(0).toUpperCase() + type.slice(1);
 }
 
@@ -128,6 +134,7 @@ export const MASK_ICON_MAP: Record<Mask, any> = {
   [Mask.Clone]: Stamp,
   [Mask.Heal]: Bandage,
   [Mask.RemoveLine]: Minus,
+  [Mask.ReduceReflection]: Sun,
 };
 
 export const MASK_PANEL_CREATION_TYPES: Array<MaskType> = [
@@ -188,6 +195,12 @@ export const AI_MANUAL_CLEANUP_TYPES: Array<MaskType> = [
     icon: Minus,
     name: 'Remove Line',
     type: Mask.RemoveLine,
+  },
+  {
+    disabled: false,
+    icon: Sun,
+    name: 'Reduce Reflection',
+    type: Mask.ReduceReflection,
   },
 ];
 

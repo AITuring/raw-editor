@@ -477,7 +477,8 @@
       "noImageSelected": "Nenhuma imagem selecionada.",
       "params": {
         "feather": "Difusão",
-        "grow": "Expandir"
+        "grow": "Expandir",
+        "reflectionStrength": "Intensidade"
       },
       "patches": {
         "aiEdit": "Edição de IA {{count}}",
@@ -515,6 +516,7 @@
         "invertSelection": "Inverter Seleção",
         "placeholder": "ex.: um campo de flores",
         "quickEraseDesc": "Preencher seleção para remover o objeto.",
+        "reduceReflectionDesc": "Clique numa zona do fundo sem reflexo e pinte sobre o reflexo. Prima Ctrl ou Comando ao clicar para mudar a referência.",
         "removeLineDesc": "Pinte toda a largura da linha para a integrar no fundo circundante.",
         "selectionPropertiesTitle": "Propriedades da Seleção",
         "useBasicInpaint": "Usar preenchimento básico"
@@ -1296,6 +1298,7 @@
       "quickErase": "Apagamento Rápido",
       "quickEraser": "Borracha Rápida",
       "radial": "Radial",
+      "reduceReflection": "Atenuar reflexo",
       "removeLine": "Remover linha",
       "sky": "Céu",
       "subject": "Motivo"

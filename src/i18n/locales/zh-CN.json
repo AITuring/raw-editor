@@ -461,7 +461,8 @@
       "noImageSelected": "未选择图像。",
       "params": {
         "feather": "羽化",
-        "grow": "扩展"
+        "grow": "扩展",
+        "reflectionStrength": "强度"
       },
       "patches": {
         "aiEdit": "AI 编辑 {{count}}",
@@ -493,6 +494,7 @@
         "invertSelection": "反转选区",
         "placeholder": "例如，一片花海",
         "quickEraseDesc": "填充选区以移除对象。",
+        "reduceReflectionDesc": "先点一处干净背景，再刷过倒影。按住 Ctrl 或 Command 单击可重选参考点。",
         "removeLineDesc": "沿线刷过，画笔宽度盖住整条线。松开后会用周围背景修补。",
         "selectionPropertiesTitle": "选区属性",
         "useBasicInpaint": "使用基础图像修复"
@@ -1281,6 +1283,7 @@
       "quickErase": "快速擦除",
       "quickEraser": "快速橡皮擦",
       "radial": "径向",
+      "reduceReflection": "减弱倒影",
       "removeLine": "去线条",
       "sky": "天空",
       "subject": "主体"

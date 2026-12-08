@@ -114,8 +114,8 @@ export function ContainerRow({
       { type: OPTION_SEPARATOR },
     ];
 
-    if (firstSubMask?.type === Mask.RemoveLine) {
-      menuOptions.splice(2, 2); // A line patch uses pixels from this image and has no inverse.
+    if (firstSubMask?.type === Mask.RemoveLine || firstSubMask?.type === Mask.ReduceReflection) {
+      menuOptions.splice(2, 2); // These patches use pixels from this image and have no inverse.
     }
 
     if (!isStandalone) {

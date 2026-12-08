@@ -3,7 +3,6 @@ import { Crop, PercentCrop } from 'react-image-crop';
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import clsx from 'clsx';
 import { invoke } from '@tauri-apps/api/core';
-import debounce from 'lodash.debounce';
 import { useTranslation } from 'react-i18next';
 
 import { ImageDimensions, RenderSize, useImageRenderSize } from '../../hooks/useImageRenderSize';
@@ -18,13 +17,14 @@ import EditorToolbar from './editor/EditorToolbar';
 import ImageCanvas from './editor/ImageCanvas';
 import PreviewNavigator from './editor/PreviewNavigator';
 import { ScreenSpacePreview } from '../preview';
-import { Mask, SubMask } from './right/Masks';
+import { Mask, SubMask, isStrokeCleanup } from './right/Masks';
 import { Panel, TransformState, Invokes } from '../ui/AppProperties';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useUIStore } from '../../store/useUIStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useAiMasking } from '../../hooks/useAiMasking';
+import { useEditorActions } from '../../hooks/useEditorActions';
 import { useImageObjectUrl } from '../../hooks/useImageObjectUrl';
 import { useScreenSpacePreviewTransform } from '../../hooks/useScreenSpacePreviewTransform';
 import { createImageObjectUrl } from '../../utils/imageObjectUrl';
@@ -116,27 +116,13 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
   const goToHistoryIndex = useEditorStore((s) => s.goToHistoryIndex);
-  const pushHistory = useEditorStore((s) => s.pushHistory);
   const canUndo = adjustmentsHistoryIndex > 0;
   const canRedo = adjustmentsHistoryIndex < adjustmentsHistory.length - 1;
 
   const isAndroid = osPlatform === 'android';
 
-  const debouncedSetHistory = useMemo(() => debounce((newAdj: Adjustments) => pushHistory(newAdj), 500), [pushHistory]);
-
-  const setAdjustments = useCallback(
-    (value: Partial<Adjustments> | ((prev: Adjustments) => Adjustments)) => {
-      setEditor((state) => {
-        const prevAdjustments = state.adjustments;
-        const newAdjustments = typeof value === 'function' ? value(prevAdjustments) : { ...prevAdjustments, ...value };
-        debouncedSetHistory(newAdjustments);
-        return { adjustments: newAdjustments };
-      });
-    },
-    [debouncedSetHistory, setEditor],
-  );
-
-  const { handleGenerateAiMask, handleQuickErase, handleManualCleanup, handleRemoveLine } = useAiMasking();
+  const { setAdjustments } = useEditorActions();
+  const { handleGenerateAiMask, handleQuickErase, handleManualCleanup, handleStrokeCleanup } = useAiMasking();
 
   const [crop, setCrop] = useState<Crop | null>(null);
   const prevCropParams = useRef<PreviousCropParams | null>(null);
@@ -833,7 +819,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         activeSubMask?.type === Mask.Flow ||
         activeSubMask?.type === Mask.Clone ||
         activeSubMask?.type === Mask.Heal ||
-        activeSubMask?.type === Mask.RemoveLine ||
+        isStrokeCleanup(activeSubMask?.type) ||
         activeSubMask?.type === Mask.AiSubject ||
         activeSubMask?.type === Mask.QuickEraser ||
         activeSubMask?.type === Mask.Color ||
@@ -2414,7 +2400,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
             onSelectMaskContainer={(id) => setEditor({ activeMaskContainerId: id })}
             onLiveMaskPreview={handleLiveMaskPreview}
             onManualCleanup={handleManualCleanup}
-            onRemoveLine={handleRemoveLine}
+            onStrokeCleanup={handleStrokeCleanup}
             onQuickErase={handleQuickErase}
             onSelectAiSubMask={(id) => setEditor({ activeAiSubMaskId: id })}
             onSelectMask={(id) => setEditor({ activeMaskId: id })}

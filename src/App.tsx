@@ -731,7 +731,7 @@ function App() {
         case Panel.Masks:
           return <MasksPanel />;
         case Panel.Ai:
-          return <AIPanel lineRemovalOnly={BASIC_MODE} />;
+          return <AIPanel localCleanupOnly={BASIC_MODE} />;
         case Panel.Presets:
           return <PresetsPanel />;
         default:

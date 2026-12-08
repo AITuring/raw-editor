@@ -461,7 +461,8 @@
       "noImageSelected": "선택된 이미지가 없습니다.",
       "params": {
         "feather": "페더",
-        "grow": "확장"
+        "grow": "확장",
+        "reflectionStrength": "강도"
       },
       "patches": {
         "aiEdit": "AI 편집 {{count}}",
@@ -493,6 +494,7 @@
         "invertSelection": "선택 영역 반전",
         "placeholder": "예: 꽃밭",
         "quickEraseDesc": "선택 영역을 채워 객체를 제거합니다.",
+        "reduceReflectionDesc": "반사가 없는 배경을 먼저 클릭한 뒤 반사 영역을 칠하세요. Ctrl 또는 Command를 누른 채 클릭하면 기준점을 바꿀 수 있습니다.",
         "removeLineDesc": "선의 전체 너비를 덮도록 칠하면 주변 배경과 자연스럽게 어우러집니다.",
         "selectionPropertiesTitle": "선택 영역 속성",
         "useBasicInpaint": "기본 인페인팅 사용"
@@ -1270,6 +1272,7 @@
       "quickErase": "빠른 지우기",
       "quickEraser": "빠른 지우개",
       "radial": "원형",
+      "reduceReflection": "반사 줄이기",
       "removeLine": "선 제거",
       "sky": "하늘",
       "subject": "피사체"

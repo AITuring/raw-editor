@@ -461,7 +461,8 @@
       "noImageSelected": "Kein Bild ausgewählt.",
       "params": {
         "feather": "Weiche Kante",
-        "grow": "Erweitern"
+        "grow": "Erweitern",
+        "reflectionStrength": "Intensität"
       },
       "patches": {
         "aiEdit": "KI-Bearbeitung {{count}}",
@@ -495,6 +496,7 @@
         "invertSelection": "Auswahl umkehren",
         "placeholder": "z. B. ein Blumenfeld",
         "quickEraseDesc": "Auswahl füllen, um das Objekt zu entfernen.",
+        "reduceReflectionDesc": "Zuerst einen sauberen Teil des Hintergrunds anklicken, dann über die Spiegelung malen. Mit Strg- oder Befehlstaste und Klick die Referenz ändern.",
         "removeLineDesc": "Über die gesamte Breite der Linie malen, damit sie mit dem Hintergrund verschmilzt.",
         "selectionPropertiesTitle": "Auswahleigenschaften",
         "useBasicInpaint": "Einfaches Reparieren verwenden"
@@ -1272,6 +1274,7 @@
       "quickErase": "Schnelles Löschen",
       "quickEraser": "Schnell-Radierer",
       "radial": "Radial",
+      "reduceReflection": "Spiegelung abschwächen",
       "removeLine": "Linie entfernen",
       "sky": "Himmel",
       "subject": "Motiv"

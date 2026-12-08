@@ -477,7 +477,8 @@
       "noImageSelected": "Nessuna immagine selezionata.",
       "params": {
         "feather": "Sfumatura",
-        "grow": "Espandi"
+        "grow": "Espandi",
+        "reflectionStrength": "Intensità"
       },
       "patches": {
         "aiEdit": "Modifica AI {{count}}",
@@ -515,6 +516,7 @@
         "invertSelection": "Inverti Selezione",
         "placeholder": "es. un campo di fiori",
         "quickEraseDesc": "Riempi la selezione per rimuovere l'oggetto.",
+        "reduceReflectionDesc": "Fai clic su un punto dello sfondo senza riflessi, poi dipingi sul riflesso. Tieni premuto Ctrl o Comando mentre fai clic per cambiare il riferimento.",
         "removeLineDesc": "Passa il pennello su tutta la larghezza della linea per fonderla con lo sfondo.",
         "selectionPropertiesTitle": "Proprietà Selezione",
         "useBasicInpaint": "Usa inpainting semplice"
@@ -1296,6 +1298,7 @@
       "quickErase": "Cancellazione Rapida",
       "quickEraser": "Gomma Rapida",
       "radial": "Radiale",
+      "reduceReflection": "Attenua riflesso",
       "removeLine": "Rimuovi linea",
       "sky": "Cielo",
       "subject": "Soggetto"

@@ -28,6 +28,7 @@ import {
   getSubMaskName,
   isManualCleanup,
   isStandaloneCleanup,
+  isStrokeCleanup,
 } from './Masks';
 import { Adjustments, AiPatch } from '../../../utils/adjustments';
 import { OPTION_SEPARATOR } from '../../ui/AppProperties';
@@ -45,10 +46,10 @@ import { ConnectionStatus } from './AIPanel/ConnectionStatus';
 import { SUB_MASK_CONFIG } from './AIPanel/subMaskConfig';
 import { SettingsPanel } from './AIPanel/SettingsPanel';
 
-const LINE_REMOVAL_TYPES = AI_MANUAL_CLEANUP_TYPES.filter((entry) => entry.type === Mask.RemoveLine);
-const isLineRemoval = (patch: AiPatch) => patch.subMasks.some((mask) => mask.type === Mask.RemoveLine);
+const isStrokeCleanupPatch = (patch: AiPatch) => patch.subMasks.some((mask) => isStrokeCleanup(mask.type));
+const isLocalCleanupPatch = (patch: AiPatch) => isStandaloneCleanup(patch.subMasks);
 
-export default function AIPanel({ lineRemovalOnly = false }: { lineRemovalOnly?: boolean }) {
+export default function AIPanel({ localCleanupOnly = false }: { localCleanupOnly?: boolean }) {
   const { t } = useTranslation();
   const activePatchContainerId = useEditorStore((s) => s.activeAiPatchContainerId);
   const activeSubMaskId = useEditorStore((s) => s.activeAiSubMaskId);
@@ -70,14 +71,18 @@ export default function AIPanel({ lineRemovalOnly = false }: { lineRemovalOnly?:
       setEditor((state) => ({ brushSettings: typeof updater === 'function' ? updater(state.brushSettings) : updater })),
     [setEditor],
   );
-  const selectBrushToolForNewMask = useCallback(() => {
-    setEditor((state) => ({
-      brushSettings: {
-        ...(state.brushSettings ?? { size: 50, feather: 50, tool: ToolType.Brush }),
-        tool: ToolType.Brush,
-      },
-    }));
-  }, [setEditor]);
+  const selectBrushToolForNewMask = useCallback(
+    (type?: Mask) => {
+      setEditor((state) => ({
+        brushSettings: {
+          ...(state.brushSettings ?? { size: 50, feather: 50, tool: ToolType.Brush }),
+          ...(type === Mask.ReduceReflection ? { size: 125, feather: 68 } : {}),
+          tool: ToolType.Brush,
+        },
+      }));
+    },
+    [setEditor],
+  );
 
   const onSelectPatchContainer = useCallback(
     (id: string | null) => setEditor({ activeAiPatchContainerId: id }),
@@ -108,10 +113,9 @@ export default function AIPanel({ lineRemovalOnly = false }: { lineRemovalOnly?:
   const { showContextMenu } = useContextMenu();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
-  const manualTypes = lineRemovalOnly ? LINE_REMOVAL_TYPES : AI_MANUAL_CLEANUP_TYPES;
   const panelPatches = useMemo(
-    () => (lineRemovalOnly ? (adjustments.aiPatches || []).filter(isLineRemoval) : adjustments.aiPatches || []),
-    [adjustments.aiPatches, lineRemovalOnly],
+    () => (localCleanupOnly ? (adjustments.aiPatches || []).filter(isLocalCleanupPatch) : adjustments.aiPatches || []),
+    [adjustments.aiPatches, localCleanupOnly],
   );
   const activeContainer = panelPatches.find((p) => p.id === activePatchContainerId);
   const activeSubMaskData = activeContainer?.subMasks.find((sm) => sm.id === activeSubMaskId);
@@ -206,7 +210,7 @@ export default function AIPanel({ lineRemovalOnly = false }: { lineRemovalOnly?:
     handleDeselect();
     setAdjustments((prev: Adjustments) => ({
       ...prev,
-      aiPatches: lineRemovalOnly ? prev.aiPatches.filter((patch) => !isLineRemoval(patch)) : [],
+      aiPatches: localCleanupOnly ? prev.aiPatches.filter((patch) => !isLocalCleanupPatch(patch)) : [],
     }));
   };
 
@@ -267,8 +271,8 @@ export default function AIPanel({ lineRemovalOnly = false }: { lineRemovalOnly?:
         (adjustments.aiPatches || []).filter((p: AiPatch) => p.subMasks.some((sm: SubMask) => sm.type === Mask.Heal))
           .length + 1;
       name = t('editor.ai.patches.heal', { count });
-    } else if (type === Mask.RemoveLine) {
-      const count = (adjustments.aiPatches || []).filter(isLineRemoval).length + 1;
+    } else if (isStrokeCleanup(type)) {
+      const count = (adjustments.aiPatches || []).filter((p) => p.subMasks.some((sm) => sm.type === type)).length + 1;
       name = `${formatMaskTypeName(type)} ${count}`;
     } else {
       const count = (adjustments.aiPatches || []).length + 1;
@@ -297,7 +301,7 @@ export default function AIPanel({ lineRemovalOnly = false }: { lineRemovalOnly?:
     }
 
     if (type === Mask.Brush || isManualCleanup(type)) {
-      selectBrushToolForNewMask();
+      selectBrushToolForNewMask(type);
     }
 
     if (type === Mask.AiForeground) handleGenerateAiForegroundMask(subMask.id);
@@ -327,7 +331,7 @@ export default function AIPanel({ lineRemovalOnly = false }: { lineRemovalOnly?:
     setExpandedContainers((prev) => new Set(prev).add(containerId));
 
     if (type === Mask.Brush || isManualCleanup(type)) {
-      selectBrushToolForNewMask();
+      selectBrushToolForNewMask(type);
     }
     if (type === Mask.AiForeground) handleGenerateAiForegroundMask(subMask.id);
   };
@@ -364,7 +368,7 @@ export default function AIPanel({ lineRemovalOnly = false }: { lineRemovalOnly?:
     let options: any[];
 
     if (!targetContainerId) {
-      options = buildMenu(manualTypes, SubMaskMode.Additive);
+      options = buildMenu(AI_MANUAL_CLEANUP_TYPES, SubMaskMode.Additive);
     } else {
       options = buildMenu(AI_SUB_MASK_COMPONENT_TYPES, SubMaskMode.Additive);
 
@@ -496,7 +500,7 @@ export default function AIPanel({ lineRemovalOnly = false }: { lineRemovalOnly?:
   const handleDuplicatePatchContainer = (container: AiPatch) => {
     const patchIndex = (adjustments.aiPatches || []).findIndex((patch) => patch.id === container.id);
     const duplicatedContainer = clonePatchData(container, { rename: true });
-    if (isLineRemoval(container)) duplicatedContainer.patchData = container.patchData;
+    if (isStrokeCleanupPatch(container)) duplicatedContainer.patchData = container.patchData;
 
     insertPatchContainer(duplicatedContainer, patchIndex >= 0 ? patchIndex + 1 : undefined);
   };
@@ -557,13 +561,11 @@ export default function AIPanel({ lineRemovalOnly = false }: { lineRemovalOnly?:
       return;
     }
 
-    const manualSubMenu = manualTypes
-      .filter((maskType) => !maskType.disabled)
-      .map((maskType) => ({
-        label: formatMaskTypeName(maskType.type),
-        icon: maskType.icon,
-        onClick: () => handleAddAiPatchContainer(maskType.type),
-      }));
+    const manualSubMenu = AI_MANUAL_CLEANUP_TYPES.filter((maskType) => !maskType.disabled).map((maskType) => ({
+      label: formatMaskTypeName(maskType.type),
+      icon: maskType.icon,
+      onClick: () => handleAddAiPatchContainer(maskType.type),
+    }));
 
     showContextMenu(e.clientX, e.clientY, [
       {
@@ -782,13 +784,13 @@ export default function AIPanel({ lineRemovalOnly = false }: { lineRemovalOnly?:
                     className="z-10 shrink-0"
                     onClick={handleDeselect}
                   >
-                    {!lineRemovalOnly && <ConnectionStatus />}
+                    {!localCleanupOnly && <ConnectionStatus />}
 
                     <Text variant={TextVariants.heading} className="mb-2 mt-6">
                       {t('editor.ai.manualCleanupTitle')}
                     </Text>
                     <div className="grid grid-cols-3 gap-2 mb-6" onClick={(e) => e.stopPropagation()}>
-                      {manualTypes.map((maskType: MaskType) => (
+                      {AI_MANUAL_CLEANUP_TYPES.map((maskType: MaskType) => (
                         <DraggableGridItem
                           key={maskType.type}
                           maskType={maskType}
@@ -891,13 +893,14 @@ export default function AIPanel({ lineRemovalOnly = false }: { lineRemovalOnly?:
                     </Text>
                     <SettingsPanel
                       container={activeContainer || null}
-                      lineRemovalOnly={lineRemovalOnly}
+                      localCleanupOnly={localCleanupOnly}
                       activeSubMask={activeSubMaskData || null}
                       aiModelDownloadStatus={aiModelDownloadStatus}
                       brushSettings={brushSettings}
                       setBrushSettings={setBrushSettings}
                       updateContainer={updatePatch}
                       updateSubMask={updateSubMask}
+                      onDragStateChange={onDragStateChange}
                       isGeneratingAi={isGeneratingAi}
                       isGeneratingAiMask={isGeneratingAiMask}
                       onGenerativeReplace={handleGenerativeReplace}
