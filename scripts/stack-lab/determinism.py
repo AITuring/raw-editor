@@ -35,6 +35,8 @@ HERE = Path(__file__).resolve().parent
 MAX_THREADS = 8  # exclusive slot contract; higher requests would be capped.
 ALL_OPTIONAL_SCENARIOS = (
     'order_permutation',
+    'rename',
+    'cache_budget',
     'concurrent_load',
     'cancellation',
     'oom',
@@ -43,10 +45,22 @@ ALL_OPTIONAL_SCENARIOS = (
 SUPPORTED_SCENARIOS = (
     'threads',
     'order_permutation',
+    'rename',
+    'cache_budget',
     'concurrent_load',
     'cancellation',
     'oom',
 )
+# Progress-message substrings emitted by stitch_images at each stage; the
+# fixture's cooperative cancel probe fires on the first matching message.
+DEFAULT_CANCEL_STAGES = (
+    'Loading and preparing images',
+    'Finding image matches',
+    'Determining stitching order',
+    'Warping and blending images',
+)
+CANCEL_STOP_LIMIT_SECONDS = 5.0  # requirement 14.8
+GIB = 1024 ** 3
 
 
 def stable_signature(analysis):
@@ -145,11 +159,32 @@ def remaining_not_run(scenarios):
     return [item for item in ALL_OPTIONAL_SCENARIOS if item not in selected]
 
 
+def build_renamed_clone_view(files, dest_dir, prefix='renamed_'):
+    """Stage copy-on-write clones of every source under a new name.
+
+    The harness only lists regular files, so symlinks cannot be used.  APFS
+    clones (`cp -c`) share blocks with the originals, cost no extra space and
+    never touch the source files.  A common prefix keeps the sorted order, so
+    regression subsets still select the same photos.
+    """
+    dest_dir = Path(dest_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    mapping = []
+    for src in (Path(item).resolve() for item in files):
+        if not src.is_file():
+            raise ValueError(f'missing source file for rename view: {src}')
+        alias = dest_dir / f'{prefix}{src.name}'
+        subprocess.run(['cp', '-c', str(src), str(alias)], check=True)
+        mapping.append({'copy': str(alias), 'source': str(src)})
+    return mapping
+
+
 def build_permuted_symlink_view(files, dest_dir, mode='reverse', seed=20261126):
     """Stage read-only symlinks with renamed/permuted order in a scratch dir.
 
-    Never modifies the original source directory.  Preserves exact file
-    extensions so dataset discovery and RAW/JPEG decoders see identical bytes.
+    Kept for the unit tests of the old probe; the harness does not follow
+    symlinks, so real runs use `build_renamed_clone_view` and the
+    `RAW_EDITOR_STACK_TEST_INPUT_ORDER` harness override instead.
     """
     source_paths = [Path(item).resolve() for item in files]
     if not source_paths:
@@ -177,9 +212,30 @@ def build_permuted_symlink_view(files, dest_dir, mode='reverse', seed=20261126):
     return mapping
 
 
-def evaluate_cancellation_probe(exit_code, analysis, tiff_published):
-    """Validate that a cancelled run exits non-accepted without publishing output."""
+def evaluate_cancellation_probe(exit_code, analysis, tiff_published, probe=None,
+                                report=None, tmp_leftovers=None, sources_changed=None):
+    """Validate that a cancelled run exits non-accepted without publishing output.
+
+    With a cooperative probe (task 22) also check requirement 14.8: the cancel
+    request was issued, the run stopped within 5 s, the Stack_Report names
+    the cancellation, run temporaries are gone and Source_RAW bytes did not
+    change.
+    """
     mismatches = []
+    if probe is not None:
+        if not probe.get('requested'):
+            mismatches.append({'field': 'cancellation.requested', 'expected': True, 'actual': False})
+        stop = probe.get('stop_seconds')
+        if stop is None or stop > CANCEL_STOP_LIMIT_SECONDS:
+            mismatches.append({'field': 'cancellation.stop_seconds', 'expected': f'<= {CANCEL_STOP_LIMIT_SECONDS}', 'actual': stop})
+        result = ((report or {}).get('degradation') or {}).get('result')
+        reasons = [entry.get('reason') for entry in ((report or {}).get('degradation') or {}).get('entries') or []]
+        if result != 'cancelled' and 'run_cancelled_by_user' not in reasons:
+            mismatches.append({'field': 'cancellation.report_reason', 'expected': 'cancelled / run_cancelled_by_user', 'actual': result})
+    if tmp_leftovers:
+        mismatches.append({'field': 'cancellation.temporary_files', 'expected': [], 'actual': tmp_leftovers[:20]})
+    if sources_changed:
+        mismatches.append({'field': 'cancellation.source_raw_changed', 'expected': [], 'actual': sources_changed})
     state = (analysis or {}).get('acceptance_state') or (analysis or {}).get('status')
     if exit_code == 0:
         mismatches.append({'field': 'cancellation.exit_code', 'expected': 'non-zero', 'actual': exit_code})
@@ -190,9 +246,11 @@ def evaluate_cancellation_probe(exit_code, analysis, tiff_published):
     return mismatches
 
 
-def evaluate_oom_probe(exit_code, analysis, tiff_published):
+def evaluate_oom_probe(exit_code, analysis, tiff_published, tmp_leftovers=None):
     """Validate fail-closed memory-gate enforcement without publishing output."""
     mismatches = []
+    if tmp_leftovers:
+        mismatches.append({'field': 'oom.temporary_files', 'expected': [], 'actual': tmp_leftovers[:20]})
     status = (analysis or {}).get('status')
     state = (analysis or {}).get('acceptance_state')
     memory = (analysis or {}).get('memory') or {}
@@ -226,20 +284,41 @@ def parse(argv=None):
         default=['threads'],
         help=f'comma-separated scenarios from: {", ".join(SUPPORTED_SCENARIOS)}',
     )
-    parser.add_argument('--cancel-after-seconds', type=float, default=5.0)
-    parser.add_argument('--oom-threshold-bytes', type=int, default=64 * 1024 * 1024)
+    parser.add_argument('--cancel-after-seconds', type=float, default=5.0,
+                        help='legacy kill-based probe only (--cancel-mode kill)')
+    parser.add_argument('--cancel-mode', choices=('cooperative', 'kill'), default='cooperative')
+    parser.add_argument('--cancel-stages', default=','.join(DEFAULT_CANCEL_STAGES),
+                        help='comma-separated progress-message substrings to cancel at')
+    parser.add_argument('--oom-threshold-bytes', default=str(4 * GIB),
+                        help='comma-separated thresholds; requirement 14.2 clamps below 4 GiB')
+    parser.add_argument('--permutation-seeds', default='1,2,3',
+                        help='shuffle seeds for order_permutation (reverse always runs)')
+    parser.add_argument('--companion-dataset', default='sleeping')
+    parser.add_argument('--companion-subset', default='sleeping-9-6479')
+    parser.add_argument('--companion-scale', type=float, default=0.5)
+    parser.add_argument('--burners', type=int, default=4)
+    parser.add_argument('--expected-output-sha256',
+                        help='every run must produce this TIFF (e.g. an existing D5 output); allows --repeat 1')
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args(argv)
     for label in (args.binary, args.lane, args.label):
         valid_label(label)
-    if args.repeat < 2:
-        parser.error('--repeat must be at least 2')
+    if args.repeat < (1 if args.expected_output_sha256 else 2):
+        parser.error('--repeat must be at least 2 (1 with --expected-output-sha256)')
     if not 0 < args.scale <= 1:
         parser.error('--scale must be in (0, 1]')
     if args.cancel_after_seconds <= 0:
         parser.error('--cancel-after-seconds must be positive')
-    if args.oom_threshold_bytes <= 0:
+    try:
+        args.oom_thresholds = [int(token) for token in args.oom_threshold_bytes.split(',') if token.strip()]
+        args.permutation_seed_list = [int(token) for token in args.permutation_seeds.split(',') if token.strip()]
+    except ValueError as exc:
+        parser.error(str(exc))
+    if not args.oom_thresholds or any(value <= 0 for value in args.oom_thresholds):
         parser.error('--oom-threshold-bytes must be positive')
+    args.cancel_stage_list = [token.strip() for token in args.cancel_stages.split(',') if token.strip()]
+    if args.burners < 0:
+        parser.error('--burners must be >= 0')
     dataset_entry(args.dataset)
     return args
 
@@ -251,7 +330,14 @@ def _has_published_tiff(output_dir):
     return any(p.is_file() and p.stat().st_size > 0 for p in run_dir.glob('*.tiff'))
 
 
-def run_once(args, root, output, thread_count, repeat, exclusive=True, extra_env=None, tag=None):
+def run_once(args, root, output, thread_count, repeat, exclusive=True, extra_env=None, tag=None,
+             harness_env=None):
+    """Run one material through run.py.
+
+    `extra_env` changes the driver process environment (RAYON_NUM_THREADS,
+    TMPDIR, RAW_EDITOR_FOCUS_STACK_DATA_ROOT); `harness_env` is forwarded with
+    run.py `--env`, which only admits unprotected RAW_EDITOR_* keys.
+    """
     label_suffix = tag or f't{thread_count}-r{repeat}'
     command = [sys.executable, str(HERE / 'run.py'), '--binary', args.binary,
                '--lane', args.lane, '--dataset', args.dataset, '--scale', str(args.scale),
@@ -260,6 +346,8 @@ def run_once(args, root, output, thread_count, repeat, exclusive=True, extra_env
         command.append('--exclusive')
     if args.subset:
         command += ['--subset', args.subset]
+    for key, value in (harness_env or {}).items():
+        command += ['--env', f'{key}={value}']
     env = dict(os.environ, RAYON_NUM_THREADS=str(thread_count))
     if extra_env:
         env.update(extra_env)
@@ -288,66 +376,280 @@ def run_once(args, root, output, thread_count, repeat, exclusive=True, extra_env
     }
 
 
-def run_order_permutation_probe(args, root, directory, baseline):
-    entry, files = dataset_files(args.dataset, args.subset)
-    staging = Path(tempfile.mkdtemp(prefix='stack-lab-perm-', dir=str(directory)))
-    dataset_dir = entry.get('directory') or entry['directories'][0]
-    target_dir = staging / dataset_dir
-    mapping = build_permuted_symlink_view(files, target_dir, mode='reverse')
-    ref_name = entry.get('referenceOutput')
-    if ref_name:
-        ref_src = DATA / dataset_dir / ref_name
-        if ref_src.is_file():
-            (target_dir / ref_name).symlink_to(ref_src.resolve())
+def _blocking_reason(driver_log):
+    text = Path(driver_log).read_text(errors='replace') if Path(driver_log).is_file() else ''
+    if 'could not start command with required nice priority' in text:
+        return 'required_nice_priority_unavailable'
+    return None
 
+
+def _scratch_tmp(directory, name):
+    path = Path(directory) / 'tmp' / name
+    path.mkdir(parents=True, exist_ok=False)
+    return path
+
+
+def _tmp_leftovers(path):
+    return sorted(str(item.relative_to(path)) for item in Path(path).rglob('*'))
+
+
+def _source_digests(args):
+    _entry, files = dataset_files(args.dataset, args.subset)
+    return {str(path): sha(path) for path in files}
+
+
+def _changed_sources(before, after):
+    return sorted(path for path in before if before[path] != after.get(path))
+
+
+def _latest_stack_report(output_dir):
+    reports = sorted((Path(output_dir) / 'run').glob('*stack-reports/stack-report-*.json'),
+                     key=lambda item: item.stat().st_mtime)
+    return read(reports[-1]) if reports else {}
+
+
+def _signature_probe(args, root, directory, baseline, scenario, tag, thread_count=None,
+                     extra_env=None, harness_env=None, exclusive=True, extra=None):
+    """Run one variant and compare its stable signature with the thread baseline."""
+    thread_count = thread_count or args.threads[-1]
+    out_dir = directory / f'{args.dataset}-{tag}'
+    run = run_once(args, root, out_dir, thread_count, 1, exclusive=exclusive, extra_env=extra_env,
+                   tag=tag, harness_env=harness_env)
+    run['scenario'] = scenario
+    run['mismatches'] = compare_signatures(baseline, run['signature']) if baseline is not None else []
+    if run['blocking_reason']:
+        run['mismatches'].append({'field': 'runner.blocking_reason', 'expected': None, 'actual': run['blocking_reason']})
+    run['signature_sha256'] = signature_sha(run['signature'])
+    run['output_sha256'] = run['analysis'].get('output_sha256')
+    run['analysis'] = {key: run['analysis'].get(key) for key in ('status', 'acceptance_state', 'output_sha256')}
+    if extra:
+        run.update(extra)
+    return run
+
+
+def run_order_permutation_probes(args, root, directory, baseline):
+    """Requirement 14.6: the same inputs in another import order give the same output."""
+    orders = ['reverse'] + [f'shuffle:{seed}' for seed in args.permutation_seed_list]
+    return [
+        _signature_probe(args, root, directory, baseline, 'order_permutation',
+                         'order-' + order.replace(':', '-'),
+                         harness_env={'RAW_EDITOR_STACK_TEST_INPUT_ORDER': order},
+                         extra={'input_order': order})
+        for order in orders
+    ]
+
+
+def run_rename_probe(args, root, directory, baseline):
+    """Same bytes under other file names (APFS clones in a scratch data root)."""
+    entry, files = dataset_files(args.dataset)
+    staging = directory / 'rename-view'
+    folders = [entry['directory']] if 'directory' in entry else entry['directories']
+    mapping = []
+    for folder in folders:
+        folder_files = [item for item in files if Path(item).parent == DATA / folder]
+        mapping += build_renamed_clone_view(folder_files, staging / folder)
+    ref_name = entry.get('referenceOutput')
+    if ref_name and (DATA / folders[0] / ref_name).is_file():
+        subprocess.run(['cp', '-c', str(DATA / folders[0] / ref_name), str(staging / folders[0] / ref_name)], check=True)
+    try:
+        return _signature_probe(args, root, directory, baseline, 'rename', 'rename',
+                                extra_env={'RAW_EDITOR_FOCUS_STACK_DATA_ROOT': str(staging)},
+                                extra={'renamed_files': len(mapping), 'prefix': 'renamed_'})
+    finally:
+        for item in mapping:
+            Path(item['copy']).unlink(missing_ok=True)
+
+
+def run_cache_budget_probe(args, root, directory, baseline):
+    """Requirement 14.5/14.6: minimal cache budgets (evict everything) keep the bytes."""
+    budgets = {
+        'RAW_EDITOR_STACK_SOURCE_RENDER_CACHE_MAX_BYTES': '1',
+        'RAW_EDITOR_STACK_NATIVE_FUSION_CACHE_MAX_BYTES': '0',
+    }
+    return _signature_probe(args, root, directory, baseline, 'cache_budget', 'cache-min',
+                            harness_env=budgets, extra={'budgets': budgets})
+
+
+def run_cooperative_cancellation_probes(args, root, directory):
+    """Requirement 14.7/14.8 through the app's own cancel signal (newer generation)."""
+    results = []
+    for index, stage in enumerate(args.cancel_stage_list, start=1):
+        out_dir = directory / f'{args.dataset}-cancel-{index}'
+        tmp = _scratch_tmp(directory, f'cancel-{index}')
+        probe_path = directory / f'cancel-{index}.probe.json'
+        before = _source_digests(args)
+        run = run_once(args, root, out_dir, args.threads[-1], 1, tag=f'cancel-{index}',
+                       extra_env={'TMPDIR': str(tmp)},
+                       harness_env={'RAW_EDITOR_STACK_TEST_CANCEL_ON_PROGRESS': stage,
+                                    'RAW_EDITOR_STACK_TEST_CANCEL_PROBE_JSON': str(probe_path)})
+        after = _source_digests(args)
+        probe = read(probe_path) if probe_path.is_file() else {}
+        report = _latest_stack_report(out_dir)
+        tiff_published = _has_published_tiff(out_dir)
+        leftovers = _tmp_leftovers(tmp)
+        mismatches = (
+            [{'field': 'runner.blocking_reason', 'expected': None, 'actual': run['blocking_reason']}]
+            if run['blocking_reason']
+            else evaluate_cancellation_probe(run['driver_exit_code'], run['analysis'], tiff_published,
+                                             probe=probe, report=report, tmp_leftovers=leftovers,
+                                             sources_changed=_changed_sources(before, after))
+        )
+        results.append({
+            'scenario': 'cancellation',
+            'mode': 'cooperative_generation',
+            'stage': stage,
+            'directory': str(out_dir),
+            'driver_exit_code': run['driver_exit_code'],
+            'blocking_reason': run['blocking_reason'],
+            'wall_seconds': run['wall_seconds'],
+            'probe': probe,
+            'report_result': (report.get('degradation') or {}).get('result'),
+            'tiff_published': tiff_published,
+            'temporary_leftovers': leftovers[:20],
+            'mismatches': mismatches,
+        })
+    return results
+
+
+def run_oom_probes(args, root, directory):
+    """Requirement 14.3: exceeding the configured memory threshold fails closed."""
     bin_dir, _ = verify_binary(args.binary)
-    out_dir = directory / f'{args.dataset}-perm-reverse'
-    out_dir.mkdir(parents=True, exist_ok=False)
-    command = [
-        sys.executable, str(HERE / 'slot.py'), 'exclusive',
-        '--lane', args.lane, '--what', f'{args.dataset} order_permutation', '--',
-        'node', str(root / 'tests/focus-stack-regression.mjs'),
-        '--dataset', args.dataset, '--scale', f'{args.scale:g}',
-        '--write-output', '--label', f'{args.lane}-{args.label}-perm',
-        '--out-dir', str(out_dir / 'run'),
+    results = []
+    for index, threshold in enumerate(args.oom_thresholds, start=1):
+        out_dir = directory / f'{args.dataset}-oom-{index}'
+        out_dir.mkdir(parents=True, exist_ok=False)
+        tmp = _scratch_tmp(directory, f'oom-{index}')
+        command = [
+            sys.executable, str(HERE / 'slot.py'), 'exclusive',
+            '--lane', args.lane, '--what', f'{args.dataset} oom_probe {threshold}', '--',
+            'node', str(root / 'tests/focus-stack-regression.mjs'),
+            '--dataset', args.dataset, '--scale', f'{args.scale:g}',
+            '--write-output', '--label', f'{args.lane}-{args.label}-oom-{index}',
+            '--out-dir', str(out_dir / 'run'),
+            '--binary', str(bin_dir / 'native-process-wrapper.py'),
+        ]
+        if args.subset:
+            command += ['--subset', args.subset]
+        env = dict(
+            os.environ,
+            RAW_EDITOR_FOCUS_STACK_DATA_ROOT=str(DATA),
+            RAW_EDITOR_STACK_MEMORY_THRESHOLD_BYTES=str(threshold),
+            RAYON_NUM_THREADS=str(args.threads[-1]),
+            TMPDIR=str(tmp),
+        )
+        log_path = out_dir.with_suffix('.driver.log')
+        started = time.time()
+        with log_path.open('x') as log:
+            exit_code = subprocess.run(command, cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT).returncode
+        blocking_reason = _blocking_reason(log_path)
+        report = _latest_stack_report(out_dir)
+        res = report.get('resources') or {}
+        exceeded = bool(res.get('memory_threshold_exceeded'))
+        pseudo_analysis = {
+            'status': 'resource_failed' if exceeded else 'rejected',
+            'acceptance_state': 'resource_failed' if exceeded else 'rejected',
+            'memory': {'threshold_exceeded': exceeded},
+        }
+        tiff_published = _has_published_tiff(out_dir)
+        leftovers = _tmp_leftovers(tmp)
+        mismatches = (
+            [{'field': 'runner.blocking_reason', 'expected': None, 'actual': blocking_reason}]
+            if blocking_reason
+            else evaluate_oom_probe(exit_code, pseudo_analysis, tiff_published, tmp_leftovers=leftovers)
+        )
+        if not blocking_reason and res.get('memory_threshold_source') != 'user_configured':
+            mismatches.append({'field': 'oom.threshold_source', 'expected': 'user_configured',
+                               'actual': res.get('memory_threshold_source')})
+        results.append({
+            'scenario': 'oom',
+            'requested_threshold_bytes': threshold,
+            'effective_threshold_bytes': res.get('memory_threshold_bytes'),
+            'threshold_source': res.get('memory_threshold_source'),
+            'peak_rss_bytes': res.get('peak_rss_bytes'),
+            'directory': str(out_dir),
+            'driver_exit_code': exit_code,
+            'blocking_reason': blocking_reason,
+            'wall_seconds': time.time() - started,
+            'tiff_published': tiff_published,
+            'temporary_leftovers': leftovers[:20],
+            'mismatches': mismatches,
+        })
+    return results
+
+
+def run_concurrent_load_probe(args, root, directory, baseline):
+    """Requirement 14.6 under load: a second real stitch plus CPU burners.
+
+    The probe run holds the exclusive slot; the companion stitch and burners
+    run inside that window without a slot of their own, so nothing else on
+    the machine competes with the measurement.
+    """
+    bin_dir, _ = verify_binary(args.binary)
+    companion_dir = directory / f'{args.companion_dataset}-companion'
+    companion_dir.mkdir(parents=True, exist_ok=False)
+    companion_command = [
+        'nice', '-n', '10', 'node', str(root / 'tests/focus-stack-regression.mjs'),
+        '--dataset', args.companion_dataset, '--scale', f'{args.companion_scale:g}',
+        '--write-output', '--label', f'{args.lane}-{args.label}-companion',
+        '--out-dir', str(companion_dir / 'run'),
         '--binary', str(bin_dir / 'native-process-wrapper.py'),
     ]
-    env = dict(os.environ, RAW_EDITOR_FOCUS_STACK_DATA_ROOT=str(staging), RAYON_NUM_THREADS=str(args.threads[-1]))
-    log_path = out_dir.with_suffix('.driver.log')
-    started = time.time()
-    with log_path.open('x') as log:
-        exit_code = subprocess.run(command, cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT).returncode
-    driver_output = log_path.read_text(errors='replace')
-    blocking_reason = (
-        'required_nice_priority_unavailable'
-        if 'could not start command with required nice priority' in driver_output
-        else None
-    )
-    tiffs = sorted((out_dir / 'run').glob('*.tiff'))
-    perm_sha = sha(tiffs[0]) if tiffs and tiffs[0].stat().st_size > 0 else None
-    mismatches = []
-    if blocking_reason:
-        mismatches.append({'field': 'runner.blocking_reason', 'expected': None, 'actual': blocking_reason})
-    elif baseline is not None and perm_sha != baseline.get('output_sha256'):
-        mismatches.append({
-            'field': 'order_permutation.output_sha256',
-            'expected': baseline.get('output_sha256'),
-            'actual': perm_sha,
-        })
-    return {
-        'scenario': 'order_permutation',
-        'mode': 'reverse_renamed_symlinks',
-        'file_count': len(mapping),
-        'directory': str(out_dir),
-        'driver_exit_code': exit_code,
-        'blocking_reason': blocking_reason,
-        'wall_seconds': time.time() - started,
-        'output_sha256': perm_sha,
-        'mismatches': mismatches,
-    }
+    if args.companion_subset:
+        companion_command += ['--subset', args.companion_subset]
+    companion_env = dict(os.environ, RAW_EDITOR_FOCUS_STACK_DATA_ROOT=str(DATA), RAYON_NUM_THREADS='4')
+    burner_code = ('import hashlib, time\n'
+                   'end = time.time() + 6 * 3600\n'
+                   'b = b"x" * (8 << 20)\n'
+                   'while time.time() < end:\n'
+                   '    hashlib.sha256(b).digest()\n')
+    started_load = []
+    stop = {'flag': False}
+
+    def start_load():
+        # Wait until the probe run owns the exclusive slot.
+        deadline = time.time() + 3600
+        while time.time() < deadline and not stop['flag']:
+            holder = ACCEPTANCE / '.slots' / 'run.json'
+            if holder.is_file() and f'{args.label}-concurrent' in holder.read_text(errors='replace'):
+                break
+            time.sleep(2)
+        if stop['flag']:
+            return
+        log = (companion_dir / 'companion.log').open('x')
+        started_load.append(subprocess.Popen(companion_command, cwd=root, env=companion_env,
+                                             stdout=log, stderr=subprocess.STDOUT))
+        for _ in range(args.burners):
+            started_load.append(subprocess.Popen([sys.executable, '-c', burner_code]))
+
+    import threading
+    loader = threading.Thread(target=start_load, daemon=True)
+    loader.start()
+    try:
+        run = _signature_probe(args, root, directory, baseline, 'concurrent_load', 'concurrent',
+                               thread_count=min(5, args.threads[-1]),
+                               extra={'companion': {'dataset': args.companion_dataset,
+                                                    'subset': args.companion_subset,
+                                                    'scale': args.companion_scale},
+                                      'burners': args.burners})
+    finally:
+        stop['flag'] = True
+        loader.join(timeout=10)
+        for proc in started_load:
+            if proc.poll() is None:
+                proc.terminate()
+        for proc in started_load:
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+    run['load_started'] = bool(started_load)
+    if not started_load:
+        run['mismatches'].append({'field': 'concurrent_load.started', 'expected': True, 'actual': False})
+    return run
 
 
-def run_cancellation_probe(args, root, directory):
+def run_kill_cancellation_probe(args, root, directory):
     out_dir = directory / f'{args.dataset}-cancel-probe'
     command = [
         sys.executable, str(HERE / 'run.py'), '--binary', args.binary,
@@ -388,88 +690,6 @@ def run_cancellation_probe(args, root, directory):
         'tiff_published': tiff_published,
         'mismatches': mismatches,
     }
-
-
-def run_oom_probe(args, root, directory):
-    bin_dir, _ = verify_binary(args.binary)
-    out_dir = directory / f'{args.dataset}-oom-probe'
-    out_dir.mkdir(parents=True, exist_ok=False)
-    command = [
-        sys.executable, str(HERE / 'slot.py'), 'exclusive',
-        '--lane', args.lane, '--what', f'{args.dataset} oom_probe', '--',
-        'node', str(root / 'tests/focus-stack-regression.mjs'),
-        '--dataset', args.dataset, '--scale', f'{args.scale:g}',
-        '--write-output', '--label', f'{args.lane}-{args.label}-oom',
-        '--out-dir', str(out_dir / 'run'),
-        '--binary', str(bin_dir / 'native-process-wrapper.py'),
-    ]
-    if args.subset:
-        command += ['--subset', args.subset]
-    env = dict(
-        os.environ,
-        RAW_EDITOR_FOCUS_STACK_DATA_ROOT=str(DATA),
-        RAW_EDITOR_STACK_MEMORY_THRESHOLD_BYTES=str(args.oom_threshold_bytes),
-    )
-    log_path = out_dir.with_suffix('.driver.log')
-    started = time.time()
-    with log_path.open('x') as log:
-        exit_code = subprocess.run(command, cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT).returncode
-    driver_output = log_path.read_text(errors='replace')
-    blocking_reason = (
-        'required_nice_priority_unavailable'
-        if 'could not start command with required nice priority' in driver_output
-        else None
-    )
-    reports = sorted((out_dir / 'run').glob('*stack-reports/stack-report-*.json'))
-    report = read(reports[-1]) if reports else {}
-    res = report.get('resources') or {}
-    pseudo_analysis = {
-        'status': 'resource_failed' if res.get('memory_threshold_exceeded') else 'rejected',
-        'acceptance_state': 'resource_failed' if res.get('memory_threshold_exceeded') else 'rejected',
-        'memory': {'threshold_exceeded': bool(res.get('memory_threshold_exceeded'))},
-    }
-    tiff_published = _has_published_tiff(out_dir)
-    mismatches = (
-        [{'field': 'runner.blocking_reason', 'expected': None, 'actual': blocking_reason}]
-        if blocking_reason
-        else evaluate_oom_probe(exit_code, pseudo_analysis, tiff_published)
-    )
-    return {
-        'scenario': 'oom',
-        'threshold_bytes': args.oom_threshold_bytes,
-        'directory': str(out_dir),
-        'driver_exit_code': exit_code,
-        'blocking_reason': blocking_reason,
-        'wall_seconds': time.time() - started,
-        'tiff_published': tiff_published,
-        'mismatches': mismatches,
-    }
-
-
-def run_concurrent_load_probe(args, root, directory, baseline):
-    # Spawn a bounded background CPU worker while running under the shared `run`
-    # slot contract to verify signature invariance under contention.
-    burner = subprocess.Popen([
-        sys.executable, '-c',
-        'import hashlib, time\n'
-        'end = time.time() + 3600\n'
-        'b = b"x" * 65536\n'
-        'while time.time() < end:\n'
-        '    hashlib.sha256(b).digest()\n',
-    ])
-    try:
-        out_dir = directory / f'{args.dataset}-concurrent-load'
-        run = run_once(args, root, out_dir, min(5, args.threads[-1]), 1, exclusive=False, tag='concurrent')
-        run['mismatches'] = compare_signatures(baseline, run['signature']) if baseline is not None else []
-        run['signature_sha256'] = signature_sha(run['signature'])
-        return run
-    finally:
-        burner.terminate()
-        try:
-            burner.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            burner.kill()
-            burner.wait()
 
 
 def main(argv=None):
@@ -542,27 +762,37 @@ def main(argv=None):
                 write(directory / 'determinism.json', result)
 
     scenario_probes = []
-    if 'order_permutation' in args.scenarios:
-        probe = run_order_permutation_probe(args, root, directory, baseline)
-        result['scenario_results']['order_permutation'] = probe
-        scenario_probes.append(probe)
-        write(directory / 'determinism.json', result)
-    if 'concurrent_load' in args.scenarios:
-        probe = run_concurrent_load_probe(args, root, directory, baseline)
-        result['scenario_results']['concurrent_load'] = probe
-        scenario_probes.append(probe)
-        write(directory / 'determinism.json', result)
-    if 'cancellation' in args.scenarios:
-        probe = run_cancellation_probe(args, root, directory)
-        result['scenario_results']['cancellation'] = probe
-        scenario_probes.append(probe)
-        write(directory / 'determinism.json', result)
-    if 'oom' in args.scenarios:
-        probe = run_oom_probe(args, root, directory)
-        result['scenario_results']['oom'] = probe
-        scenario_probes.append(probe)
+
+    def record(name, probes):
+        probes = probes if isinstance(probes, list) else [probes]
+        result['scenario_results'][name] = probes
+        scenario_probes.extend(probes)
         write(directory / 'determinism.json', result)
 
+    if 'order_permutation' in args.scenarios:
+        record('order_permutation', run_order_permutation_probes(args, root, directory, baseline))
+    if 'rename' in args.scenarios:
+        record('rename', run_rename_probe(args, root, directory, baseline))
+    if 'cache_budget' in args.scenarios:
+        record('cache_budget', run_cache_budget_probe(args, root, directory, baseline))
+    if 'concurrent_load' in args.scenarios:
+        record('concurrent_load', run_concurrent_load_probe(args, root, directory, baseline))
+    if 'cancellation' in args.scenarios:
+        record('cancellation', run_cooperative_cancellation_probes(args, root, directory)
+               if args.cancel_mode == 'cooperative' else run_kill_cancellation_probe(args, root, directory))
+    if 'oom' in args.scenarios:
+        record('oom', run_oom_probes(args, root, directory))
+
+    if args.expected_output_sha256:
+        result['expected_output_sha256'] = args.expected_output_sha256
+        for check in result['runs'] + scenario_probes:
+            if check.get('scenario') in ('cancellation', 'oom') or check.get('blocking_reason'):
+                continue
+            actual = check.get('output_sha256') or (check.get('analysis') or {}).get('output_sha256')
+            if actual != args.expected_output_sha256:
+                check['mismatches'].append({'field': 'output_sha256', 'expected': args.expected_output_sha256,
+                                            'actual': actual})
+        write(directory / 'determinism.json', result)
     result['baseline_signature_sha256'] = signature_sha(baseline or {})
     all_checks = result['runs'] + scenario_probes
     result['status'], blocked_reason = classify_matrix_status(all_checks)

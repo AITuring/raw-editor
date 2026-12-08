@@ -599,12 +599,24 @@ fn stitch_images_attempt<R: Runtime>(
     });
     // Sample process RSS for the complete focus-stack run.  No settings
     // source is exposed by the current runtime entry point, so the documented
-    // default threshold is used and reported as such.
+    // default threshold is used and reported as such.  The real-material test
+    // harness (task 22) may configure the threshold; it goes through the same
+    // requirement 14.2 clamp and is reported as user-configured.
     let mut rss_sampler = if blend_mode == BlendMode::FocusStack {
         let mut system = sysinfo::System::new();
         system.refresh_memory();
         let physical_memory_bytes = system.total_memory();
-        let threshold = resources::resolve_memory_threshold(physical_memory_bytes, None, false);
+        #[cfg(test)]
+        let configured_threshold = std::env::var("RAW_EDITOR_STACK_MEMORY_THRESHOLD_BYTES")
+            .ok()
+            .and_then(|value| value.trim().parse::<u64>().ok());
+        #[cfg(not(test))]
+        let configured_threshold: Option<u64> = None;
+        let threshold = resources::resolve_memory_threshold(
+            physical_memory_bytes,
+            configured_threshold,
+            false,
+        );
         let pid = sysinfo::get_current_pid().ok();
         let sampler = resources::RssSampler::start(threshold.bytes, move || {
             let Some(pid) = pid else {

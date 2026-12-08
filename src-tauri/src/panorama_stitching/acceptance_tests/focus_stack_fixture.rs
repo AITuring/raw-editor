@@ -616,6 +616,88 @@ fn real_saved_capture_station_from_env() {
         .unwrap();
 }
 
+/// Task 22 cooperative-cancellation probe for the real-material harness.
+///
+/// `RAW_EDITOR_STACK_TEST_CANCEL_ON_PROGRESS` names a substring of a progress
+/// message (for example `Finding image matches`).  When that message is first
+/// emitted, the probe publishes a newer image-stack generation, the same signal
+/// the app's `cancel_image_stack` command sends.  The run then has to stop at
+/// its next checkpoint.  Timing is written to
+/// `RAW_EDITOR_STACK_TEST_CANCEL_PROBE_JSON` (JSON).  Without the variable the
+/// harness behaves exactly as before.
+struct CancelProbe {
+    trigger: String,
+    report_path: PathBuf,
+    started: std::time::Instant,
+    requested_at: std::sync::Arc<std::sync::Mutex<Option<(f64, String)>>>,
+}
+
+impl CancelProbe {
+    fn install(app: &tauri::AppHandle<tauri::test::MockRuntime>, event: &str) -> Option<Self> {
+        use tauri::Listener;
+        let trigger = std::env::var("RAW_EDITOR_STACK_TEST_CANCEL_ON_PROGRESS")
+            .ok()
+            .filter(|value| !value.trim().is_empty())?;
+        let report_path = std::env::var_os("RAW_EDITOR_STACK_TEST_CANCEL_PROBE_JSON")
+            .map(PathBuf::from)
+            .expect("RAW_EDITOR_STACK_TEST_CANCEL_PROBE_JSON must name the probe JSON path");
+        // Generation zero is the direct path without an external cancellation
+        // source; own generation 1 so a newer generation cancels this run.
+        let owned_generation = degradation::active_run_generation().max(1);
+        degradation::set_active_run_generation(owned_generation);
+        let started = std::time::Instant::now();
+        let requested_at = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let listener_requested = std::sync::Arc::clone(&requested_at);
+        let listener_trigger = trigger.clone();
+        app.listen(event, move |message| {
+            let payload = message.payload();
+            if !payload.contains(listener_trigger.as_str()) {
+                return;
+            }
+            let mut requested = listener_requested
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if requested.is_none() {
+                degradation::set_active_run_generation(owned_generation + 1);
+                *requested = Some((started.elapsed().as_secs_f64(), payload.to_string()));
+            }
+        });
+        Some(Self {
+            trigger,
+            report_path,
+            started,
+            requested_at,
+        })
+    }
+
+    fn finish(&self, error: Option<&String>) {
+        let returned_seconds = self.started.elapsed().as_secs_f64();
+        let requested = self
+            .requested_at
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let probe = serde_json::json!({
+            "schema": 1,
+            "trigger": self.trigger,
+            "requested": requested.is_some(),
+            "requested_seconds": requested.as_ref().map(|(seconds, _)| *seconds),
+            "requested_message": requested.as_ref().map(|(_, message)| message.clone()),
+            "returned_seconds": returned_seconds,
+            "stop_seconds": requested.as_ref().map(|(seconds, _)| returned_seconds - seconds),
+            "returned_error": error.cloned(),
+        });
+        if let Some(parent) = self.report_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(
+            &self.report_path,
+            serde_json::to_vec_pretty(&probe).expect("serialize cancel probe"),
+        )
+        .expect("write cancel probe report");
+    }
+}
+
 #[test]
 #[ignore = "requires user-provided focus-stack paths and writes a large temporary output"]
 fn real_focus_stack_fixture_from_env() {
@@ -650,20 +732,24 @@ fn real_focus_stack_fixture_from_env() {
     )
     .expect("test sidecar storage should initialize once");
     let input_paths = paths.clone();
+    let cancel_probe = CancelProbe::install(app.handle(), "test-image-stack-progress");
+    let stitched = stitch_images_with_options(
+        paths,
+        app.handle().clone(),
+        alignment_mode,
+        blend_mode,
+        "test-image-stack-progress",
+    );
+    if let Some(probe) = cancel_probe.as_ref() {
+        probe.finish(stitched.as_ref().err());
+    }
     let StitchOutcome {
         image: stitched_image,
         coverage: stitched_coverage,
         ordered_paths: stitched_order,
         stack_report_path,
         ..
-    } = stitch_images_with_options(
-        paths,
-        app.handle().clone(),
-        alignment_mode,
-        blend_mode,
-        "test-image-stack-progress",
-    )
-    .expect("the provided focus-stack images should align and blend");
+    } = stitched.expect("the provided focus-stack images should align and blend");
 
     let output_path = std::env::var_os("RAW_EDITOR_STACK_ACCEPTANCE_OUTPUT")
         .map(PathBuf::from)
