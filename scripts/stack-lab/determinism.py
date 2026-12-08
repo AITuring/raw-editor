@@ -291,8 +291,8 @@ def parse(argv=None):
                         help='comma-separated progress-message substrings to cancel at')
     parser.add_argument('--oom-threshold-bytes', default=str(4 * GIB),
                         help='comma-separated thresholds; requirement 14.2 clamps below 4 GiB')
-    parser.add_argument('--permutation-seeds', default='1,2,3',
-                        help='shuffle seeds for order_permutation (reverse always runs)')
+    parser.add_argument('--input-orders', default='reverse,shuffle:1,shuffle:2,shuffle:3',
+                        help='order_permutation variants: reverse and/or shuffle:<seed>')
     parser.add_argument('--companion-dataset', default='sleeping')
     parser.add_argument('--companion-subset', default='sleeping-9-6479')
     parser.add_argument('--companion-scale', type=float, default=0.5)
@@ -311,7 +311,13 @@ def parse(argv=None):
         parser.error('--cancel-after-seconds must be positive')
     try:
         args.oom_thresholds = [int(token) for token in args.oom_threshold_bytes.split(',') if token.strip()]
-        args.permutation_seed_list = [int(token) for token in args.permutation_seeds.split(',') if token.strip()]
+        args.input_order_list = [token.strip() for token in args.input_orders.split(',') if token.strip()]
+        for token in args.input_order_list:
+            if token != 'reverse':
+                kind, _, seed = token.partition(':')
+                if kind != 'shuffle':
+                    raise ValueError(f'unknown input order {token}')
+                int(seed)
     except ValueError as exc:
         parser.error(str(exc))
     if not args.oom_thresholds or any(value <= 0 for value in args.oom_thresholds):
@@ -429,7 +435,7 @@ def _signature_probe(args, root, directory, baseline, scenario, tag, thread_coun
 
 def run_order_permutation_probes(args, root, directory, baseline):
     """Requirement 14.6: the same inputs in another import order give the same output."""
-    orders = ['reverse'] + [f'shuffle:{seed}' for seed in args.permutation_seed_list]
+    orders = args.input_order_list
     return [
         _signature_probe(args, root, directory, baseline, 'order_permutation',
                          'order-' + order.replace(':', '-'),
