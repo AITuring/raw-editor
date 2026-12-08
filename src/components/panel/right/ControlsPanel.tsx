@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { RotateCcw, Copy, ClipboardPaste } from 'lucide-react';
+import { RotateCcw, Copy, ClipboardPaste, Camera, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import CameraRawBasic from '../../adjustments/CameraRawBasic';
 import CurveGraph from '../../adjustments/Curves';
@@ -57,17 +57,33 @@ export default function Controls() {
     })),
   );
 
-  const { adjustments, copiedSectionAdjustments, histogram, selectedImage, isWbPickerActive, setEditor } =
-    useEditorStore(
-      useShallow((state) => ({
-        adjustments: state.adjustments,
-        copiedSectionAdjustments: state.copiedSectionAdjustments,
-        histogram: state.histogram,
-        selectedImage: state.selectedImage,
-        isWbPickerActive: state.isWbPickerActive,
-        setEditor: state.setEditor,
-      })),
-    );
+  const {
+    adjustments,
+    copiedSectionAdjustments,
+    histogram,
+    selectedImage,
+    isWbPickerActive,
+    setEditor,
+    snapshots,
+    activeSnapshotId,
+    addSnapshot,
+    restoreSnapshot,
+    deleteSnapshot,
+  } = useEditorStore(
+    useShallow((state) => ({
+      adjustments: state.adjustments,
+      copiedSectionAdjustments: state.copiedSectionAdjustments,
+      histogram: state.histogram,
+      selectedImage: state.selectedImage,
+      isWbPickerActive: state.isWbPickerActive,
+      setEditor: state.setEditor,
+      snapshots: state.snapshots,
+      activeSnapshotId: state.activeSnapshotId,
+      addSnapshot: state.addSnapshot,
+      restoreSnapshot: state.restoreSnapshot,
+      deleteSnapshot: state.deleteSnapshot,
+    })),
+  );
 
   const setCopiedSectionAdjustments = useCallback(
     (val: any) => setEditor({ copiedSectionAdjustments: val }),
@@ -309,6 +325,50 @@ export default function Controls() {
             <option value="agx">{t('adjustments.basic.mappers.agx')}</option>
           </select>
         </label>
+      )}
+
+      {selectedImage && (
+        <div className="mx-3 mb-2 rounded-md border border-border-primary bg-bg-secondary/60 px-2.5 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-text-secondary">
+              {t('editor.adjustments.snapshots.title')}
+            </span>
+            <button
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-text-primary hover:bg-bg-tertiary"
+              onClick={() => addSnapshot()}
+              type="button"
+            >
+              <Camera aria-hidden="true" size={12} />
+              <span>{t('editor.adjustments.snapshots.save')}</span>
+            </button>
+          </div>
+          {snapshots.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {snapshots.map((snap) => (
+                <div
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs ${
+                    activeSnapshotId === snap.id
+                      ? 'bg-accent text-button-text'
+                      : 'bg-bg-tertiary text-text-primary hover:bg-bg-primary'
+                  }`}
+                  key={snap.id}
+                >
+                  <button onClick={() => restoreSnapshot(snap.id)} type="button">
+                    {snap.name}
+                  </button>
+                  <button
+                    aria-label={t('editor.adjustments.snapshots.delete')}
+                    className="opacity-70 hover:opacity-100"
+                    onClick={() => deleteSnapshot(snap.id)}
+                    type="button"
+                  >
+                    <X aria-hidden="true" size={11} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       <div className="develop-adjustment-stack custom-scrollbar">

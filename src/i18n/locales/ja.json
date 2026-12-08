@@ -397,6 +397,11 @@
         "geometry": "ジオメトリ",
         "optics": "光学補正"
       },
+      "snapshots": {
+        "delete": "スナップショットを削除",
+        "save": "保存",
+        "title": "スナップショット"
+      },
       "title": "補正",
       "tooltips": {
         "autoAdjust": "画像を自動補正",
@@ -2109,8 +2114,12 @@
       "preprocessing": {
         "applyPreprocessing": "RAW以外の画像にも事前処理を適用",
         "applyPreprocessingDesc": "有効にすると、上記のカラーノイズ低減と事前シャープ処理が標準フォーマットの画像にも適用されます。",
+        "chooseDcpProfile": ".dcpを選択",
+        "clearDcpProfile": "リセット",
         "colorNr": "カラーノイズ低減 (基本)",
         "colorNrDesc": "パイプラインの初期段階でクロスバイラテラルフィルタを適用し、カラーノイズを除去します。値が大きいほど効果が強まります。",
+        "dcpProfile": "DCPカメラプロファイル",
+        "dcpProfileDesc": "RAWのデュアル光源カラーマトリクス、HueSatMap、トーンカーブ用の任意Adobe .dcpプロファイル。",
         "defaultNonRawTonemapper": "標準トーンマッパー (RAW以外)",
         "defaultNonRawTonemapperDesc": "RAW以外の画像 (JPEG, PNGなど) に適用されるトーンマッパーです。",
         "defaultRawTonemapper": "標準トーンマッパー (RAW)",

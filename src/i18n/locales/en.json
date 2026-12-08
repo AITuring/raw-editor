@@ -397,6 +397,11 @@
         "geometry": "Geometry",
         "optics": "Optics"
       },
+      "snapshots": {
+        "delete": "Delete snapshot",
+        "save": "Save",
+        "title": "Snapshots"
+      },
       "title": "Adjustments",
       "tooltips": {
         "autoAdjust": "Auto Adjust Image",
@@ -2129,8 +2134,12 @@
       "preprocessing": {
         "applyPreprocessing": "Apply Preprocessing to Non-RAWs",
         "applyPreprocessingDesc": "If enabled, the base color noise reduction and pre-sharpening above will also be applied to standard formats.",
+        "chooseDcpProfile": "Choose .dcp",
+        "clearDcpProfile": "Reset",
         "colorNr": "Base Color Noise Reduction",
         "colorNrDesc": "Applies a cross-bilateral filter early in the pipeline to remove chroma noise. Higher value = Stronger NR.",
+        "dcpProfile": "DCP Camera Profile",
+        "dcpProfileDesc": "Optional Adobe .dcp profile for dual-illuminant RAW color matrix, HueSatMap, and tone curve.",
         "defaultNonRawTonemapper": "Default Non-RAW Tonemapper",
         "defaultNonRawTonemapperDesc": "The tonemapper to apply to non-RAW images (e.g., JPEG, PNG).",
         "defaultRawTonemapper": "Default RAW Tonemapper",

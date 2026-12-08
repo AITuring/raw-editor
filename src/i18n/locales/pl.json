@@ -429,6 +429,11 @@
         "geometry": "Geometria",
         "optics": "Optyka"
       },
+      "snapshots": {
+        "delete": "Usuń migawkę",
+        "save": "Zapisz",
+        "title": "Migawki"
+      },
       "title": "Ustawienia",
       "tooltips": {
         "autoAdjust": "Auto-korekta obrazu",
@@ -2192,8 +2197,12 @@
       "preprocessing": {
         "applyPreprocessing": "Zastosuj wstępne przetwarzanie do formatów innych niż RAW",
         "applyPreprocessingDesc": "Jeśli włączone, redukcja szumu kolorów i wstępne wyostrzanie powyżej zostaną również zastosowane do standardowych formatów.",
+        "chooseDcpProfile": "Wybierz .dcp",
+        "clearDcpProfile": "Resetuj",
         "colorNr": "Bazowa redukcja szumu koloru",
         "colorNrDesc": "Stosuje filtr na wczesnym etapie w celu usunięcia szumu koloru (Chroma). Wyższa wartość = Silniejsza redukcja szumów.",
+        "dcpProfile": "Profil aparatu DCP",
+        "dcpProfileDesc": "Opcjonalny profil Adobe .dcp dla macierzy kolorów RAW, HueSatMap i krzywej tonalnej.",
         "defaultNonRawTonemapper": "Domyślne mapowanie tonów (Non-RAW)",
         "defaultNonRawTonemapperDesc": "Mapowanie tonów aplikowane na formaty inne niż RAW (np. JPEG, PNG).",
         "defaultRawTonemapper": "Domyślne mapowanie tonów (RAW)",

@@ -31,9 +31,16 @@ interface EditorState {
   adjustments: Adjustments;
   previewOverride: Adjustments | null;
 
-  // History State
+  // History & Snapshots
   history: Adjustments[];
   historyIndex: number;
+  snapshots: Array<{
+    id: string;
+    name: string;
+    timestamp: number;
+    adjustments: Adjustments;
+  }>;
+  activeSnapshotId: string | null;
 
   // Previews & Overlays
   finalPreviewUrl: string | null;
@@ -96,6 +103,9 @@ interface EditorState {
   redo: () => void;
   resetHistory: (initialState: Adjustments) => void;
   goToHistoryIndex: (index: number) => void;
+  addSnapshot: (name?: string) => void;
+  restoreSnapshot: (id: string) => void;
+  deleteSnapshot: (id: string) => void;
 }
 
 export const useEditorStore = create<EditorState>((set) => ({
@@ -104,6 +114,8 @@ export const useEditorStore = create<EditorState>((set) => ({
   previewOverride: null,
   history: [BASIC_INITIAL_ADJUSTMENTS],
   historyIndex: 0,
+  snapshots: [],
+  activeSnapshotId: null,
 
   finalPreviewUrl: null,
   uncroppedAdjustedPreviewUrl: null,
@@ -198,13 +210,58 @@ export const useEditorStore = create<EditorState>((set) => ({
       history: [initialState],
       historyIndex: 0,
       adjustments: initialState,
+      snapshots: [],
+      activeSnapshotId: null,
     }),
 
   goToHistoryIndex: (index) =>
     set((state) => {
       if (index >= 0 && index < state.history.length) {
-        return { historyIndex: index, adjustments: state.history[index] };
+        return { historyIndex: index, adjustments: state.history[index], activeSnapshotId: null };
       }
       return state;
     }),
+
+  addSnapshot: (name) =>
+    set((state) => {
+      const nextIndex = state.snapshots.length + 1;
+      const snapshotId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `snap-${Date.now()}-${nextIndex}`;
+      const cloned = structuredClone(state.adjustments);
+      delete cloned.showSharpnessMask;
+      const entry = {
+        id: snapshotId,
+        name: name?.trim() || `#${nextIndex}`,
+        timestamp: Date.now(),
+        adjustments: cloned,
+      };
+      return {
+        snapshots: [...state.snapshots, entry],
+        activeSnapshotId: snapshotId,
+      };
+    }),
+
+  restoreSnapshot: (id) =>
+    set((state) => {
+      const target = state.snapshots.find((snap) => snap.id === id);
+      if (!target) return state;
+      const restored = structuredClone(target.adjustments);
+      const newHistory = state.history.slice(0, state.historyIndex + 1);
+      newHistory.push(restored);
+      if (newHistory.length > 50) newHistory.shift();
+      return {
+        adjustments: restored,
+        history: newHistory,
+        historyIndex: newHistory.length - 1,
+        activeSnapshotId: id,
+      };
+    }),
+
+  deleteSnapshot: (id) =>
+    set((state) => ({
+      snapshots: state.snapshots.filter((snap) => snap.id !== id),
+      activeSnapshotId: state.activeSnapshotId === id ? null : state.activeSnapshotId,
+    })),
 }));

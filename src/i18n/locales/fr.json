@@ -413,6 +413,11 @@
         "geometry": "Géométrie",
         "optics": "Optique"
       },
+      "snapshots": {
+        "delete": "Supprimer l'instantané",
+        "save": "Enregistrer",
+        "title": "Instantanés"
+      },
       "title": "Ajustements",
       "tooltips": {
         "autoAdjust": "Ajustement auto de l'image",
@@ -2155,8 +2160,12 @@
       "preprocessing": {
         "applyPreprocessing": "Appliquer le prétraitement aux Non-RAW",
         "applyPreprocessingDesc": "Si activé, la réduction du bruit colorimétrique de base et la pré-accentuation ci-dessus seront également appliquées aux formats standard.",
+        "chooseDcpProfile": "Choisir .dcp",
+        "clearDcpProfile": "Réinitialiser",
         "colorNr": "Réduction du bruit colorimétrique de base",
         "colorNrDesc": "Applique un filtre bilatéral croisé tôt dans le traitement pour éliminer le bruit de chrominance. Valeur plus élevée = Réduction plus forte.",
+        "dcpProfile": "Profil caméra DCP",
+        "dcpProfileDesc": "Profil Adobe .dcp facultatif pour matrice couleur RAW, HueSatMap et courbe de tonalité.",
         "defaultNonRawTonemapper": "Mappeur de tons par défaut (Non-RAW)",
         "defaultNonRawTonemapperDesc": "Le mappeur de tons à appliquer aux images non-RAW (ex. JPEG, PNG).",
         "defaultRawTonemapper": "Mappeur de tons par défaut (RAW)",

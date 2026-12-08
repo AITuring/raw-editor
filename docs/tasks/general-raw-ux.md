@@ -86,7 +86,7 @@
     - 高光过曝 +1.5 至 +2.5 EV 的真实 RAW（天空云层、金属反光、灯具）拉回曝光后无洋红/品红伪色块，过渡平滑自然；
     - 60MP 完整解码增量耗时 ≤ 150 ms。
 
-- [ ] **IQ.5 DCP 相机配置文件与“开图第一眼”默认起点**（已合入 `dcp_profile.rs` 与 `develop_raw_image_with_dcp` / `AppSettings.dcpProfilePath` 预览与 60MP 导出端到端接线，待补前端 `.dcp` 文件选择器与多机身真实样片验收后勾选）
+- [ ] **IQ.5 DCP 相机配置文件与“开图第一眼”默认起点**（已合入 `dcp_profile.rs`、预览/60MP 导出接线及 `SettingsPanel` `.dcp` 配置文件选择器，待多机身真实样片验收后勾选）
   - **涉及文件**：`src-tauri/src/raw_processing.rs`、`src-tauri/src/color_management.rs`、`src-tauri/src/lens_correction/lensfun_db.rs`、`src/components/adjustments/CameraRawBasic.tsx`
   - **改造方案**：
     1. 新增轻量 DCP 解析模块（支持 `ColorMatrix1/2`、`CalibrationIlluminant1/2`、`ForwardMatrix1/2`、`ProfileHueSatMap`、`ProfileLookTable`、`ProfileToneCurve`）。
@@ -108,7 +108,7 @@
 
 ### P2：高阶调色细节
 
-- [ ] **IQ.7 点颜色（Point Color）、USM 边缘遮罩与去紫边（Defringe）**（已合入 GPU 边缘门控紫边/绿边去边 `apply_defringe`、Optics 面板滑块与 12 语言 i18n；Point Color 与 USM 边缘遮罩预览待续）
+- [ ] **IQ.7 点颜色（Point Color）、USM 边缘遮罩与去紫边（Defringe）**（已合入 GPU 去紫边/去绿边与 Alt 拖动 USM 边缘遮罩实时预览；Point Color 待续）
   - **涉及文件**：`src-tauri/src/shaders/shader.wgsl`、`src/components/adjustments/Color.tsx`、`src/components/adjustments/Details.tsx`、`src/components/adjustments/Optics.tsx`
   - **改造方案**：
     1. 新增最多 8 组 **Point Color** 采样槽（支持画布吸管取色、H/S/L 偏移与范围衰减控制，带蒙版范围预览）。
@@ -174,7 +174,7 @@
     - 所有新增快捷键纳入 `SettingsPanel` 快捷键列表且支持自定义，无按键冲突；
     - 吸管与 TAT 在旋转/裁剪后的画布上坐标映射 100% 准确。
 
-- [ ] **UX.6 快照对比、选择性同步与批量操作打磨**
+- [ ] **UX.6 快照对比、选择性同步与批量操作打磨**（已合入编辑快照保存/一键切换/删除，待补齐胶片栏一键同步与 50 张批量取消实测后勾选）
   - **涉及文件**：`src/components/modals/CopyPasteSettingsModal.tsx`、`src/components/panel/Filmstrip.tsx`、`src-tauri/src/file_management/sidecar_edits.rs`
   - **改造方案**：
     1. 编辑历史支持“创建快照（Snapshot）”并一键对比任意快照与当前状态。

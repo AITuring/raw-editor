@@ -119,6 +119,7 @@ export interface Adjustments {
   sharpness: number;
   sharpnessThreshold: number;
   showClipping: boolean;
+  showSharpnessMask?: boolean;
   structure: number;
   temperature: number;
   tint: number;

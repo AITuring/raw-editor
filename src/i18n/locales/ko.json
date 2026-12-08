@@ -397,6 +397,11 @@
         "geometry": "기하학",
         "optics": "광학"
       },
+      "snapshots": {
+        "delete": "스냅샷 삭제",
+        "save": "저장",
+        "title": "스냅샷"
+      },
       "title": "조정",
       "tooltips": {
         "autoAdjust": "이미지 자동 조정",
@@ -2109,8 +2114,12 @@
       "preprocessing": {
         "applyPreprocessing": "RAW가 아닌 이미지에 전처리 적용",
         "applyPreprocessingDesc": "활성화하면 위의 기본 색상 노이즈 감소와 사전 선명도 향상이 표준 포맷에도 적용됩니다.",
+        "chooseDcpProfile": ".dcp 선택",
+        "clearDcpProfile": "초기화",
         "colorNr": "기본 색상 노이즈 감소",
         "colorNrDesc": "파이프라인 초기에 교차 양방향 필터를 적용하여 색차 노이즈를 제거합니다. 값이 높을수록 노이즈 감소가 강해집니다.",
+        "dcpProfile": "DCP 카메라 프로필",
+        "dcpProfileDesc": "RAW 이중 광원 색상 행렬, HueSatMap 및 톤 커브용 선택적 Adobe .dcp 프로필.",
         "defaultNonRawTonemapper": "기본 비RAW 톤매퍼",
         "defaultNonRawTonemapperDesc": "RAW가 아닌 이미지(예: JPEG, PNG)에 적용할 톤매퍼입니다.",
         "defaultRawTonemapper": "기본 RAW 톤매퍼",

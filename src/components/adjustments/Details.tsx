@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Info, Sparkles } from 'lucide-react';
 import Slider from '../ui/Slider';
@@ -29,6 +30,45 @@ export default function DetailsPanel({
   const { t } = useTranslation();
   const selectedImage = useEditorStore((state) => state.selectedImage);
   const setUI = useUIStore((state) => state.setUI);
+  const isMaskingDraggingRef = useRef(false);
+  const isAltHeldRef = useRef(false);
+
+  useEffect(() => {
+    const syncMaskPreview = () => {
+      const shouldShow = !isForMask && isMaskingDraggingRef.current && isAltHeldRef.current;
+      setAdjustments((prev: Partial<Adjustments>) =>
+        Boolean(prev.showSharpnessMask) === shouldShow ? prev : { ...prev, showSharpnessMask: shouldShow },
+      );
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Alt') {
+        isAltHeldRef.current = true;
+        syncMaskPreview();
+      }
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.key === 'Alt') {
+        isAltHeldRef.current = false;
+        syncMaskPreview();
+      }
+    };
+    const handleBlur = () => {
+      isAltHeldRef.current = false;
+      isMaskingDraggingRef.current = false;
+      syncMaskPreview();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+      setAdjustments((prev: Partial<Adjustments>) =>
+        prev.showSharpnessMask ? { ...prev, showSharpnessMask: false } : prev,
+      );
+    };
+  }, [isForMask, setAdjustments]);
 
   const handleAdjustmentChange = (key: string, value: string) => {
     const numericValue = parseInt(value, 10);
@@ -110,7 +150,14 @@ export default function DetailsPanel({
             onChange={(e: any) => handleAdjustmentChange(DetailsAdjustment.SharpnessThreshold, e.target.value)}
             step={1}
             value={adjustments.sharpnessThreshold ?? 15}
-            onDragStateChange={onDragStateChange}
+            onDragStateChange={(isDragging) => {
+              isMaskingDraggingRef.current = isDragging;
+              const shouldShow = !isForMask && isDragging && isAltHeldRef.current;
+              setAdjustments((prev: Partial<Adjustments>) =>
+                Boolean(prev.showSharpnessMask) === shouldShow ? prev : { ...prev, showSharpnessMask: shouldShow },
+              );
+              onDragStateChange?.(isDragging);
+            }}
             defaultValue={15}
             fillOrigin="min"
           />

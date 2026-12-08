@@ -397,6 +397,11 @@
         "geometry": "几何",
         "optics": "光学"
       },
+      "snapshots": {
+        "delete": "删除快照",
+        "save": "保存快照",
+        "title": "编辑快照"
+      },
       "title": "调整",
       "tooltips": {
         "autoAdjust": "自动调整图像",
@@ -2122,8 +2127,12 @@
       "preprocessing": {
         "applyPreprocessing": "对非 RAW 图像应用预处理",
         "applyPreprocessingDesc": "如果启用，上述基础颜色降噪和预锐化也将应用于标准格式。",
+        "chooseDcpProfile": "选择 .dcp",
+        "clearDcpProfile": "恢复默认",
         "colorNr": "基础颜色降噪",
         "colorNrDesc": "在管线早期应用交叉双边滤波器以去除彩色噪点。值越高 = 降噪越强。",
+        "dcpProfile": "DCP 相机配置文件",
+        "dcpProfileDesc": "可选 Adobe .dcp 配置文件，用于双光源 RAW 色彩矩阵、HueSatMap 与影调曲线。",
         "defaultNonRawTonemapper": "默认非 RAW 色调映射",
         "defaultNonRawTonemapperDesc": "应用于非 RAW 图像（如 JPEG、PNG）的色调映射器。",
         "defaultRawTonemapper": "默认 RAW 色调映射",

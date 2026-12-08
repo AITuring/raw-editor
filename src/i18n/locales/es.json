@@ -413,6 +413,11 @@
         "geometry": "Geometría",
         "optics": "Óptica"
       },
+      "snapshots": {
+        "delete": "Eliminar instantánea",
+        "save": "Guardar",
+        "title": "Instantáneas"
+      },
       "title": "Ajustes",
       "tooltips": {
         "autoAdjust": "Ajuste automático de imagen",
@@ -2154,8 +2159,12 @@
       "preprocessing": {
         "applyPreprocessing": "Aplicar preprocesamiento a los no RAW",
         "applyPreprocessingDesc": "Si está activado, la reducción base del ruido de color y el preenfoque mencionados arriba también se aplicarán a los formatos estándar.",
+        "chooseDcpProfile": "Elegir .dcp",
+        "clearDcpProfile": "Restablecer",
         "colorNr": "Reducción base del ruido de color",
         "colorNrDesc": "Aplica un filtro bilateral cruzado temprano en el pipeline para eliminar el ruido de croma. Valor más alto = mayor reducción.",
+        "dcpProfile": "Perfil de cámara DCP",
+        "dcpProfileDesc": "Perfil Adobe .dcp opcional para matriz de color RAW, HueSatMap y curva de tono.",
         "defaultNonRawTonemapper": "Mapeador de tonos predeterminado no RAW",
         "defaultNonRawTonemapperDesc": "El mapeador de tonos a aplicar a las imágenes no RAW (ej., JPEG, PNG).",
         "defaultRawTonemapper": "Mapeador de tonos predeterminado RAW",

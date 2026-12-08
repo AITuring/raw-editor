@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ExternalLink as ExternalLinkIcon, Info, Trash2, Plus, X, Bookmark } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { message } from '../ui/messageApi';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { motion, AnimatePresence, LayoutGroup, type Variants } from 'framer-motion';
@@ -1491,6 +1493,52 @@ export default function SettingsPanel({
                           value={appSettings?.linearRawMode || 'auto'}
                           triggerClassName="bg-bg-primary"
                         />
+                      </SettingItem>
+
+                      <SettingItem
+                        label={t('settings.processing.preprocessing.dcpProfile')}
+                        description={t('settings.processing.preprocessing.dcpProfileDesc')}
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={async () => {
+                              try {
+                                const selected = await openDialog({
+                                  multiple: false,
+                                  filters: [{ name: 'DCP Camera Profile', extensions: ['dcp', 'DCP'] }],
+                                });
+                                if (!selected || typeof selected !== 'string') return;
+                                const summary: any = await invoke(Invokes.InspectDcpProfile, { path: selected });
+                                onSettingsChange({ ...appSettings, dcpProfilePath: selected });
+                                const label = summary?.profileName || summary?.uniqueCameraModel || selected;
+                                message.success(label);
+                              } catch (err) {
+                                message.error(String(err));
+                              }
+                            }}
+                          >
+                            {t('settings.processing.preprocessing.chooseDcpProfile')}
+                          </Button>
+                          {appSettings?.dcpProfilePath && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => onSettingsChange({ ...appSettings, dcpProfilePath: null })}
+                              >
+                                {t('settings.processing.preprocessing.clearDcpProfile')}
+                              </Button>
+                              <span
+                                className="max-w-[220px] truncate text-xs text-text-secondary"
+                                title={appSettings.dcpProfilePath}
+                              >
+                                {appSettings.dcpProfilePath.split(/[\\/]/).pop()}
+                              </span>
+                            </>
+                          )}
+                        </div>
                       </SettingItem>
 
                       <div className="space-y-4">

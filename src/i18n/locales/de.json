@@ -397,6 +397,11 @@
         "geometry": "Geometrie",
         "optics": "Optik"
       },
+      "snapshots": {
+        "delete": "Schnappschuss löschen",
+        "save": "Speichern",
+        "title": "Schnappschüsse"
+      },
       "title": "Anpassungen",
       "tooltips": {
         "autoAdjust": "Bild autom. anpassen",
@@ -2116,8 +2121,12 @@
       "preprocessing": {
         "applyPreprocessing": "Vorverarbeitung auf Nicht-RAWs anwenden",
         "applyPreprocessingDesc": "Wenn aktiviert, wird die Rauschreduzierung und Vorschärfung auch auf Standardformate angewendet.",
+        "chooseDcpProfile": "DCP wählen",
+        "clearDcpProfile": "Zurücksetzen",
         "colorNr": "Basis-Farbrauschreduzierung",
         "colorNrDesc": "Wendet früh in der Pipeline einen Filter an, um Farbrauschen zu entfernen. Höherer Wert = Stärkere Reduzierung.",
+        "dcpProfile": "DCP-Kameraprofil",
+        "dcpProfileDesc": "Optionales Adobe .dcp-Profil für RAW-Farbmatrix, HueSatMap und Tonwertkurve.",
         "defaultNonRawTonemapper": "Standard-Tonemapper (Nicht-RAW)",
         "defaultNonRawTonemapperDesc": "Der Tonemapper für Nicht-RAW-Bilder (z. B. JPEG, PNG).",
         "defaultRawTonemapper": "Standard-Tonemapper (RAW)",

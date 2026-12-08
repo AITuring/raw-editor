@@ -413,6 +413,11 @@
         "geometry": "Geometria",
         "optics": "Ottica"
       },
+      "snapshots": {
+        "delete": "Elimina istantanea",
+        "save": "Salva",
+        "title": "Istantanee"
+      },
       "title": "Regolazioni",
       "tooltips": {
         "autoAdjust": "Regolazione Automatica Immagine",
@@ -2154,8 +2159,12 @@
       "preprocessing": {
         "applyPreprocessing": "Applica Pre-elaborazione a File non RAW",
         "applyPreprocessingDesc": "Se abilitato, la riduzione del rumore cromatico di base e la pre-nitidezza indicate sopra verranno applicate anche ai formati standard.",
+        "chooseDcpProfile": "Scegli .dcp",
+        "clearDcpProfile": "Ripristina",
         "colorNr": "Riduzione Rumore Cromatico di Base",
         "colorNrDesc": "Applica un filtro bilaterale incrociato all'inizio del processo per rimuovere il rumore cromatico. Valore più alto = Riduzione Rumore (NR) più forte.",
+        "dcpProfile": "Profilo fotocamera DCP",
+        "dcpProfileDesc": "Profilo Adobe .dcp opzionale per matrice colore RAW, HueSatMap e curva tonale.",
         "defaultNonRawTonemapper": "Tonemapper Predefinito per Non-RAW",
         "defaultNonRawTonemapperDesc": "Il tonemapper da applicare alle immagini non RAW (es. JPEG, PNG).",
         "defaultRawTonemapper": "Tonemapper Predefinito per RAW",

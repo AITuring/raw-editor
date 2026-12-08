@@ -502,7 +502,11 @@ pub(super) fn get_global_adjustments_from_json(
         blue_curve_count: blue_points.len() as u32,
         defringe_purple: get_val("details", "defringePurple", 100.0, None).clamp(0.0, 1.0),
         defringe_green: get_val("details", "defringeGreen", 100.0, None).clamp(0.0, 1.0),
-        _pad_end3: 0.0,
+        show_sharpness_mask: u32::from(
+            js_adjustments["showSharpnessMask"]
+                .as_bool()
+                .unwrap_or(false),
+        ),
         _pad_end4: 0.0,
 
         glow_amount: get_val("effects", "glowAmount", SCALES.glow, None),

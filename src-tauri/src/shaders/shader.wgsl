@@ -108,7 +108,7 @@ struct GlobalAdjustments {
     blue_curve_count: u32,
     defringe_purple: f32,
     defringe_green: f32,
-    _pad_end3: f32,
+    show_sharpness_mask: u32,
     _pad_end4: f32,
 
     glow_amount: f32,
@@ -1709,6 +1709,17 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     );
 
     let sharpness_blurred = textureLoad(sharpness_blur_texture, id.xy, 0).rgb;
+
+    if (adjustments.global.show_sharpness_mask == 1u) {
+        let blurred_lin = select(srgb_to_linear(sharpness_blurred), sharpness_blurred, is_raw == 1u);
+        let center_l = max(get_luma(max(initial_linear_rgb, vec3<f32>(0.0))), 0.0001);
+        let blurred_l = max(get_luma(max(blurred_lin, vec3<f32>(0.0))), 0.0001);
+        let edge_mag = abs(log2(center_l / blurred_l));
+        let thresh = adjustments.global.sharpness_threshold;
+        let edge_mask = smoothstep(thresh * 0.5, thresh * 1.5, edge_mag);
+        textureStore(output_texture, id.xy, vec4<f32>(vec3<f32>(edge_mask), original_alpha));
+        return;
+    }
     let tonal_blurred = textureLoad(tonal_blur_texture, id.xy, 0).rgb;
     let clarity_blurred = textureLoad(clarity_blur_texture, id.xy, 0).rgb;
     let structure_blurred = textureLoad(structure_blur_texture, id.xy, 0).rgb;
