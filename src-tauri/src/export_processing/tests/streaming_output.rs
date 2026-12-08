@@ -19,11 +19,14 @@ fn geometry_output_streaming_supports_orthogonal_post_transforms_only() {
         serde_json::json!({ "transformVertical": 18.0, "orientationSteps": 2, "flipHorizontal": true }),
         serde_json::json!({ "transformVertical": 18.0, "orientationSteps": 3, "flipVertical": true }),
         serde_json::json!({ "transformVertical": 18.0, "flipHorizontal": true, "flipVertical": true }),
-        // Pure orthogonal transforms with identity geometry also stream without full-frame materialization.
+        // Pure orthogonal transforms and single-pass composite fine rotation also stream.
         serde_json::json!({ "orientationSteps": 1 }),
         serde_json::json!({ "orientationSteps": 3, "flipHorizontal": true }),
         serde_json::json!({ "flipVertical": true }),
         serde_json::json!({ "crop": { "unit": "px", "x": 4.0, "y": 3.0, "width": 80.0, "height": 60.0 } }),
+        serde_json::json!({ "rotation": 7.5 }),
+        serde_json::json!({ "transformVertical": 18.0, "rotation": 0.5 }),
+        serde_json::json!({ "orientationSteps": 1, "flipHorizontal": true, "rotation": -12.25 }),
     ] {
         let params = get_geometry_params_from_json(&compatible);
         assert!(
@@ -35,10 +38,9 @@ fn geometry_output_streaming_supports_orthogonal_post_transforms_only() {
     for incompatible in [
         serde_json::json!({}),
         serde_json::json!({ "orientationSteps": 0, "flipHorizontal": false, "flipVertical": false }),
-        serde_json::json!({ "transformVertical": 18.0, "rotation": 0.5 }),
-        serde_json::json!({ "orientationSteps": 1, "rotation": 0.5 }),
         serde_json::json!({ "transformVertical": 18.0, "lensBlurEnabled": true }),
         serde_json::json!({ "orientationSteps": 1, "lensBlurEnabled": true }),
+        serde_json::json!({ "rotation": 5.0, "lensBlurEnabled": true }),
     ] {
         let params = get_geometry_params_from_json(&incompatible);
         assert!(
@@ -252,7 +254,8 @@ fn streaming_export_requires_exactly_one_complete_frame() {
     assert!(supports_streaming_export("jpeg", &settings));
     assert!(supports_streaming_export("png", &settings));
     assert!(supports_streaming_export("tiff", &settings));
-    assert!(!supports_streaming_export("webp", &settings));
+    // RM.4 P2: WebP now streams through banded `WebPPictureView` import.
+    assert!(supports_streaming_export("webp", &settings));
 
     let mut resized = settings.clone();
     resized.resize = Some(ResizeOptions {

@@ -16,9 +16,11 @@ use std::sync::atomic::Ordering;
 
 #[cfg(not(target_os = "android"))]
 use super::preserve_existing_export_permissions;
-use super::{create_temporary_export, ensure_export_not_cancelled};
+use super::{create_temporary_export, ensure_export_not_cancelled, validate_streamed_rgba_row};
 
 pub(super) const WEBP_OUTPUT_COPY_BUFFER_BYTES: usize = 64 * 1024;
+/// Even band height for streaming RGBA rows into `libwebp` YUV(A) planes via `WebPPictureView`.
+pub(super) const WEBP_IMPORT_BAND_ROWS: u32 = 64;
 
 pub(super) struct WebpPictureGuard(pub(super) libwebp_sys::WebPPicture);
 
@@ -119,6 +121,338 @@ pub(super) unsafe extern "C" fn check_webp_encoding_progress(
     i32::from(should_continue)
 }
 
+fn build_webp_config(jpeg_quality: u8) -> Result<libwebp_sys::WebPConfig, String> {
+    let mut config = libwebp_sys::WebPConfig::new()
+        .map_err(|_| "Failed to initialize the WebP encoder configuration".to_string())?;
+    config.lossless = 0;
+    config.alpha_compression = 1;
+    config.quality = f32::from(jpeg_quality);
+    // SAFETY: config was initialized by libwebp and remains valid here.
+    if unsafe { libwebp_sys::WebPValidateConfig(&config) } == 0 {
+        return Err("Invalid WebP encoder configuration".to_string());
+    }
+    Ok(config)
+}
+
+fn run_webp_encode_to_file(
+    config: &libwebp_sys::WebPConfig,
+    picture: &mut WebpPictureGuard,
+    output: &mut fs::File,
+    cancellation_token: &AtomicBool,
+) -> Result<(), String> {
+    let mut writer_context = WebpFileWriterContext {
+        output,
+        cancellation_token,
+        cancelled: false,
+        first_error: None,
+    };
+    picture.0.writer = Some(write_webp_bytes_to_file);
+    picture.0.custom_ptr = std::ptr::from_mut(&mut writer_context).cast();
+    picture.0.progress_hook = Some(check_webp_encoding_progress);
+    picture.0.user_data = std::ptr::from_mut(&mut writer_context).cast();
+    // SAFETY: config and picture are initialized; all pixel data, callback
+    // state and output storage outlive this synchronous call.
+    let status = unsafe { libwebp_sys::WebPEncode(config, &mut picture.0) };
+    picture.0.writer = None;
+    picture.0.custom_ptr = std::ptr::null_mut();
+    picture.0.progress_hook = None;
+    picture.0.user_data = std::ptr::null_mut();
+
+    if status == 0 {
+        if writer_context.cancelled {
+            return Err("Export cancelled".to_string());
+        }
+        return Err(writer_context.first_error.unwrap_or_else(|| {
+            format!("Failed to encode WebP image: {:?}", picture.0.error_code)
+        }));
+    }
+    if let Some(error) = writer_context.first_error {
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn copy_webp_plane_rows(
+    src: *const u8,
+    src_stride: i32,
+    dst: *mut u8,
+    dst_stride: i32,
+    row_bytes: usize,
+    rows: usize,
+    plane_name: &str,
+) -> Result<(), String> {
+    if src.is_null() || dst.is_null() {
+        return Err(format!("WebP {plane_name} plane pointer is null"));
+    }
+    let src_stride = usize::try_from(src_stride)
+        .map_err(|_| format!("WebP source {plane_name} stride is negative"))?;
+    let dst_stride = usize::try_from(dst_stride)
+        .map_err(|_| format!("WebP destination {plane_name} stride is negative"))?;
+    if src_stride < row_bytes || dst_stride < row_bytes {
+        return Err(format!(
+            "WebP {plane_name} plane stride is smaller than row width ({row_bytes})"
+        ));
+    }
+    for row in 0..rows {
+        // SAFETY: both planes were allocated/viewed by libwebp for at least `rows`
+        // scanlines with the validated strides and non-overlapping ownership.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                src.add(row * src_stride),
+                dst.add(row * dst_stride),
+                row_bytes,
+            );
+        }
+    }
+    Ok(())
+}
+
+fn import_band_into_webp_picture(
+    picture: &mut WebpPictureGuard,
+    band_y: u32,
+    band_rows: u32,
+    width: u32,
+    band_pixels: &[u8],
+    has_alpha: bool,
+) -> Result<(), String> {
+    debug_assert!(band_y.is_multiple_of(2));
+    if band_rows == 0 {
+        return Ok(());
+    }
+    let bytes_per_pixel = if has_alpha { 4_usize } else { 3_usize };
+    let stride = (width as usize)
+        .checked_mul(bytes_per_pixel)
+        .and_then(|value| i32::try_from(value).ok())
+        .ok_or_else(|| "WebP band row stride exceeds the encoder limit".to_string())?;
+    let expected_bytes = (width as usize)
+        .checked_mul(band_rows as usize)
+        .and_then(|pixels| pixels.checked_mul(bytes_per_pixel))
+        .ok_or_else(|| "WebP band size overflow".to_string())?;
+    if band_pixels.len() != expected_bytes {
+        return Err(format!(
+            "WebP band has {} bytes; expected {expected_bytes}",
+            band_pixels.len()
+        ));
+    }
+
+    let band_pic = libwebp_sys::WebPPicture::new()
+        .map_err(|_| "Failed to initialize the WebP band picture".to_string())?;
+    let mut band_pic = WebpPictureGuard(band_pic);
+    band_pic.0.use_argb = 0;
+    band_pic.0.colorspace = if has_alpha {
+        libwebp_sys::WebPEncCSP::WEBP_YUV420A
+    } else {
+        libwebp_sys::WebPEncCSP::WEBP_YUV420
+    };
+    band_pic.0.width = i32::try_from(width).map_err(|error| error.to_string())?;
+    band_pic.0.height = i32::try_from(band_rows).map_err(|error| error.to_string())?;
+    // SAFETY: band_pixels holds `band_rows` contiguous rows of `stride` bytes.
+    let imported = unsafe {
+        if has_alpha {
+            libwebp_sys::WebPPictureImportRGBA(&mut band_pic.0, band_pixels.as_ptr(), stride)
+        } else {
+            libwebp_sys::WebPPictureImportRGB(&mut band_pic.0, band_pixels.as_ptr(), stride)
+        }
+    };
+    if imported == 0 {
+        return Err(format!(
+            "Failed to import WebP band at row {band_y}: {:?}",
+            band_pic.0.error_code
+        ));
+    }
+
+    let view = libwebp_sys::WebPPicture::new()
+        .map_err(|_| "Failed to initialize WebP destination band view".to_string())?;
+    let mut view = WebpPictureGuard(view);
+    // SAFETY: `picture.0` is allocated with `use_argb = 0`, `band_y` is even, and
+    // `[band_y .. band_y + band_rows)` lies within `0..picture.0.height`.
+    let view_ok = unsafe {
+        libwebp_sys::WebPPictureView(
+            &picture.0,
+            0,
+            i32::try_from(band_y).map_err(|error| error.to_string())?,
+            i32::try_from(width).map_err(|error| error.to_string())?,
+            i32::try_from(band_rows).map_err(|error| error.to_string())?,
+            &mut view.0,
+        )
+    };
+    if view_ok == 0 {
+        return Err(format!(
+            "Failed to create WebPPictureView for band y={band_y} rows={band_rows}"
+        ));
+    }
+
+    let w = width as usize;
+    let rows = band_rows as usize;
+    let uv_w = w.div_ceil(2);
+    let uv_rows = rows.div_ceil(2);
+    copy_webp_plane_rows(
+        band_pic.0.y,
+        band_pic.0.y_stride,
+        view.0.y,
+        view.0.y_stride,
+        w,
+        rows,
+        "Y",
+    )?;
+    copy_webp_plane_rows(
+        band_pic.0.u,
+        band_pic.0.uv_stride,
+        view.0.u,
+        view.0.uv_stride,
+        uv_w,
+        uv_rows,
+        "U",
+    )?;
+    copy_webp_plane_rows(
+        band_pic.0.v,
+        band_pic.0.uv_stride,
+        view.0.v,
+        view.0.uv_stride,
+        uv_w,
+        uv_rows,
+        "V",
+    )?;
+    if has_alpha {
+        copy_webp_plane_rows(
+            band_pic.0.a,
+            band_pic.0.a_stride,
+            view.0.a,
+            view.0.a_stride,
+            w,
+            rows,
+            "A",
+        )?;
+    }
+    Ok(())
+}
+
+/// Streams RGBA rows from the GPU/transform pipeline directly into `libwebp`'s
+/// YUV420 (opaque) or YUVA420 (alpha) picture in bounded even-row bands via
+/// `WebPPictureView`, avoiding a full CPU `Rgba8` input frame.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn encode_streaming_webp<F>(
+    output: &mut fs::File,
+    temp_anchor: &Path,
+    width: u32,
+    height: u32,
+    jpeg_quality: u8,
+    embed_color_profile: bool,
+    has_alpha: bool,
+    cancellation_token: &AtomicBool,
+    render_rows: F,
+) -> Result<(), String>
+where
+    F: FnOnce(&mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String>,
+{
+    const WEBP_MAX_DIMENSION: u32 = 16_383;
+    ensure_export_not_cancelled(cancellation_token)?;
+    if width == 0 || height == 0 || width > WEBP_MAX_DIMENSION || height > WEBP_MAX_DIMENSION {
+        return Err(format!(
+            "WebP dimensions {width}x{height} exceed the format limit of {WEBP_MAX_DIMENSION} pixels per axis"
+        ));
+    }
+    let config = build_webp_config(jpeg_quality)?;
+    let picture = libwebp_sys::WebPPicture::new()
+        .map_err(|_| "Failed to initialize the WebP picture".to_string())?;
+    let mut picture = WebpPictureGuard(picture);
+    picture.0.use_argb = 0;
+    picture.0.colorspace = if has_alpha {
+        libwebp_sys::WebPEncCSP::WEBP_YUV420A
+    } else {
+        libwebp_sys::WebPEncCSP::WEBP_YUV420
+    };
+    picture.0.width = i32::try_from(width).map_err(|error| error.to_string())?;
+    picture.0.height = i32::try_from(height).map_err(|error| error.to_string())?;
+    // SAFETY: picture was initialized and dimensions/colorspace were set.
+    if unsafe { libwebp_sys::WebPPictureAlloc(&mut picture.0) } == 0 {
+        return Err(format!(
+            "Failed to allocate WebP YUV(A) picture ({width}x{height}): {:?}",
+            picture.0.error_code
+        ));
+    }
+
+    let bytes_per_pixel = if has_alpha { 4_usize } else { 3_usize };
+    let max_band_rows = WEBP_IMPORT_BAND_ROWS.min(height);
+    let band_capacity = (width as usize)
+        .checked_mul(max_band_rows as usize)
+        .and_then(|pixels| pixels.checked_mul(bytes_per_pixel))
+        .ok_or_else(|| "WebP band buffer exceeds addressable memory".to_string())?;
+    let mut band_buffer = Vec::with_capacity(band_capacity);
+    let mut band_start_y = 0_u32;
+    let mut band_rows = 0_u32;
+    let mut written_rows = 0_u32;
+
+    {
+        let mut sink = |rgba_row: &[u8]| -> Result<(), String> {
+            ensure_export_not_cancelled(cancellation_token)?;
+            validate_streamed_rgba_row(rgba_row, width, height, written_rows)?;
+            if has_alpha {
+                band_buffer.extend_from_slice(rgba_row);
+            } else {
+                for pixel in rgba_row.chunks_exact(4) {
+                    band_buffer.extend_from_slice(&pixel[..3]);
+                }
+            }
+            band_rows += 1;
+            written_rows += 1;
+            if band_rows == WEBP_IMPORT_BAND_ROWS || written_rows == height {
+                import_band_into_webp_picture(
+                    &mut picture,
+                    band_start_y,
+                    band_rows,
+                    width,
+                    &band_buffer,
+                    has_alpha,
+                )?;
+                band_buffer.clear();
+                band_start_y = written_rows;
+                band_rows = 0;
+            }
+            Ok(())
+        };
+        render_rows(&mut sink)?;
+    }
+
+    if written_rows != height || band_rows != 0 {
+        return Err(format!(
+            "Streaming WebP received {written_rows} rows; expected {height}"
+        ));
+    }
+    drop(band_buffer);
+    ensure_export_not_cancelled(cancellation_token)?;
+
+    if embed_color_profile {
+        let mut encoded_temporary = create_temporary_export(temp_anchor)?;
+        run_webp_encode_to_file(
+            &config,
+            &mut picture,
+            encoded_temporary.as_file_mut(),
+            cancellation_token,
+        )?;
+        // Free the YUV(A) picture before rewriting the RIFF container with ICC.
+        drop(picture);
+        encoded_temporary
+            .as_file_mut()
+            .flush()
+            .map_err(|error| format!("Failed to flush encoded WebP output: {error}"))?;
+        ensure_export_not_cancelled(cancellation_token)?;
+        rewrite_webp_icc_bounded(
+            encoded_temporary.as_file_mut(),
+            output,
+            srgb_v4_profile(),
+            width,
+            height,
+            has_alpha,
+            cancellation_token,
+        )?;
+        drop(encoded_temporary);
+    } else {
+        run_webp_encode_to_file(&config, &mut picture, output, cancellation_token)?;
+    }
+    Ok(())
+}
+
 fn encode_webp_to_file(
     image: &DynamicImage,
     jpeg_quality: u8,
@@ -162,15 +496,7 @@ fn encode_webp_to_file(
         .and_then(|value| i32::try_from(value).ok())
         .ok_or_else(|| "WebP row stride exceeds the encoder limit".to_string())?;
 
-    let mut config = libwebp_sys::WebPConfig::new()
-        .map_err(|_| "Failed to initialize the WebP encoder configuration".to_string())?;
-    config.lossless = 0;
-    config.alpha_compression = 1;
-    config.quality = f32::from(jpeg_quality);
-    // SAFETY: config was initialized by libwebp and remains valid here.
-    if unsafe { libwebp_sys::WebPValidateConfig(&config) } == 0 {
-        return Err("Invalid WebP encoder configuration".to_string());
-    }
+    let config = build_webp_config(jpeg_quality)?;
 
     let picture = libwebp_sys::WebPPicture::new()
         .map_err(|_| "Failed to initialize the WebP picture".to_string())?;
@@ -196,36 +522,7 @@ fn encode_webp_to_file(
         ));
     }
 
-    let mut writer_context = WebpFileWriterContext {
-        output,
-        cancellation_token,
-        cancelled: false,
-        first_error: None,
-    };
-    picture.0.writer = Some(write_webp_bytes_to_file);
-    picture.0.custom_ptr = std::ptr::from_mut(&mut writer_context).cast();
-    picture.0.progress_hook = Some(check_webp_encoding_progress);
-    picture.0.user_data = std::ptr::from_mut(&mut writer_context).cast();
-    // SAFETY: config and picture are initialized; all pixel data, callback
-    // state and output storage outlive this synchronous call.
-    let status = unsafe { libwebp_sys::WebPEncode(&config, &mut picture.0) };
-    picture.0.writer = None;
-    picture.0.custom_ptr = std::ptr::null_mut();
-    picture.0.progress_hook = None;
-    picture.0.user_data = std::ptr::null_mut();
-
-    if status == 0 {
-        if writer_context.cancelled {
-            return Err("Export cancelled".to_string());
-        }
-        return Err(writer_context.first_error.unwrap_or_else(|| {
-            format!("Failed to encode WebP image: {:?}", picture.0.error_code)
-        }));
-    }
-    if let Some(error) = writer_context.first_error {
-        return Err(error);
-    }
-    Ok(())
+    run_webp_encode_to_file(&config, &mut picture, output, cancellation_token)
 }
 
 fn inspect_webp_file<R: Read + Seek>(

@@ -295,7 +295,7 @@ fn synthetic_60mp_ai_mask_overlap_scratch_harness() {
         Luma([x.wrapping_mul(17).wrapping_add(y.wrapping_mul(13)) as u8])
     });
     let mut composition = GrayImage::from_pixel(width, height, Luma([17]));
-    let transform = AiMaskTransform::from_options(None, None, None, None);
+    let transform = AiMaskTransform::from_options(None, None, None, None, None);
     let depth_selection = AiDepthSelection::new(18.0, 82.0, 10.0, 10.0, 1.0);
     let grow_feather = GrowFeatherPlan::new(2.0, 1.0, width, height);
     let halo = depth_selection

@@ -4,7 +4,9 @@
 //! then renders the bounds tile by tile into CPU pixels, the native display
 //! texture or streamed rows.
 
-use crate::gpu_processing::{GpuRenderOutput, RenderRequest, Roi, read_texture_data_roi};
+use crate::gpu_processing::{
+    GpuRenderOutput, MaskLayerProvider, RenderRequest, Roi, read_texture_data_roi,
+};
 use crate::image_processing::MAX_MASKS;
 use crate::render_strategy::GPU_TILE_OVERLAP;
 use crate::render_strategy::GPU_TILE_SIZE;
@@ -79,24 +81,42 @@ impl GpuProcessor {
             width,
             height,
             request.adjustments.mask_count as usize,
-            request.mask_bitmaps.len(),
+            request.mask_layers.len(),
             MAX_MASKS,
         );
-        for (layer, mask_bitmap) in request
-            .mask_bitmaps
-            .iter()
-            .take(mask_plan.upload_layers as usize)
-            .enumerate()
-        {
-            if mask_bitmap.dimensions() != (width, height) {
-                return Err(format!(
-                    "Mask layer {} dimensions {}x{} do not match render input {}x{}",
-                    layer,
-                    mask_bitmap.width(),
-                    mask_bitmap.height(),
-                    width,
-                    height
-                ));
+        match request.mask_layers {
+            MaskLayerProvider::CachedFull(bitmaps) => {
+                for (layer, mask_bitmap) in bitmaps
+                    .iter()
+                    .take(mask_plan.upload_layers as usize)
+                    .enumerate()
+                {
+                    if mask_bitmap.dimensions() != (width, height) {
+                        return Err(format!(
+                            "Mask layer {} dimensions {}x{} do not match render input {}x{}",
+                            layer,
+                            mask_bitmap.width(),
+                            mask_bitmap.height(),
+                            width,
+                            height
+                        ));
+                    }
+                }
+            }
+            MaskLayerProvider::OnDemandTiled(layers) => {
+                for (layer, prepared) in layers
+                    .iter()
+                    .take(mask_plan.upload_layers as usize)
+                    .enumerate()
+                {
+                    let (mw, mh) = prepared.dimensions();
+                    if (mw, mh) != (width, height) {
+                        return Err(format!(
+                            "On-demand mask layer {} dimensions {}x{} do not match render input {}x{}",
+                            layer, mw, mh, width, height
+                        ));
+                    }
+                }
             }
         }
         let mask_texture = if mask_plan.use_dummy {
@@ -298,6 +318,7 @@ impl GpuProcessor {
         let end_tile_x = bounds_right.div_ceil(GPU_TILE_SIZE);
         let end_tile_y = bounds_bottom.div_ceil(GPU_TILE_SIZE);
 
+        let mut on_demand_mask_tile_staging: Vec<u8> = Vec::new();
         for tile_y in start_tile_y..end_tile_y {
             let band_y_start = (tile_y * GPU_TILE_SIZE).max(bounds.y);
             let band_y_end = ((tile_y + 1) * GPU_TILE_SIZE)
@@ -372,35 +393,76 @@ impl GpuProcessor {
                             input_x_start, input_y_start, input_width, input_height, width, height
                         )
                     })?;
-                    for (layer, mask_bitmap) in request
-                        .mask_bitmaps
-                        .iter()
-                        .take(mask_plan.upload_layers as usize)
-                        .enumerate()
-                    {
-                        queue.write_texture(
-                            wgpu::TexelCopyTextureInfo {
-                                texture: mask_texture,
-                                mip_level: 0,
-                                origin: wgpu::Origin3d {
-                                    x: 0,
-                                    y: 0,
-                                    z: layer as u32,
-                                },
-                                aspect: wgpu::TextureAspect::All,
-                            },
-                            mask_bitmap.as_raw(),
-                            wgpu::TexelCopyBufferLayout {
-                                offset: upload.source_offset_bytes,
-                                bytes_per_row: Some(upload.bytes_per_row),
-                                rows_per_image: Some(upload.rows_per_image),
-                            },
-                            wgpu::Extent3d {
-                                width: upload.width,
-                                height: upload.height,
-                                depth_or_array_layers: 1,
-                            },
-                        );
+                    match request.mask_layers {
+                        MaskLayerProvider::CachedFull(bitmaps) => {
+                            for (layer, mask_bitmap) in bitmaps
+                                .iter()
+                                .take(mask_plan.upload_layers as usize)
+                                .enumerate()
+                            {
+                                queue.write_texture(
+                                    wgpu::TexelCopyTextureInfo {
+                                        texture: mask_texture,
+                                        mip_level: 0,
+                                        origin: wgpu::Origin3d {
+                                            x: 0,
+                                            y: 0,
+                                            z: layer as u32,
+                                        },
+                                        aspect: wgpu::TextureAspect::All,
+                                    },
+                                    mask_bitmap.as_raw(),
+                                    wgpu::TexelCopyBufferLayout {
+                                        offset: upload.source_offset_bytes,
+                                        bytes_per_row: Some(upload.bytes_per_row),
+                                        rows_per_image: Some(upload.rows_per_image),
+                                    },
+                                    wgpu::Extent3d {
+                                        width: upload.width,
+                                        height: upload.height,
+                                        depth_or_array_layers: 1,
+                                    },
+                                );
+                            }
+                        }
+                        MaskLayerProvider::OnDemandTiled(layers) => {
+                            for (layer, prepared) in layers
+                                .iter()
+                                .take(mask_plan.upload_layers as usize)
+                                .enumerate()
+                            {
+                                prepared.rasterize_tile_into(
+                                    input_x_start,
+                                    input_y_start,
+                                    input_width,
+                                    input_height,
+                                    &mut on_demand_mask_tile_staging,
+                                );
+                                queue.write_texture(
+                                    wgpu::TexelCopyTextureInfo {
+                                        texture: mask_texture,
+                                        mip_level: 0,
+                                        origin: wgpu::Origin3d {
+                                            x: 0,
+                                            y: 0,
+                                            z: layer as u32,
+                                        },
+                                        aspect: wgpu::TextureAspect::All,
+                                    },
+                                    &on_demand_mask_tile_staging,
+                                    wgpu::TexelCopyBufferLayout {
+                                        offset: 0,
+                                        bytes_per_row: Some(upload.width),
+                                        rows_per_image: Some(upload.height),
+                                    },
+                                    wgpu::Extent3d {
+                                        width: upload.width,
+                                        height: upload.height,
+                                        depth_or_array_layers: 1,
+                                    },
+                                );
+                            }
+                        }
                     }
                 }
 

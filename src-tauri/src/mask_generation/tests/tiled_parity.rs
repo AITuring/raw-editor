@@ -495,3 +495,210 @@ fn tiled_generation_routes_supported_nonempty_submasks() {
         &ai_depth, false, 9_504, 6_336
     ));
 }
+
+#[test]
+fn prepared_mask_layer_on_demand_tiles_match_full_frame_byte_for_byte() {
+    const WIDTH: u32 = 139;
+    const HEIGHT: u32 = 107;
+    const TILE: u32 = 41;
+    const SCALE: f32 = 1.0;
+    const CROP_OFFSET: (f32, f32) = (9.0, 5.0);
+
+    let source_image = DynamicImage::ImageRgb8(image::RgbImage::from_fn(160, 128, |x, y| {
+        image::Rgb([
+            ((x * 11 + y * 5) % 256) as u8,
+            ((x * 3 + y * 13) % 256) as u8,
+            ((x * 7 + y * 9) % 256) as u8,
+        ])
+    }));
+    let range_source = GeometryWarpSampler::new(
+        &source_image,
+        crate::image_processing::GeometryParams::default(),
+    );
+
+    let mask_def = MaskDefinition {
+        id: "on-demand-composite".to_string(),
+        name: "On-demand composite".to_string(),
+        visible: true,
+        invert: true,
+        opacity: 82.0,
+        adjustments: Value::Null,
+        sub_masks: vec![
+            test_sub_mask(
+                "radial",
+                serde_json::json!({
+                    "center": { "x": 64.0, "y": 51.0 },
+                    "radiusX": 46.0,
+                    "radiusY": 32.0,
+                    "feather": 35.0,
+                    "rotation": 0.35
+                }),
+                SubMaskMode::Additive,
+            ),
+            test_sub_mask(
+                "color",
+                serde_json::json!({
+                    "targetX": 52.0,
+                    "targetY": 44.0,
+                    "hueRange": 45.0,
+                    "satRange": 55.0,
+                    "lumRange": 50.0,
+                    "falloff": 25.0,
+                    "grow": 30.0,
+                    "feather": 40.0
+                }),
+                SubMaskMode::Additive,
+            ),
+            test_sub_mask(
+                "linear",
+                serde_json::json!({
+                    "start": { "x": 12.0, "y": 14.0 },
+                    "end": { "x": 118.0, "y": 90.0 }
+                }),
+                SubMaskMode::Subtractive,
+            ),
+        ],
+    };
+
+    let expected = generate_mask_bitmap(
+        &mask_def,
+        WIDTH,
+        HEIGHT,
+        SCALE,
+        CROP_OFFSET,
+        Some(&range_source),
+    )
+    .expect("full-frame mask reference");
+
+    let prepared = PreparedMaskLayer::prepare(
+        &mask_def,
+        WIDTH,
+        HEIGHT,
+        SCALE,
+        CROP_OFFSET,
+        Some(&range_source),
+    )
+    .expect("prepared on-demand mask layer");
+    assert_eq!(prepared.dimensions(), (WIDTH, HEIGHT));
+
+    let mut reconstructed = GrayImage::new(WIDTH, HEIGHT);
+    let mut staging = Vec::new();
+    let mut max_staging_capacity = 0usize;
+    for ty in (0..HEIGHT).step_by(TILE as usize) {
+        let th = (HEIGHT - ty).min(TILE);
+        for tx in (0..WIDTH).step_by(TILE as usize) {
+            let tw = (WIDTH - tx).min(TILE);
+            prepared.rasterize_tile_into(tx, ty, tw, th, &mut staging);
+            max_staging_capacity = max_staging_capacity.max(staging.capacity());
+            assert_eq!(staging.len(), (tw * th) as usize);
+            for row in 0..th {
+                for col in 0..tw {
+                    reconstructed.put_pixel(
+                        tx + col,
+                        ty + row,
+                        Luma([staging[(row * tw + col) as usize]]),
+                    );
+                }
+            }
+        }
+    }
+
+    assert!(
+        max_staging_capacity <= (TILE * TILE) as usize,
+        "staging buffer must stay bounded to one tile: {max_staging_capacity}"
+    );
+    assert_eq!(
+        reconstructed.as_raw(),
+        expected.as_raw(),
+        "PreparedMaskLayer::rasterize_tile_into must match full-frame generate_mask_bitmap byte-for-byte"
+    );
+}
+
+#[test]
+fn native_resolution_ai_mask_upsamples_smoothly_and_preserves_legacy_rredits_compatibility() {
+    // 1. Native-resolution 32x24 mask representing a 160x120 logical canvas.
+    let native_mask = GrayImage::from_fn(32, 24, |x, y| Luma([((x * 7 + y * 5) % 256) as u8]));
+    let native_data_url = grayscale_png_data_url(&native_mask);
+    let native_def = MaskDefinition {
+        id: "native-ai".to_string(),
+        name: "Native AI".to_string(),
+        visible: true,
+        invert: false,
+        opacity: 100.0,
+        adjustments: Value::Null,
+        sub_masks: vec![test_sub_mask(
+            "ai-foreground",
+            serde_json::json!({
+                "maskDataBase64": native_data_url,
+                "sourceWidth": 160,
+                "sourceHeight": 120,
+                "rotation": 9.0,
+                "flipHorizontal": true,
+                "orientationSteps": 1,
+                "grow": 25.0,
+                "feather": 30.0
+            }),
+            SubMaskMode::Additive,
+        )],
+    };
+
+    // Output dimensions after 90-degree rotation of 160x120 -> 120x160.
+    let expected = generate_mask_bitmap(&native_def, 120, 160, 1.0, (0.0, 0.0), None)
+        .expect("full-frame native AI mask");
+    assert!(
+        expected.pixels().any(|p| p[0] > 0) && expected.pixels().any(|p| p[0] < 255),
+        "upsampled native AI mask must contain non-trivial gradient coverage"
+    );
+
+    let prepared = PreparedMaskLayer::prepare(&native_def, 120, 160, 1.0, (0.0, 0.0), None)
+        .expect("prepared native AI mask layer");
+    let mut reconstructed = GrayImage::new(120, 160);
+    let mut staging = Vec::new();
+    for ty in (0..160u32).step_by(43) {
+        let th = (160 - ty).min(43);
+        for tx in (0..120u32).step_by(43) {
+            let tw = (120 - tx).min(43);
+            prepared.rasterize_tile_into(tx, ty, tw, th, &mut staging);
+            for r in 0..th {
+                for c in 0..tw {
+                    reconstructed.put_pixel(tx + c, ty + r, Luma([staging[(r * tw + c) as usize]]));
+                }
+            }
+        }
+    }
+    assert_eq!(
+        reconstructed.as_raw(),
+        expected.as_raw(),
+        "tiled PreparedMaskLayer must match full-frame native AI mask byte-for-byte"
+    );
+
+    // 2. Legacy .rredits mask WITHOUT sourceWidth/sourceHeight keeps 1:1 bitmap mapping.
+    let legacy_mask = GrayImage::from_fn(24, 16, |x, y| {
+        Luma([if x < 12 { 220 } else { 40 + y as u8 }])
+    });
+    // `test_sub_mask` defaults to an inverted 63% sub-mask; use identity
+    // composition so the output exposes the raw 1:1 bitmap mapping.
+    let mut legacy_sub_mask = test_sub_mask(
+        "ai-sky",
+        serde_json::json!({
+            "maskDataBase64": grayscale_png_data_url(&legacy_mask),
+            "grow": 0.0,
+            "feather": 0.0
+        }),
+        SubMaskMode::Additive,
+    );
+    legacy_sub_mask.invert = false;
+    legacy_sub_mask.opacity = 100.0;
+    let legacy_def = MaskDefinition {
+        id: "legacy-ai".to_string(),
+        name: "Legacy AI".to_string(),
+        visible: true,
+        invert: false,
+        opacity: 100.0,
+        adjustments: Value::Null,
+        sub_masks: vec![legacy_sub_mask],
+    };
+    let legacy_out = generate_mask_bitmap(&legacy_def, 24, 16, 1.0, (0.0, 0.0), None)
+        .expect("legacy full-res AI mask");
+    assert_eq!(legacy_out.as_raw(), legacy_mask.as_raw());
+}

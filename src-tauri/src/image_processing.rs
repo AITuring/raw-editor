@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::AppState;
 pub use crate::gpu_processing::{
-    RenderRequest, get_or_init_gpu_context, process_and_get_dynamic_image,
+    MaskLayerProvider, RenderRequest, get_or_init_gpu_context, process_and_get_dynamic_image,
     process_and_get_dynamic_image_with_analytics,
 };
 #[cfg(test)]
@@ -94,8 +94,8 @@ mod geometry_warp_rows;
 
 #[cfg(test)]
 use geometry_warp_rows::GeometryOrthogonalTransform;
-pub use geometry_warp_rows::GeometryWarpRows;
 use geometry_warp_rows::resolve_geometry_crop_rect;
+pub use geometry_warp_rows::{CompositeGeometryRows, GeometryWarpRows};
 
 mod geometry_ops;
 

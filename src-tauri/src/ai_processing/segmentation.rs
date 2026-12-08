@@ -7,7 +7,6 @@ use anyhow::Result;
 use image::DynamicImage;
 use image::GenericImageView;
 use image::GrayImage;
-use image::imageops;
 use image::imageops::FilterType;
 use ndarray::Array;
 use ort::session::Session;
@@ -20,8 +19,6 @@ pub fn run_sky_seg_model(
     image: &DynamicImage,
     sky_seg_session: &Mutex<Session>,
 ) -> Result<GrayImage> {
-    let (orig_width, orig_height) = image.dimensions();
-
     let resized_image = image.resize(SKYSEG_INPUT_SIZE, SKYSEG_INPUT_SIZE, FilterType::Triangle);
     let (resized_w, resized_h) = resized_image.dimensions();
     let resized_rgb = resized_image.into_rgb8();
@@ -92,17 +89,13 @@ pub fn run_sky_seg_model(
     let cropped_mask = GrayImage::from_raw(resized_w, resized_h, cropped_mask_data)
         .ok_or_else(|| anyhow::anyhow!("Failed to create mask from Sky Segmentation output"))?;
 
-    let final_mask = imageops::resize(&cropped_mask, orig_width, orig_height, FilterType::Triangle);
-
-    Ok(final_mask)
+    Ok(cropped_mask)
 }
 
 pub fn run_u2netp_model(
     image: &DynamicImage,
     u2netp_session: &Mutex<Session>,
 ) -> Result<GrayImage> {
-    let (orig_width, orig_height) = image.dimensions();
-
     let resized_image = image.resize(U2NETP_INPUT_SIZE, U2NETP_INPUT_SIZE, FilterType::Triangle);
     let (resized_w, resized_h) = resized_image.dimensions();
     let resized_rgb = resized_image.into_rgb8();
@@ -173,9 +166,7 @@ pub fn run_u2netp_model(
     let cropped_mask = GrayImage::from_raw(resized_w, resized_h, cropped_mask_data)
         .ok_or_else(|| anyhow::anyhow!("Failed to create mask from U-2-Netp output"))?;
 
-    let final_mask = imageops::resize(&cropped_mask, orig_width, orig_height, FilterType::Triangle);
-
-    Ok(final_mask)
+    Ok(cropped_mask)
 }
 
 pub fn run_depth_anything_model(

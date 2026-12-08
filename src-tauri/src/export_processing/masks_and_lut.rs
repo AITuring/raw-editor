@@ -6,6 +6,7 @@ use crate::apply_all_transformations;
 use crate::cache_utils::calculate_full_job_hash;
 use crate::image_processing::AllAdjustments;
 use crate::image_processing::GpuContext;
+use crate::image_processing::MaskLayerProvider;
 use crate::image_processing::RenderRequest;
 use crate::image_processing::get_all_adjustments_from_json;
 use crate::image_processing::get_geometry_params_from_json;
@@ -127,7 +128,7 @@ pub(super) fn export_masks_for_image(
                 unique_hash,
                 RenderRequest {
                     adjustments: single_adjustments,
-                    mask_bitmaps: &single_bitmaps,
+                    mask_layers: MaskLayerProvider::CachedFull(&single_bitmaps),
                     lut: lut.clone(),
                     roi: None,
                 },
@@ -228,7 +229,7 @@ pub(super) fn export_adjustments_as_lut(
         unique_hash,
         RenderRequest {
             adjustments: all_adjustments,
-            mask_bitmaps: &[],
+            mask_layers: MaskLayerProvider::empty(),
             lut,
             roi: None,
         },

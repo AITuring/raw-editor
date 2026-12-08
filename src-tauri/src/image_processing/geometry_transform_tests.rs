@@ -1206,3 +1206,125 @@ fn geometry_warp_rows_identity_orthogonal_matches_materialized_with_zero_checkpo
         }
     }
 }
+
+#[test]
+fn composite_geometry_rows_pure_fine_rotation_matches_imageproc_and_preserves_transparent_edges() {
+    let source = coordinate_gradient(47, 33);
+    let cases = [
+        (0u8, false, false, 11.5_f32, serde_json::Value::Null),
+        (1u8, true, false, -7.25_f32, serde_json::Value::Null),
+        (2u8, false, true, 14.0_f32, serde_json::Value::Null),
+        (
+            3u8,
+            true,
+            true,
+            -9.5_f32,
+            serde_json::json!({ "unit": "px", "x": 3.0, "y": 4.0, "width": 25.0, "height": 35.0 }),
+        ),
+    ];
+
+    for (steps, flip_h, flip_v, degrees, crop) in cases {
+        let composite = CompositeGeometryRows::new_borrowed(
+            &source,
+            GeometryParams::default(),
+            steps,
+            flip_h,
+            flip_v,
+            degrees,
+            &crop,
+        );
+        assert_eq!(composite.checkpoint_bytes(), 0);
+        assert_eq!(composite.max_band_scratch_bytes(64), 0);
+
+        let oriented = apply_coarse_rotation(&source, steps);
+        let flipped = apply_flip(oriented, flip_h, flip_v);
+        let rotated = apply_rotation(flipped, degrees);
+        let expected = if crop.is_null() {
+            rotated.into_owned().to_rgba32f()
+        } else {
+            apply_crop(rotated, &crop).into_owned().to_rgba32f()
+        };
+
+        let materialized = composite.materialize().to_rgba32f();
+        assert_eq!(materialized.dimensions(), expected.dimensions());
+
+        let mut max_err = 0.0_f32;
+        for (&a, &b) in materialized.as_raw().iter().zip(expected.as_raw().iter()) {
+            max_err = max_err.max((a - b).abs());
+        }
+        assert!(
+            max_err < 1e-4,
+            "pure fine rotation diverged from imageproc reference for steps={steps} flip=({flip_h},{flip_v}) deg={degrees}: max_err={max_err}"
+        );
+
+        // Verify transparent corner preservation on uncropped rotations.
+        if crop.is_null() {
+            assert_eq!(materialized.get_pixel(0, 0).0, [0.0, 0.0, 0.0, 0.0]);
+        }
+
+        // Verify streamed f16 band output matches materialized preview bit-for-bit.
+        let (w, h) = composite.dimensions();
+        let stride = w as usize * 4;
+        let mut band = vec![half::f16::ZERO; stride * h as usize];
+        composite
+            .write_rgba16f_band(0, h, stride, &mut band)
+            .expect("composite fine rotation band write");
+        for (actual, &exp) in band.iter().zip(materialized.as_raw().iter()) {
+            assert_eq!(
+                actual.to_bits(),
+                half::f16::from_f32(exp).to_bits(),
+                "composite band diverged from materialized output"
+            );
+        }
+    }
+}
+
+#[test]
+fn composite_geometry_rows_warped_fine_rotation_matches_preview_and_keeps_transparent_corners() {
+    let source = DynamicImage::ImageRgb16(coordinate_gradient(61, 43).to_rgb16());
+    let adjustments = serde_json::json!({
+        "transformDistortion": 14.0,
+        "transformVertical": 12.0,
+        "transformHorizontal": -8.0,
+        "orientationSteps": 1,
+        "flipHorizontal": true,
+        "rotation": 9.5,
+        "sectionVisibility": { "geometry": true, "optics": true }
+    });
+    let params = get_geometry_params_from_json(&adjustments);
+    let composite = CompositeGeometryRows::new_borrowed(
+        &source,
+        params,
+        1,
+        true,
+        false,
+        9.5,
+        &serde_json::Value::Null,
+    );
+    assert_eq!(composite.context.source.conversion_bytes(), 0);
+    assert_eq!(composite.checkpoint_bytes(), 0);
+
+    let (preview, offset) =
+        crate::adjustment_utils::apply_all_transformations(&source, &adjustments);
+    assert_eq!(offset, (0.0, 0.0));
+    let preview_rgba = preview.to_rgba32f();
+    assert_eq!(composite.dimensions(), preview_rgba.dimensions());
+    // Blank corner outside rotated+warped image stays transparent.
+    assert_eq!(preview_rgba.get_pixel(0, 0).0, [0.0, 0.0, 0.0, 0.0]);
+    // Interior pixel remains opaque.
+    assert!(preview_rgba.get_pixel(21, 30).0[3] > 0.99);
+
+    let (w, h) = composite.dimensions();
+    let stride = w as usize * 4;
+    let mut band = vec![half::f16::ZERO; stride * h as usize];
+    composite
+        .write_rgba16f_band(0, h, stride, &mut band)
+        .expect("write warped+rotated band");
+    for (actual, &exp) in band.iter().zip(preview_rgba.as_raw().iter()) {
+        assert_eq!(
+            actual.to_bits(),
+            half::f16::from_f32(exp).to_bits(),
+            "streamed export band must match preview bit-for-bit"
+        );
+    }
+}

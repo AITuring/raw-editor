@@ -63,7 +63,7 @@ pub async fn load_image(
         *state.original_image.lock().unwrap() = None;
         *state.cached_preview.lock().unwrap() = None;
         *state.gpu_image_cache.lock().unwrap() = None;
-        *state.full_warped_cache.lock().unwrap() = None;
+        *state.ai_warped_preview_cache.lock().unwrap() = None;
         *state.full_transformed_cache.lock().unwrap() = None;
 
         state.mask_cache.lock().unwrap().clear();

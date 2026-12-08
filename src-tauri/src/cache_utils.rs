@@ -17,10 +17,29 @@ pub const LUT_CACHE_MAX_ENTRIES: usize = 8;
 pub const LUT_CACHE_MAX_BYTES: usize = 64 * MIB;
 pub const MASK_CACHE_MAX_ENTRIES: usize = 32;
 pub const MASK_CACHE_MAX_BYTES: usize = 128 * MIB;
+pub const PATCH_CACHE_MAX_ENTRIES: usize = 128;
+pub const PATCH_CACHE_MAX_BYTES: usize = 64 * MIB;
 pub const GEOMETRY_CACHE_MAX_ENTRIES: usize = 6;
 pub const GEOMETRY_CACHE_MAX_BYTES: usize = 96 * MIB;
 pub const THUMBNAIL_GEOMETRY_CACHE_MAX_ENTRIES: usize = 30;
 pub const THUMBNAIL_GEOMETRY_CACHE_MAX_BYTES: usize = 128 * MIB;
+
+pub fn estimate_json_value_bytes(value: &serde_json::Value) -> usize {
+    match value {
+        serde_json::Value::Null | serde_json::Value::Bool(_) => 16,
+        serde_json::Value::Number(_) => 24,
+        serde_json::Value::String(s) => 24 + s.len(),
+        serde_json::Value::Array(items) => {
+            24 + items.iter().map(estimate_json_value_bytes).sum::<usize>()
+        }
+        serde_json::Value::Object(map) => {
+            48 + map
+                .iter()
+                .map(|(k, v)| 24 + k.len() + estimate_json_value_bytes(v))
+                .sum::<usize>()
+        }
+    }
+}
 
 pub fn is_section_visible_with_legacy(
     adjustments: &serde_json::Value,
@@ -551,7 +570,7 @@ pub fn clear_image_caches(state: tauri::State<AppState>) {
     if let Ok(mut preview_cache) = state.cached_preview.lock() {
         *preview_cache = None;
     }
-    if let Ok(mut warped_cache) = state.full_warped_cache.lock() {
+    if let Ok(mut warped_cache) = state.ai_warped_preview_cache.lock() {
         *warped_cache = None;
     }
     if let Ok(mut transformed_cache) = state.full_transformed_cache.lock() {

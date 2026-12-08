@@ -94,7 +94,7 @@ pub(super) fn supports_streaming_export(
 ) -> bool {
     matches!(
         output_format.to_ascii_lowercase().as_str(),
-        "jpg" | "jpeg" | "png" | "tif" | "tiff"
+        "jpg" | "jpeg" | "png" | "tif" | "tiff" | "webp"
     )
 }
 

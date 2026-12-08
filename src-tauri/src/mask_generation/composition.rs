@@ -384,17 +384,156 @@ pub(super) fn apply_sub_mask_modifiers(bitmap: &mut GrayImage, sub_mask: &SubMas
 }
 
 pub(super) fn apply_sub_mask_modifiers_to_pixels(pixels: &mut [u8], sub_mask: &SubMask) {
-    if sub_mask.invert {
+    apply_sub_mask_modifiers_params(pixels, sub_mask.invert, sub_mask.opacity);
+}
+
+fn apply_sub_mask_modifiers_params(pixels: &mut [u8], invert: bool, opacity: f32) {
+    if invert {
         for pixel in pixels.iter_mut() {
             *pixel = 255 - *pixel;
         }
     }
 
-    let opacity_multiplier = (sub_mask.opacity / 100.0).clamp(0.0, 1.0);
+    let opacity_multiplier = (opacity / 100.0).clamp(0.0, 1.0);
     if opacity_multiplier < 1.0 {
         for pixel in pixels {
             *pixel = (*pixel as f32 * opacity_multiplier) as u8;
         }
+    }
+}
+
+pub(super) struct PreparedSubMask {
+    rasterizer: TiledSubMaskRasterizer,
+    halo: u32,
+    mode: SubMaskMode,
+    invert: bool,
+    opacity: f32,
+}
+
+/// Pre-parsed mask layer that rasterizes any `(tile_x, tile_y, tile_w, tile_h)` GPU input tile
+/// directly into a caller-owned staging buffer without allocating a full-frame mask bitmap.
+pub struct PreparedMaskLayer<'a> {
+    width: u32,
+    height: u32,
+    scale: f32,
+    crop_offset: (f32, f32),
+    invert: bool,
+    opacity: f32,
+    sub_masks: Vec<PreparedSubMask>,
+    range_source: Option<&'a dyn RangeMaskSource>,
+}
+
+impl<'a> PreparedMaskLayer<'a> {
+    pub fn prepare(
+        mask_def: &MaskDefinition,
+        width: u32,
+        height: u32,
+        scale: f32,
+        crop_offset: (f32, f32),
+        range_source: Option<&'a dyn RangeMaskSource>,
+    ) -> Option<Self> {
+        if !mask_def.visible || mask_def.sub_masks.is_empty() {
+            return None;
+        }
+        let mut sub_masks = Vec::with_capacity(mask_def.sub_masks.len());
+        for sub_mask in &mask_def.sub_masks {
+            if !sub_mask.visible {
+                continue;
+            }
+            if sub_masks.is_empty() && sub_mask.mode != SubMaskMode::Additive {
+                continue;
+            }
+            let Some(rasterizer) = TiledSubMaskRasterizer::new(sub_mask) else {
+                continue;
+            };
+            if !rasterizer.is_ready(range_source) {
+                continue;
+            }
+            let halo = rasterizer.halo(width, height);
+            sub_masks.push(PreparedSubMask {
+                rasterizer,
+                halo,
+                mode: sub_mask.mode,
+                invert: sub_mask.invert,
+                opacity: sub_mask.opacity,
+            });
+        }
+        Some(Self {
+            width,
+            height,
+            scale,
+            crop_offset,
+            invert: mask_def.invert,
+            opacity: mask_def.opacity,
+            sub_masks,
+            range_source,
+        })
+    }
+
+    pub fn dimensions(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    /// Rasterizes one tile `[tile_x..tile_x+tile_width, tile_y..tile_y+tile_height]` into `dst`,
+    /// reusing `dst`'s existing capacity so peak CPU mask RAM stays bounded to one GPU tile.
+    pub fn rasterize_tile_into(
+        &self,
+        tile_x: u32,
+        tile_y: u32,
+        tile_width: u32,
+        tile_height: u32,
+        dst: &mut Vec<u8>,
+    ) {
+        let pixel_count = (tile_width as usize).saturating_mul(tile_height as usize);
+        dst.clear();
+        dst.resize(pixel_count, 0);
+        if pixel_count == 0 {
+            return;
+        }
+
+        let tw = tile_width as usize;
+        for sub in &self.sub_masks {
+            let expanded_x = tile_x.saturating_sub(sub.halo);
+            let expanded_y = tile_y.saturating_sub(sub.halo);
+            let expanded_right = tile_x
+                .saturating_add(tile_width)
+                .saturating_add(sub.halo)
+                .min(self.width);
+            let expanded_bottom = tile_y
+                .saturating_add(tile_height)
+                .saturating_add(sub.halo)
+                .min(self.height);
+            let expanded_width = expanded_right.saturating_sub(expanded_x);
+            let expanded_height = expanded_bottom.saturating_sub(expanded_y);
+            if expanded_width == 0 || expanded_height == 0 {
+                continue;
+            }
+            let Some(mut tile) = sub.rasterizer.rasterize(
+                expanded_width,
+                expanded_height,
+                self.scale,
+                self.crop_offset,
+                (expanded_x, expanded_y),
+                self.range_source,
+            ) else {
+                continue;
+            };
+            sub.rasterizer
+                .apply_cross_pixel_filters(&mut tile, self.width, self.height);
+
+            let src_x = (tile_x - expanded_x) as usize;
+            let src_y = (tile_y - expanded_y) as usize;
+            let src_w = expanded_width as usize;
+            for row in 0..tile_height as usize {
+                let dst_start = row * tw;
+                let src_start = (src_y + row) * src_w + src_x;
+                let src_slice = &mut tile.as_mut()[src_start..src_start + tw];
+                apply_sub_mask_modifiers_params(src_slice, sub.invert, sub.opacity);
+                composite_mask_pixels(&mut dst[dst_start..dst_start + tw], src_slice, sub.mode);
+            }
+        }
+
+        apply_sub_mask_modifiers_params(dst, self.invert, self.opacity);
     }
 }
 

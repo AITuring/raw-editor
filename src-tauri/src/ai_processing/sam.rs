@@ -130,6 +130,20 @@ pub fn generate_image_embeddings(
     })
 }
 
+/// Bounds SAM decoder output dimensions to at most `SAM_INPUT_SIZE` (1024px) on the
+/// long side while preserving aspect ratio so the decoder and EDT refinement never
+/// materialize a full 60MP (~1.32 GB) mask tensor.
+pub(crate) fn sam_bounded_decoder_dimensions(orig_width: u32, orig_height: u32) -> (u32, u32) {
+    let long_side = orig_width.max(orig_height).max(1);
+    if long_side <= SAM_INPUT_SIZE {
+        return (orig_width.max(1), orig_height.max(1));
+    }
+    let scale = SAM_INPUT_SIZE as f64 / long_side as f64;
+    let dec_w = ((orig_width as f64 * scale).round() as u32).clamp(1, SAM_INPUT_SIZE);
+    let dec_h = ((orig_height as f64 * scale).round() as u32).clamp(1, SAM_INPUT_SIZE);
+    (dec_w, dec_h)
+}
+
 pub fn run_sam_decoder(
     decoder: &Mutex<Session>,
     embeddings: &ImageEmbeddings,
@@ -137,8 +151,10 @@ pub fn run_sam_decoder(
     end_point: (f64, f64),
 ) -> Result<GrayImage> {
     let (orig_width, orig_height) = embeddings.original_size;
-    let long_side = orig_width.max(orig_height) as f64;
+    let (dec_width, dec_height) = sam_bounded_decoder_dimensions(orig_width, orig_height);
+    let long_side = orig_width.max(orig_height).max(1) as f64;
     let scale = SAM_INPUT_SIZE as f64 / long_side;
+    let dec_scale = SAM_INPUT_SIZE as f64 / dec_width.max(dec_height).max(1) as f64;
 
     let iters = 2;
 
@@ -168,7 +184,7 @@ pub fn run_sam_decoder(
     let mut has_mask_input = 0.0f32;
 
     let orig_im_size =
-        Array::from_shape_vec((2,), vec![orig_height as f32, orig_width as f32])?.into_dyn();
+        Array::from_shape_vec((2,), vec![dec_height as f32, dec_width as f32])?.into_dyn();
 
     let mut final_mask_data: Vec<u8> = Vec::new();
     let mut final_w = 0;
@@ -303,13 +319,25 @@ pub fn run_sam_decoder(
         point_coords.clear();
         point_labels.clear();
 
-        point_coords.push(((pos_x as f64 * scale) as f32, (pos_y as f64 * scale) as f32));
+        point_coords.push((
+            (pos_x as f64 * dec_scale) as f32,
+            (pos_y as f64 * dec_scale) as f32,
+        ));
         point_labels.push(1.0);
-        point_coords.push(((neg_x as f64 * scale) as f32, (neg_y as f64 * scale) as f32));
+        point_coords.push((
+            (neg_x as f64 * dec_scale) as f32,
+            (neg_y as f64 * dec_scale) as f32,
+        ));
         point_labels.push(0.0);
-        point_coords.push(((min_x as f64 * scale) as f32, (min_y as f64 * scale) as f32));
+        point_coords.push((
+            (min_x as f64 * dec_scale) as f32,
+            (min_y as f64 * dec_scale) as f32,
+        ));
         point_labels.push(2.0);
-        point_coords.push(((max_x as f64 * scale) as f32, (max_y as f64 * scale) as f32));
+        point_coords.push((
+            (max_x as f64 * dec_scale) as f32,
+            (max_y as f64 * dec_scale) as f32,
+        ));
         point_labels.push(3.0);
 
         let mut gaus_dt = vec![0.0f32; area];
@@ -359,4 +387,19 @@ pub fn run_sam_decoder(
     let feathered_mask = image::imageops::blur(&gray_mask, 2.0);
 
     Ok(feathered_mask)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sam_bounded_decoder_dimensions;
+
+    #[test]
+    fn sam_bounded_decoder_dimensions_eliminates_60mp_spike() {
+        assert_eq!(sam_bounded_decoder_dimensions(9_504, 6_336), (1024, 683));
+        assert_eq!(sam_bounded_decoder_dimensions(6_336, 9_504), (683, 1024));
+        assert_eq!(sam_bounded_decoder_dimensions(1024, 768), (1024, 768));
+        assert_eq!(sam_bounded_decoder_dimensions(640, 480), (640, 480));
+        let (w, h) = sam_bounded_decoder_dimensions(9_504, 6_336);
+        assert!((w as usize) * (h as usize) < 750_000);
+    }
 }

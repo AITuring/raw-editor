@@ -1,16 +1,16 @@
 use image::DynamicImage;
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 use crate::app_state::AppState;
+use crate::cache_utils::{BudgetedCache, estimate_json_value_bytes};
 use crate::image_processing::{
-    Crop, IntoCowImage, apply_coarse_rotation, apply_crop, apply_flip, apply_geometry_warp,
-    apply_rotation,
+    CompositeGeometryRows, Crop, IntoCowImage, apply_coarse_rotation, apply_crop, apply_flip,
+    apply_geometry_warp, apply_rotation, get_geometry_params_from_json,
 };
 
 pub fn hydrate_sub_masks(
     sub_masks: &mut Vec<serde_json::Value>,
-    cache: &mut HashMap<String, serde_json::Value>,
+    cache: &mut BudgetedCache<String, serde_json::Value>,
 ) {
     for sub_mask in sub_masks {
         let id = sub_mask
@@ -32,11 +32,9 @@ pub fn hydrate_sub_masks(
                 if params.contains_key(key) {
                     let val = params.get(key).unwrap();
                     if !val.is_null() {
-                        cache.insert(id.clone(), val.clone());
-                    } else {
-                        if let Some(cached_data) = cache.get(&id) {
-                            params.insert(key.to_string(), cached_data.clone());
-                        }
+                        cache.insert(id.clone(), val.clone(), estimate_json_value_bytes(val));
+                    } else if let Some(cached_data) = cache.get(&id) {
+                        params.insert(key.to_string(), cached_data.clone());
                     }
                 }
             }
@@ -71,12 +69,10 @@ pub fn hydrate_adjustments(state: &tauri::State<AppState>, adjustments: &mut ser
 
                 if has_data {
                     if let Some(data) = patch.get("patchData") {
-                        cache.insert(id.clone(), data.clone());
+                        cache.insert(id.clone(), data.clone(), estimate_json_value_bytes(data));
                     }
-                } else {
-                    if let Some(cached_data) = cache.get(&id) {
-                        patch["patchData"] = cached_data.clone();
-                    }
+                } else if let Some(cached_data) = cache.get(&id) {
+                    patch["patchData"] = cached_data.clone();
                 }
             }
 
@@ -104,23 +100,46 @@ pub fn apply_all_transformations<'a, I: IntoCowImage<'a>>(
 ) -> (Cow<'a, DynamicImage>, (f32, f32)) {
     let start_time = std::time::Instant::now();
     let image = image.into_cow();
-    let warped_image = apply_geometry_warp(image, adjustments);
-    let blurred_image = crate::lens_blur::apply_lens_blur(warped_image, adjustments);
 
     let orientation_steps = adjustments["orientationSteps"].as_u64().unwrap_or(0) as u8;
     let rotation_degrees = adjustments["rotation"].as_f64().unwrap_or(0.0) as f32;
     let flip_horizontal = adjustments["flipHorizontal"].as_bool().unwrap_or(false);
     let flip_vertical = adjustments["flipVertical"].as_bool().unwrap_or(false);
+    let lens_blur_enabled = adjustments["lensBlurEnabled"].as_bool().unwrap_or(false);
+    let crop_data: Option<Crop> = serde_json::from_value(adjustments["crop"].clone()).ok();
+    let crop_json = serde_json::to_value(crop_data).unwrap_or(serde_json::Value::Null);
+    let unscaled_crop_offset = crop_data.map_or((0.0, 0.0), |c| (c.x as f32, c.y as f32));
+
+    // When fine rotation is active and lens blur is disabled, collapse geometry warp,
+    // coarse rotation, flip, fine rotation, and crop into one single-pass composite
+    // resampling kernel shared with full-resolution export.
+    if !lens_blur_enabled && rotation_degrees % 360.0 != 0.0 {
+        let geometry_params = get_geometry_params_from_json(adjustments);
+        let composite = CompositeGeometryRows::new_borrowed(
+            image.as_ref(),
+            geometry_params,
+            orientation_steps,
+            flip_horizontal,
+            flip_vertical,
+            rotation_degrees,
+            &crop_json,
+        );
+        let output = composite.materialize();
+        let total_duration = start_time.elapsed();
+        log::info!(
+            "apply_all_transformations (single-pass composite) took {:.2?}",
+            total_duration
+        );
+        return (Cow::Owned(output), unscaled_crop_offset);
+    }
+
+    let warped_image = apply_geometry_warp(image, adjustments);
+    let blurred_image = crate::lens_blur::apply_lens_blur(warped_image, adjustments);
 
     let coarse_rotated_image = apply_coarse_rotation(blurred_image, orientation_steps);
     let flipped_image = apply_flip(coarse_rotated_image, flip_horizontal, flip_vertical);
     let rotated_image = apply_rotation(flipped_image, rotation_degrees);
-
-    let crop_data: Option<Crop> = serde_json::from_value(adjustments["crop"].clone()).ok();
-    let crop_json = serde_json::to_value(crop_data).unwrap_or(serde_json::Value::Null);
     let cropped_image = apply_crop(rotated_image, &crop_json);
-
-    let unscaled_crop_offset = crop_data.map_or((0.0, 0.0), |c| (c.x as f32, c.y as f32));
 
     let total_duration = start_time.elapsed();
     log::info!("apply_all_transformations took {:.2?}", total_duration);
@@ -192,5 +211,36 @@ mod tests {
         assert_eq!(output.dimensions(), (5, 4));
         assert_eq!(offset, (2.0, 2.0));
         assert_ne!(output.to_rgba8(), identity_crop.to_rgba8());
+    }
+
+    #[test]
+    fn bounded_patch_cache_hydrates_and_enforces_byte_budget() {
+        let mut cache = BudgetedCache::new(16, 256);
+        let payload_a = "a".repeat(120);
+        let payload_b = "b".repeat(120);
+        let mut sub_masks = vec![
+            serde_json::json!({
+                "id": "sm-a",
+                "parameters": { "maskDataBase64": payload_a }
+            }),
+            serde_json::json!({
+                "id": "sm-b",
+                "parameters": { "maskDataBase64": payload_b }
+            }),
+        ];
+        hydrate_sub_masks(&mut sub_masks, &mut cache);
+        // Budget is 256 B; two ~144 B strings cannot coexist, so oldest ("sm-a") evicts.
+        assert!(cache.get("sm-b").is_some());
+        assert!(cache.get("sm-a").is_none());
+
+        let mut null_sub_masks = vec![serde_json::json!({
+            "id": "sm-b",
+            "parameters": { "maskDataBase64": null }
+        })];
+        hydrate_sub_masks(&mut null_sub_masks, &mut cache);
+        assert_eq!(
+            null_sub_masks[0]["parameters"]["maskDataBase64"].as_str(),
+            Some(payload_b.as_str())
+        );
     }
 }

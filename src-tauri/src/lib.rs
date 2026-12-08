@@ -53,7 +53,8 @@ pub use image_stack::source_lock_sidecar;
 #[cfg(test)]
 use preview_cache::transformed_image_into_arc;
 pub use preview_cache::{
-    TransformedPreview, generate_transformed_preview, get_cached_full_warped_image,
+    AI_WARPED_PROXY_MAX_EDGE, TransformedPreview, generate_transformed_preview,
+    get_cached_ai_warped_preview,
 };
 
 #[path = "lib/preview_worker.rs"]
@@ -86,7 +87,6 @@ mod window_state;
 
 use window_state::{available_monitor_bounds, saved_window_state_is_usable};
 
-use std::collections::HashMap;
 use std::io::Cursor;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -101,8 +101,8 @@ use tokio::sync::Mutex as TokioMutex;
 use crate::cache_utils::{
     BudgetedCache, DECODED_IMAGE_CACHE_MAX_BYTES, DecodedImageCache, GEOMETRY_CACHE_MAX_BYTES,
     GEOMETRY_CACHE_MAX_ENTRIES, LUT_CACHE_MAX_BYTES, LUT_CACHE_MAX_ENTRIES, MASK_CACHE_MAX_BYTES,
-    MASK_CACHE_MAX_ENTRIES, THUMBNAIL_GEOMETRY_CACHE_MAX_BYTES,
-    THUMBNAIL_GEOMETRY_CACHE_MAX_ENTRIES,
+    MASK_CACHE_MAX_ENTRIES, PATCH_CACHE_MAX_BYTES, PATCH_CACHE_MAX_ENTRIES,
+    THUMBNAIL_GEOMETRY_CACHE_MAX_BYTES, THUMBNAIL_GEOMETRY_CACHE_MAX_ENTRIES,
 };
 use crate::file_management::parse_virtual_path;
 use crate::image_processing::get_or_init_gpu_context;
@@ -576,7 +576,10 @@ pub fn run() {
                 MASK_CACHE_MAX_ENTRIES,
                 MASK_CACHE_MAX_BYTES,
             )),
-            patch_cache: Mutex::new(HashMap::new()),
+            patch_cache: Mutex::new(BudgetedCache::new(
+                PATCH_CACHE_MAX_ENTRIES,
+                PATCH_CACHE_MAX_BYTES,
+            )),
             geometry_cache: Mutex::new(BudgetedCache::new(
                 GEOMETRY_CACHE_MAX_ENTRIES,
                 GEOMETRY_CACHE_MAX_BYTES,
@@ -587,7 +590,7 @@ pub fn run() {
             )),
             lens_db: Mutex::new(None),
             load_image_generation: Arc::new(AtomicUsize::new(0)),
-            full_warped_cache: Mutex::new(None),
+            ai_warped_preview_cache: Mutex::new(None),
             full_transformed_cache: Mutex::new(None),
             decoded_image_cache: Mutex::new(DecodedImageCache::new(
                 5,

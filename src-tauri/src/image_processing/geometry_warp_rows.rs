@@ -502,3 +502,300 @@ pub(super) fn reverse_rgba16f_pixels(row: &mut [f16]) {
         }
     }
 }
+
+/// Single-pass composite geometry + orthogonal orientation + flip + fine rotation + crop
+/// row/band streamer for the full-resolution export and preview paths.
+///
+/// Evaluates `inverse(fine_rotation) -> inverse(flip) -> inverse(coarse_rotation) -> inverse(geometry_warp)`
+/// directly on the borrowed source pixels without staging a full-frame intermediate `Rgba32F`
+/// buffer or performing a second bilinear resampling pass.
+pub struct CompositeGeometryRows<'a> {
+    pub(super) context: GeometryWarpContext<'a>,
+    pub(super) transform: GeometryOrthogonalTransform,
+    pub(super) cos_theta: f32,
+    pub(super) sin_theta: f32,
+    pub(super) rot_cx: f32,
+    pub(super) rot_cy: f32,
+    pub(super) crop: GeometryCropRect,
+    pub(super) mask_crop_offset: (f32, f32),
+}
+
+impl<'a> CompositeGeometryRows<'a> {
+    pub fn new_borrowed(
+        image: &'a DynamicImage,
+        params: GeometryParams,
+        orientation_steps: u8,
+        flip_horizontal: bool,
+        flip_vertical: bool,
+        rotation_degrees: f32,
+        crop_value: &Value,
+    ) -> Self {
+        let (width, height) = image.dimensions();
+        let mask_crop_offset = serde_json::from_value::<Crop>(crop_value.clone())
+            .map(|crop| (crop.x as f32, crop.y as f32))
+            .unwrap_or((0.0, 0.0));
+        let context = GeometryWarpContext::new_borrowed(image, params);
+        let transform = GeometryOrthogonalTransform::new(
+            width,
+            height,
+            orientation_steps,
+            flip_horizontal,
+            flip_vertical,
+        );
+        let (rot_width, rot_height) = transform.dimensions();
+        let theta = rotation_degrees * std::f32::consts::PI / 180.0;
+        Self {
+            context,
+            transform,
+            cos_theta: theta.cos(),
+            sin_theta: theta.sin(),
+            rot_cx: rot_width as f32 / 2.0,
+            rot_cy: rot_height as f32 / 2.0,
+            crop: resolve_geometry_crop_rect(rot_width, rot_height, crop_value),
+            mask_crop_offset,
+        }
+    }
+
+    pub fn dimensions(&self) -> (u32, u32) {
+        (self.crop.width, self.crop.height)
+    }
+
+    pub fn crop_offset(&self) -> (f32, f32) {
+        self.mask_crop_offset
+    }
+
+    pub fn materialized_output_bytes(&self) -> usize {
+        (self.crop.width as usize)
+            .saturating_mul(self.crop.height as usize)
+            .saturating_mul(4)
+            .saturating_mul(size_of::<f32>())
+    }
+
+    pub fn checkpoint_bytes(&self) -> usize {
+        0
+    }
+
+    pub fn max_band_scratch_bytes(&self, _band_rows: u32) -> usize {
+        0
+    }
+
+    #[inline(always)]
+    fn sample_output_pixel(
+        &self,
+        sample_context: &super::GeometrySampleContext<'_>,
+        output_x: u32,
+        output_y: u32,
+        pixel: &mut [f32; 4],
+    ) {
+        *pixel = [0.0; 4];
+        let (rot_w, rot_h) = self.transform.dimensions();
+        if rot_w == 0 || rot_h == 0 {
+            return;
+        }
+        let dx = output_x as f32 - self.rot_cx;
+        let dy = output_y as f32 - self.rot_cy;
+        let rx = self.rot_cx + dx * self.cos_theta + dy * self.sin_theta;
+        let ry = self.rot_cy - dx * self.sin_theta + dy * self.cos_theta;
+
+        let rot_w_f = rot_w as f32;
+        let rot_h_f = rot_h as f32;
+        if !rx.is_finite()
+            || !ry.is_finite()
+            || rx <= -1.0
+            || ry <= -1.0
+            || rx >= rot_w_f
+            || ry >= rot_h_f
+        {
+            return;
+        }
+
+        let ux = if self.transform.flip_horizontal {
+            (rot_w_f - 1.0) - rx
+        } else {
+            rx
+        };
+        let uy = if self.transform.flip_vertical {
+            (rot_h_f - 1.0) - ry
+        } else {
+            ry
+        };
+
+        let src_w_f = self.transform.source_width as f32;
+        let src_h_f = self.transform.source_height as f32;
+        let (gx, gy) = match self.transform.orientation_steps {
+            1 => (uy, (src_h_f - 1.0) - ux),
+            2 => ((src_w_f - 1.0) - ux, (src_h_f - 1.0) - uy),
+            3 => ((src_w_f - 1.0) - uy, ux),
+            _ => (ux, uy),
+        };
+
+        if self.context.is_identity {
+            sample_rgba_bilinear_zero_border(sample_context, gx, gy, pixel);
+            return;
+        }
+
+        // Preserve smooth anti-aliased transparent borders around the rotated canvas.
+        let cov_x = if rx < 0.0 {
+            1.0 + rx
+        } else if rx > rot_w_f - 1.0 {
+            rot_w_f - rx
+        } else {
+            1.0
+        };
+        let cov_y = if ry < 0.0 {
+            1.0 + ry
+        } else if ry > rot_h_f - 1.0 {
+            rot_h_f - ry
+        } else {
+            1.0
+        };
+        let coverage = (cov_x * cov_y).clamp(0.0, 1.0);
+        if coverage <= 0.0 {
+            return;
+        }
+
+        let clamped_gx = gx.clamp(0.0, (src_w_f - 1.0).max(0.0));
+        let clamped_gy = gy.clamp(0.0, (src_h_f - 1.0).max(0.0));
+        let current_vec = self.context.origin_vec
+            + self.context.step_vec_x * clamped_gx
+            + self.context.step_vec_y * clamped_gy;
+        self.context
+            .sample_pixel(sample_context, current_vec, pixel);
+        if coverage < 1.0 {
+            for c in pixel.iter_mut() {
+                *c *= coverage;
+            }
+        }
+    }
+
+    pub fn write_rgba16f_row(&self, y: u32, output: &mut [f16]) -> Result<(), String> {
+        if y >= self.crop.height {
+            return Err(format!(
+                "Composite geometry output row {} is outside cropped height {}",
+                y, self.crop.height
+            ));
+        }
+        let width = self.crop.width as usize;
+        let samples = width.checked_mul(4).ok_or_else(|| {
+            "Composite geometry RGBA16F row exceeds the addressable buffer size".to_string()
+        })?;
+        if output.len() < samples {
+            return Err("Composite geometry RGBA16F row staging buffer is too small".to_string());
+        }
+
+        let sample_context = self.context.sample_context();
+        let output_y = self.crop.y + y;
+        for (x, output_pixel) in output[..samples].chunks_exact_mut(4).enumerate() {
+            let mut pixel = [0.0_f32; 4];
+            self.sample_output_pixel(
+                &sample_context,
+                self.crop.x + x as u32,
+                output_y,
+                &mut pixel,
+            );
+            for (dst, val) in output_pixel.iter_mut().zip(pixel) {
+                *dst = f16::from_f32(val);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn write_rgba16f_band(
+        &self,
+        y: u32,
+        rows: u32,
+        row_stride_samples: usize,
+        output: &mut [f16],
+    ) -> Result<(), String> {
+        if rows == 0 {
+            return Ok(());
+        }
+        if y >= self.crop.height || rows > self.crop.height - y {
+            return Err(format!(
+                "Composite geometry band y={} rows={} is outside cropped height {}",
+                y, rows, self.crop.height
+            ));
+        }
+        let row_samples = (self.crop.width as usize).checked_mul(4).ok_or_else(|| {
+            "Composite geometry output row exceeds the addressable buffer size".to_string()
+        })?;
+        if row_stride_samples < row_samples {
+            return Err("Composite geometry band stride is smaller than one RGBA row".to_string());
+        }
+        let output_samples = row_stride_samples
+            .checked_mul(rows as usize)
+            .ok_or_else(|| {
+                "Composite geometry output band exceeds the addressable buffer size".to_string()
+            })?;
+        if output.len() < output_samples {
+            return Err("Composite geometry band staging buffer is too small".to_string());
+        }
+
+        output[..output_samples]
+            .par_chunks_exact_mut(row_stride_samples)
+            .enumerate()
+            .try_for_each(|(row, dst)| self.write_rgba16f_row(y + row as u32, dst))
+    }
+
+    pub fn materialize(&self) -> DynamicImage {
+        let row_samples = self.crop.width as usize * 4;
+        let mut output = vec![0.0_f32; row_samples * self.crop.height as usize];
+        let sample_context = self.context.sample_context();
+        output
+            .par_chunks_exact_mut(row_samples)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let output_y = self.crop.y + y as u32;
+                for (x, dst_pixel) in row.chunks_exact_mut(4).enumerate() {
+                    let mut pixel = [0.0_f32; 4];
+                    self.sample_output_pixel(
+                        &sample_context,
+                        self.crop.x + x as u32,
+                        output_y,
+                        &mut pixel,
+                    );
+                    dst_pixel.copy_from_slice(&pixel);
+                }
+            });
+        DynamicImage::ImageRgba32F(
+            Rgba32FImage::from_vec(self.crop.width, self.crop.height, output)
+                .expect("composite geometry output dimensions must match the allocated buffer"),
+        )
+    }
+}
+
+#[inline(always)]
+fn sample_rgba_bilinear_zero_border(
+    source: &super::GeometrySampleContext<'_>,
+    x: f32,
+    y: f32,
+    pixel_out: &mut [f32; 4],
+) {
+    let w = source.src_width as isize;
+    let h = source.src_height as isize;
+    let x0 = x.floor() as isize;
+    let y0 = y.floor() as isize;
+    let wx = x - x0 as f32;
+    let wy = y - y0 as f32;
+    let inv_wx = 1.0 - wx;
+    let inv_wy = 1.0 - wy;
+
+    let weights = [
+        (x0, y0, inv_wx * inv_wy),
+        (x0 + 1, y0, wx * inv_wy),
+        (x0, y0 + 1, inv_wx * wy),
+        (x0 + 1, y0 + 1, wx * wy),
+    ];
+
+    let mut acc = [0.0_f32; 4];
+    for (cx, cy, weight) in weights {
+        if weight == 0.0 || cx < 0 || cy < 0 || cx >= w || cy >= h {
+            continue;
+        }
+        let idx = cy as usize * source.src_width + cx as usize;
+        for (channel, slot) in acc.iter_mut().enumerate() {
+            *slot += source.fetch(idx, channel) * weight;
+        }
+    }
+    *pixel_out = acc;
+}

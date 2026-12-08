@@ -18,6 +18,7 @@ use crate::crop_analysis::UprightAnalysis;
 use crate::crop_analysis::UprightMode;
 use crate::image_loader::composite_patches_on_image;
 use crate::image_processing::GeometryParams;
+use crate::image_processing::MaskLayerProvider;
 use crate::image_processing::RenderRequest;
 use crate::image_processing::apply_coarse_rotation;
 use crate::image_processing::apply_cpu_default_raw_processing;
@@ -162,7 +163,7 @@ pub(super) async fn generate_uncropped_preview(
             unique_hash,
             RenderRequest {
                 adjustments: uncropped_adjustments,
-                mask_bitmaps: &mask_bitmaps,
+                mask_layers: MaskLayerProvider::CachedFull(&mask_bitmaps),
                 lut,
                 roi: None,
             },
@@ -440,8 +441,6 @@ pub(super) async fn preview_geometry_transform(
                 get_all_adjustments_from_json(&temp_adjustments, is_raw, tm_override);
             let lut_path = temp_adjustments["lutPath"].as_str();
             let lut = lut_path.and_then(|p| lut_processing::get_or_load_lut(&state, p).ok());
-            let mask_bitmaps = Vec::new();
-
             let processed_base = process_and_get_dynamic_image(
                 &context,
                 &state,
@@ -449,7 +448,7 @@ pub(super) async fn preview_geometry_transform(
                 visual_hash,
                 RenderRequest {
                     adjustments: all_adjustments,
-                    mask_bitmaps: &mask_bitmaps,
+                    mask_layers: MaskLayerProvider::empty(),
                     lut,
                     roi: None,
                 },

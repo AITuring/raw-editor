@@ -133,3 +133,83 @@ fn bounded_webp_publish_preserves_permissions_and_cancel_keeps_target() {
     assert_eq!(should_continue, 0);
     assert!(callback_context.cancelled);
 }
+
+#[test]
+fn streaming_webp_picture_view_matches_reference_bytes_for_rgb_and_rgba_across_bands() {
+    assert_eq!(WEBP_IMPORT_BAND_ROWS, 64);
+    assert_eq!(WEBP_IMPORT_BAND_ROWS % 2, 0);
+    let directory = tempfile::tempdir().expect("temporary streaming WebP directory");
+    let cancellation_token = AtomicBool::new(false);
+
+    // Exercise both single-band odd dimensions (37x23) and multi-band odd height (129x131 = 64+64+3).
+    for (w, h) in [(37_u32, 23_u32), (129_u32, 131_u32)] {
+        let rgb = fixture_image(w, h);
+        let rgba = DynamicImage::ImageRgba8(RgbaImage::from_fn(w, h, |x, y| {
+            Rgba([
+                ((x * 17 + y * 3) % 256) as u8,
+                ((x * 5 + y * 13) % 256) as u8,
+                ((x * 11 + y * 7) % 256) as u8,
+                ((x * 19 + y * 23) % 256) as u8,
+            ])
+        }));
+
+        for (has_alpha, image) in [(false, &rgb), (true, &rgba)] {
+            for embed_icc in [false, true] {
+                let ref_path = directory
+                    .path()
+                    .join(format!("ref-{w}x{h}-a{has_alpha}-icc{embed_icc}.webp"));
+                save_webp_with_bounded_output_with_profile(
+                    image,
+                    &ref_path,
+                    85,
+                    embed_icc,
+                    &cancellation_token,
+                )
+                .expect("write reference bounded WebP");
+                let expected = fs::read(&ref_path).expect("read reference WebP");
+
+                let stream_path = directory
+                    .path()
+                    .join(format!("stream-{w}x{h}-a{has_alpha}-icc{embed_icc}.webp"));
+                let mut stream_file = fs::File::create(&stream_path).expect("create stream WebP");
+                let rgba_rows = image.to_rgba8();
+                let row_bytes = w as usize * 4;
+                encode_streaming_webp(
+                    &mut stream_file,
+                    &stream_path,
+                    w,
+                    h,
+                    85,
+                    embed_icc,
+                    has_alpha,
+                    &cancellation_token,
+                    |sink| {
+                        for row in rgba_rows.as_raw().chunks_exact(row_bytes) {
+                            sink(row)?;
+                        }
+                        Ok(())
+                    },
+                )
+                .expect("stream banded WebP via WebPPictureView");
+                drop(stream_file);
+
+                let actual = fs::read(&stream_path).expect("read streamed WebP");
+                assert_eq!(
+                    actual, expected,
+                    "WebPPictureView banded stream diverged for {w}x{h} has_alpha={has_alpha} icc={embed_icc}"
+                );
+                let decoder = WebPDecoder::new(Cursor::new(actual)).expect("decode streamed WebP");
+                if embed_icc {
+                    assert_decoder_contract(decoder, (w, h), true);
+                } else {
+                    let mut decoder = decoder;
+                    assert_eq!(decoder.dimensions(), (w, h));
+                    assert!(
+                        decoder.icc_profile().expect("read ICC chunk").is_none(),
+                        "embed_color_profile=false must not write an ICC profile"
+                    );
+                }
+            }
+        }
+    }
+}

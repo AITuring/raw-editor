@@ -14,6 +14,7 @@ use crate::file_management::parse_virtual_path;
 use crate::file_management::read_file_mapped;
 use crate::formats::is_raw_file;
 use crate::image_loader::load_and_composite;
+use crate::image_processing::MaskLayerProvider;
 use crate::image_processing::RenderRequest;
 use crate::image_processing::get_all_adjustments_from_json;
 use crate::image_processing::get_geometry_params_from_json;
@@ -22,8 +23,8 @@ use crate::image_processing::process_and_get_dynamic_image;
 use crate::image_processing::resolve_tonemapper_override;
 use crate::image_processing::resolve_tonemapper_override_from_handle;
 use crate::mask_generation::MaskDefinition;
+use crate::mask_generation::PreparedMaskLayer;
 use crate::mask_generation::RangeMaskSource;
-use crate::mask_generation::generate_mask_bitmap;
 use crate::mask_generation::get_cached_or_generate_mask;
 use crate::mask_generation::prepare_range_mask_sampler;
 use crate::render_strategy::RenderTier;
@@ -32,7 +33,6 @@ use mozjpeg_rs::Preset;
 use serde_json::Value;
 use std::borrow::Cow;
 use std::fs;
-use std::sync::Arc;
 use tauri::Manager;
 use tauri::ipc::Response;
 
@@ -199,7 +199,7 @@ pub(super) fn generate_preset_preview(
         unique_hash,
         RenderRequest {
             adjustments: all_adjustments,
-            mask_bitmaps: &mask_bitmaps,
+            mask_layers: MaskLayerProvider::CachedFull(&mask_bitmaps),
             lut,
             roi: None,
         },
@@ -273,20 +273,13 @@ pub(super) async fn generate_preview_for_path(
             &mask_definitions,
             get_geometry_params_from_json(&js_adjustments),
         );
-        let mask_bitmaps: Vec<SharedMaskBitmap> = mask_definitions
+        let range_ref = range_source
+            .as_ref()
+            .map(|source| source as &dyn RangeMaskSource);
+        let on_demand_masks: Vec<PreparedMaskLayer<'_>> = mask_definitions
             .iter()
             .filter_map(|def| {
-                generate_mask_bitmap(
-                    def,
-                    img_w,
-                    img_h,
-                    1.0,
-                    unscaled_crop_offset,
-                    range_source
-                        .as_ref()
-                        .map(|source| source as &dyn RangeMaskSource),
-                )
-                .map(Arc::new)
+                PreparedMaskLayer::prepare(def, img_w, img_h, 1.0, unscaled_crop_offset, range_ref)
             })
             .collect();
 
@@ -303,7 +296,7 @@ pub(super) async fn generate_preview_for_path(
             unique_hash,
             RenderRequest {
                 adjustments: all_adjustments,
-                mask_bitmaps: &mask_bitmaps,
+                mask_layers: MaskLayerProvider::OnDemandTiled(&on_demand_masks),
                 lut,
                 roi: None,
             },

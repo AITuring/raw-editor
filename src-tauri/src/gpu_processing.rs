@@ -5,8 +5,9 @@ use image::{DynamicImage, GenericImageView};
 use rayon::prelude::*;
 
 use crate::app_state::SharedMaskBitmap;
-use crate::image_processing::{AllAdjustments, GeometryWarpRows};
+use crate::image_processing::{AllAdjustments, CompositeGeometryRows, GeometryWarpRows};
 use crate::lut_processing::Lut;
+use crate::mask_generation::PreparedMaskLayer;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Roi {
@@ -16,9 +17,33 @@ pub struct Roi {
     pub height: u32,
 }
 
+/// Source of active mask layers for one GPU render pass.
+///
+/// Interactive previews reuse small cached bitmaps (`CachedFull`), while
+/// full-resolution exports and 100% ROI renders rasterize each active layer
+/// on demand into a single tile-sized staging buffer (`OnDemandTiled`).
+#[derive(Clone, Copy)]
+pub enum MaskLayerProvider<'a> {
+    CachedFull(&'a [SharedMaskBitmap]),
+    OnDemandTiled(&'a [PreparedMaskLayer<'a>]),
+}
+
+impl<'a> MaskLayerProvider<'a> {
+    pub const fn empty() -> Self {
+        Self::CachedFull(&[])
+    }
+
+    pub fn len(&self) -> usize {
+        match self {
+            Self::CachedFull(bitmaps) => bitmaps.len(),
+            Self::OnDemandTiled(layers) => layers.len(),
+        }
+    }
+}
+
 pub struct RenderRequest<'a> {
     pub adjustments: AllAdjustments,
-    pub mask_bitmaps: &'a [SharedMaskBitmap],
+    pub mask_layers: MaskLayerProvider<'a>,
     pub lut: Option<Arc<Lut>>,
     pub roi: Option<Roi>,
 }
@@ -125,6 +150,30 @@ impl GpuInputSource for Arc<DynamicImage> {
 impl GpuInputSource for GeometryWarpRows<'_> {
     fn dimensions(&self) -> (u32, u32) {
         GeometryWarpRows::dimensions(self)
+    }
+
+    fn write_rgba_f16_row(&self, y: u32, output: &mut [f16]) -> Result<(), String> {
+        self.write_rgba16f_row(y, output)
+    }
+
+    fn write_rgba_f16_band(
+        &self,
+        y: u32,
+        rows: u32,
+        row_stride_samples: usize,
+        output: &mut [f16],
+    ) -> Result<(), String> {
+        self.write_rgba16f_band(y, rows, row_stride_samples, output)
+    }
+
+    fn materialize_cpu_fallback(&self) -> Option<DynamicImage> {
+        Some(self.materialize())
+    }
+}
+
+impl GpuInputSource for CompositeGeometryRows<'_> {
+    fn dimensions(&self) -> (u32, u32) {
+        CompositeGeometryRows::dimensions(self)
     }
 
     fn write_rgba_f16_row(&self, y: u32, output: &mut [f16]) -> Result<(), String> {

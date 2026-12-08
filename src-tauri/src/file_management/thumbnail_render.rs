@@ -351,7 +351,7 @@ pub fn generate_thumbnail_data(
             unique_hash,
             gpu_processing::RenderRequest {
                 adjustments: gpu_adjustments,
-                mask_bitmaps: &mask_bitmaps,
+                mask_layers: gpu_processing::MaskLayerProvider::CachedFull(&mask_bitmaps),
                 lut,
                 roi: None,
             },

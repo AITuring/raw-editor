@@ -185,7 +185,7 @@ use range_masks::{
 
 mod composition;
 
-pub use composition::generate_mask_bitmap;
+pub use composition::{PreparedMaskLayer, generate_mask_bitmap};
 #[cfg(test)]
 use composition::{
     apply_sub_mask_modifiers, composite_sub_mask, composite_sub_mask_tile,

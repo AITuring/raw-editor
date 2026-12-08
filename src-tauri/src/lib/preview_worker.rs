@@ -13,12 +13,18 @@ use crate::app_state::PreviewJob;
 use crate::app_state::SharedMaskBitmap;
 use crate::cache_utils::calculate_transform_hash;
 use crate::color_management::srgb_preview_encoder;
+use crate::image_processing::GeometryWarpSampler;
+use crate::image_processing::MaskLayerProvider;
 use crate::image_processing::RenderRequest;
 use crate::image_processing::get_all_adjustments_from_json;
+use crate::image_processing::get_geometry_params_from_json;
 use crate::image_processing::get_or_init_gpu_context;
 use crate::image_processing::resolve_tonemapper_override_from_handle;
 use crate::mask_generation::MaskDefinition;
+use crate::mask_generation::PreparedMaskLayer;
+use crate::mask_generation::RangeMaskSource;
 use crate::mask_generation::get_cached_or_generate_mask;
+use crate::mask_generation::resolve_range_mask_source_image;
 use crate::preview_protocol::encode_preview_patch;
 use crate::preview_protocol::normalized_roi_to_pixels;
 use crate::render_strategy::RenderTier;
@@ -176,20 +182,62 @@ pub(super) fn process_preview_job(
         unscaled_crop_offset.1 * effective_scale,
     );
 
-    let mask_bitmaps: Vec<SharedMaskBitmap> = mask_definitions
-        .iter()
-        .filter_map(|def| {
-            get_cached_or_generate_mask(
-                &state,
-                def,
-                preview_width,
-                preview_height,
-                effective_scale,
-                scaled_crop_offset,
-                &adjustments_clone,
-            )
-        })
-        .collect();
+    let use_on_demand_masks = render_tier == RenderTier::FullResolutionRoi;
+    let range_source_image = if use_on_demand_masks {
+        resolve_range_mask_source_image(&state, &mask_definitions)
+    } else {
+        None
+    };
+    let roi_range_source = range_source_image.as_ref().map(|(image, raw)| {
+        GeometryWarpSampler::new_with_raw_display(
+            image.as_ref(),
+            get_geometry_params_from_json(&adjustments_clone),
+            *raw,
+        )
+    });
+    let on_demand_masks: Vec<PreparedMaskLayer<'_>> = if use_on_demand_masks {
+        let range_ref = roi_range_source
+            .as_ref()
+            .map(|source| source as &dyn RangeMaskSource);
+        mask_definitions
+            .iter()
+            .filter_map(|def| {
+                PreparedMaskLayer::prepare(
+                    def,
+                    preview_width,
+                    preview_height,
+                    effective_scale,
+                    scaled_crop_offset,
+                    range_ref,
+                )
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let cached_mask_bitmaps: Vec<SharedMaskBitmap> = if use_on_demand_masks {
+        Vec::new()
+    } else {
+        mask_definitions
+            .iter()
+            .filter_map(|def| {
+                get_cached_or_generate_mask(
+                    &state,
+                    def,
+                    preview_width,
+                    preview_height,
+                    effective_scale,
+                    scaled_crop_offset,
+                    &adjustments_clone,
+                )
+            })
+            .collect()
+    };
+    let mask_layers = if use_on_demand_masks {
+        MaskLayerProvider::OnDemandTiled(&on_demand_masks)
+    } else {
+        MaskLayerProvider::CachedFull(&cached_mask_bitmaps)
+    };
 
     let is_raw = loaded_image.is_raw;
     let tm_override = resolve_tonemapper_override_from_handle(app_handle, is_raw);
@@ -235,7 +283,7 @@ pub(super) fn process_preview_job(
             new_transform_hash,
             RenderRequest {
                 adjustments: final_adjustments,
-                mask_bitmaps: &mask_bitmaps,
+                mask_layers,
                 lut,
                 roi: pixel_roi,
             },

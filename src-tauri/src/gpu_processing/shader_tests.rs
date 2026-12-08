@@ -6,7 +6,10 @@ use image::{DynamicImage, GrayImage, Luma, Rgb32FImage, Rgba32FImage};
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 use wgpu::util::{DeviceExt, TextureDataOrder};
 
-use super::{GpuProcessor, GpuRenderOutput, RenderRequest, to_rgba_f16, write_rgba_f16_row};
+use super::{
+    GpuProcessor, GpuRenderOutput, MaskLayerProvider, RenderRequest, to_rgba_f16,
+    write_rgba_f16_row,
+};
 use crate::image_processing::{AllAdjustments, GpuContext};
 
 #[test]
@@ -234,7 +237,7 @@ fn tiled_mask_gpu_sampling_matches_source_pixels_across_tile_boundary() {
                 height,
                 RenderRequest {
                     adjustments: base_adjustments,
-                    mask_bitmaps: &[],
+                    mask_layers: MaskLayerProvider::empty(),
                     lut: None,
                     roi: None,
                 },
@@ -257,7 +260,7 @@ fn tiled_mask_gpu_sampling_matches_source_pixels_across_tile_boundary() {
                 height,
                 RenderRequest {
                     adjustments: masked_adjustments,
-                    mask_bitmaps: std::slice::from_ref(&mask),
+                    mask_layers: MaskLayerProvider::CachedFull(std::slice::from_ref(&mask)),
                     lut: None,
                     roi: None,
                 },
@@ -300,6 +303,82 @@ fn tiled_mask_gpu_sampling_matches_source_pixels_across_tile_boundary() {
                 "tile seam at ({x}, {y}) in {width}x{height} case"
             );
         }
+
+        // Verify MaskLayerProvider::OnDemandTiled matches CachedFull byte-for-byte across the tile seam.
+        let linear_def = crate::mask_generation::MaskDefinition {
+            id: "seam-linear".to_string(),
+            name: "Seam linear".to_string(),
+            visible: true,
+            invert: false,
+            opacity: 100.0,
+            adjustments: serde_json::Value::Null,
+            sub_masks: vec![crate::mask_generation::SubMask {
+                id: "sub-linear".to_string(),
+                mask_type: "linear".to_string(),
+                visible: true,
+                invert: false,
+                opacity: 100.0,
+                mode: crate::mask_generation::SubMaskMode::Additive,
+                parameters: serde_json::json!({
+                    "start": { "x": if horizontal_case { 1900.0 } else { 0.0 }, "y": if horizontal_case { 0.0 } else { 1900.0 } },
+                    "end": { "x": if horizontal_case { 2200.0 } else { 0.0 }, "y": if horizontal_case { 0.0 } else { 2200.0 } }
+                }),
+            }],
+        };
+        let full_linear = Arc::new(
+            crate::mask_generation::generate_mask_bitmap(
+                &linear_def,
+                width,
+                height,
+                1.0,
+                (0.0, 0.0),
+                None,
+            )
+            .expect("full linear mask"),
+        );
+        let prepared_linear = crate::mask_generation::PreparedMaskLayer::prepare(
+            &linear_def,
+            width,
+            height,
+            1.0,
+            (0.0, 0.0),
+            None,
+        )
+        .expect("prepared linear mask");
+        let (cached_linear_out, ..) = processor
+            .run(
+                &input_view,
+                width,
+                height,
+                RenderRequest {
+                    adjustments: masked_adjustments,
+                    mask_layers: MaskLayerProvider::CachedFull(std::slice::from_ref(&full_linear)),
+                    lut: None,
+                    roi: None,
+                },
+                GpuRenderOutput::CpuImage,
+            )
+            .expect("render cached linear mask");
+        let (on_demand_linear_out, ..) = processor
+            .run(
+                &input_view,
+                width,
+                height,
+                RenderRequest {
+                    adjustments: masked_adjustments,
+                    mask_layers: MaskLayerProvider::OnDemandTiled(std::slice::from_ref(
+                        &prepared_linear,
+                    )),
+                    lut: None,
+                    roi: None,
+                },
+                GpuRenderOutput::CpuImage,
+            )
+            .expect("render on-demand tiled linear mask");
+        assert_eq!(
+            on_demand_linear_out, cached_linear_out,
+            "MaskLayerProvider::OnDemandTiled diverged from CachedFull across {width}x{height} tile seam"
+        );
     }
 }
 
@@ -406,7 +485,7 @@ fn gpu_srgb_and_raw_color_transfer_match_cpu_reference() {
             height,
             RenderRequest {
                 adjustments: neutral_srgb,
-                mask_bitmaps: &[],
+                mask_layers: MaskLayerProvider::empty(),
                 lut: None,
                 roi: None,
             },
@@ -442,7 +521,7 @@ fn gpu_srgb_and_raw_color_transfer_match_cpu_reference() {
             height,
             RenderRequest {
                 adjustments: exposed_srgb,
-                mask_bitmaps: &[],
+                mask_layers: MaskLayerProvider::empty(),
                 lut: None,
                 roi: None,
             },
@@ -479,7 +558,7 @@ fn gpu_srgb_and_raw_color_transfer_match_cpu_reference() {
             height,
             RenderRequest {
                 adjustments: agx_srgb,
-                mask_bitmaps: &[],
+                mask_layers: MaskLayerProvider::empty(),
                 lut: None,
                 roi: None,
             },
@@ -493,7 +572,7 @@ fn gpu_srgb_and_raw_color_transfer_match_cpu_reference() {
             height,
             RenderRequest {
                 adjustments: agx_raw,
-                mask_bitmaps: &[],
+                mask_layers: MaskLayerProvider::empty(),
                 lut: None,
                 roi: None,
             },

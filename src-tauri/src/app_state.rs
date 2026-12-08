@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::mpsc::Sender;
@@ -154,6 +154,7 @@ impl MetadataManager {
 }
 
 pub type TransformedImageCache = (u64, Arc<DynamicImage>, (f32, f32));
+pub type AiWarpedPreviewCache = (u64, Arc<DynamicImage>, (u32, u32));
 pub type SharedMaskBitmap = Arc<GrayImage>;
 
 pub struct AppState {
@@ -181,12 +182,12 @@ pub struct AppState {
     pub preview_worker_tx: Mutex<Option<Sender<PreviewJob>>>,
     pub analytics_worker_tx: Mutex<Option<Sender<AnalyticsJob>>>,
     pub mask_cache: Mutex<BudgetedCache<u64, SharedMaskBitmap>>,
-    pub patch_cache: Mutex<HashMap<String, serde_json::Value>>,
+    pub patch_cache: Mutex<BudgetedCache<String, serde_json::Value>>,
     pub geometry_cache: Mutex<BudgetedCache<u64, DynamicImage>>,
     pub thumbnail_geometry_cache: Mutex<BudgetedCache<String, (u64, DynamicImage, f32)>>,
     pub lens_db: Mutex<Option<Arc<LensDatabase>>>,
     pub load_image_generation: Arc<AtomicUsize>,
-    pub full_warped_cache: Mutex<Option<(u64, Arc<DynamicImage>)>>,
+    pub ai_warped_preview_cache: Mutex<Option<AiWarpedPreviewCache>>,
     pub full_transformed_cache: Mutex<Option<TransformedImageCache>>,
     pub decoded_image_cache: Mutex<DecodedImageCache>,
     pub thumbnail_manager: Arc<ThumbnailManager>,

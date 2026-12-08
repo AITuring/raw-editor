@@ -23,6 +23,37 @@ pub struct TransformParams {
     pub height: u32,
     pub scale: f32,
     pub crop_offset: (f32, f32),
+    /// Optional logical full-resolution `(width, height)` when `mask_data_base64`
+    /// is stored at native AI model resolution (e.g. 320px/518px/1024px). When
+    /// `None` (legacy `.rredits`), the decoded mask's own dimensions are used.
+    pub source_dimensions: Option<(u32, u32)>,
+}
+
+#[inline(always)]
+fn sample_gray_bilinear_clamped(image: &GrayImage, x: f32, y: f32) -> u8 {
+    let w = image.width() as usize;
+    let h = image.height() as usize;
+    if w == 0 || h == 0 {
+        return 0;
+    }
+    let raw = image.as_raw();
+    let x = x.clamp(0.0, (w - 1) as f32);
+    let y = y.clamp(0.0, (h - 1) as f32);
+    let x0 = x.floor() as usize;
+    let y0 = y.floor() as usize;
+    let x1 = (x0 + 1).min(w - 1);
+    let y1 = (y0 + 1).min(h - 1);
+    let wx = x - x0 as f32;
+    let wy = y - y0 as f32;
+    let inv_wx = 1.0 - wx;
+    let inv_wy = 1.0 - wy;
+    let p00 = f32::from(raw[y0 * w + x0]);
+    let p10 = f32::from(raw[y0 * w + x1]);
+    let p01 = f32::from(raw[y1 * w + x0]);
+    let p11 = f32::from(raw[y1 * w + x1]);
+    let top = p00 * inv_wx + p10 * wx;
+    let bot = p01 * inv_wx + p11 * wx;
+    (top * inv_wy + bot * wy).round().clamp(0.0, 255.0) as u8
 }
 
 pub(super) fn generate_ai_bitmap_from_full_mask(
@@ -30,7 +61,15 @@ pub(super) fn generate_ai_bitmap_from_full_mask(
     tf: &TransformParams,
     output_origin: (u32, u32),
 ) -> GrayImage {
-    let (full_mask_w, full_mask_h) = full_mask_image.dimensions();
+    let (mask_w, mask_h) = full_mask_image.dimensions();
+    let (logical_w, logical_h) = tf
+        .source_dimensions
+        .filter(|&(w, h)| w > 0 && h > 0)
+        .unwrap_or((mask_w, mask_h));
+    let needs_upsample = (mask_w, mask_h) != (logical_w, logical_h);
+    let mask_scale_x = mask_w as f32 / logical_w.max(1) as f32;
+    let mask_scale_y = mask_h as f32 / logical_h.max(1) as f32;
+
     let mut final_mask = GrayImage::new(tf.width, tf.height);
 
     let angle_rad = tf.rotation.to_radians();
@@ -38,9 +77,9 @@ pub(super) fn generate_ai_bitmap_from_full_mask(
     let sin_a = angle_rad.sin();
 
     let (coarse_rotated_w, coarse_rotated_h) = if tf.orientation_steps % 2 == 1 {
-        (full_mask_h, full_mask_w)
+        (logical_h, logical_w)
     } else {
-        (full_mask_w, full_mask_h)
+        (logical_w, logical_h)
     };
 
     let scaled_coarse_rotated_w = coarse_rotated_w as f32 * tf.scale;
@@ -84,13 +123,16 @@ pub(super) fn generate_ai_bitmap_from_full_mask(
             let x_src = x_unrotated_coarse / tf.scale;
             let y_src = y_unrotated_coarse / tf.scale;
 
-            if x_src >= 0.0
-                && x_src < full_mask_w as f32
-                && y_src >= 0.0
-                && y_src < full_mask_h as f32
+            if x_src >= 0.0 && x_src < logical_w as f32 && y_src >= 0.0 && y_src < logical_h as f32
             {
-                let pixel = full_mask_image.get_pixel(x_src as u32, y_src as u32);
-                final_mask.put_pixel(x_out, y_out, *pixel);
+                let value = if needs_upsample {
+                    let mx = (x_src + 0.5) * mask_scale_x - 0.5;
+                    let my = (y_src + 0.5) * mask_scale_y - 0.5;
+                    sample_gray_bilinear_clamped(full_mask_image, mx, my)
+                } else {
+                    full_mask_image.get_pixel(x_src as u32, y_src as u32)[0]
+                };
+                final_mask.put_pixel(x_out, y_out, image::Luma([value]));
             }
         }
     }
@@ -124,6 +166,7 @@ pub(super) struct AiMaskTransform {
     pub(super) flip_horizontal: bool,
     pub(super) flip_vertical: bool,
     pub(super) orientation_steps: u8,
+    pub(super) source_dimensions: Option<(u32, u32)>,
 }
 
 impl AiMaskTransform {
@@ -132,12 +175,14 @@ impl AiMaskTransform {
         flip_horizontal: Option<bool>,
         flip_vertical: Option<bool>,
         orientation_steps: Option<u8>,
+        source_dimensions: Option<(u32, u32)>,
     ) -> Self {
         Self {
             rotation: rotation.unwrap_or(0.0),
             flip_horizontal: flip_horizontal.unwrap_or(false),
             flip_vertical: flip_vertical.unwrap_or(false),
             orientation_steps: orientation_steps.unwrap_or(0),
+            source_dimensions,
         }
     }
 
@@ -162,6 +207,7 @@ impl AiMaskTransform {
                 height,
                 scale,
                 crop_offset,
+                source_dimensions: self.source_dimensions,
             },
             output_origin,
         )
@@ -282,17 +328,27 @@ impl TiledAiMaskRasterizer {
                 .and_then(Value::as_u64)
                 .map(|value| value as u8)
         };
+        let integer_u32 = |camel_case: &str, snake_case: &str| {
+            parameters
+                .get(camel_case)
+                .or_else(|| parameters.get(snake_case))
+                .and_then(Value::as_u64)
+                .and_then(|value| u32::try_from(value).ok())
+        };
         let data_url = parameters
             .get("maskDataBase64")
             .or_else(|| parameters.get("mask_data_base64"))
             .and_then(Value::as_str)?;
         let grow = number("grow", "grow");
         let feather = number("feather", "feather");
+        let source_dimensions = integer_u32("sourceWidth", "source_width")
+            .zip(integer_u32("sourceHeight", "source_height"));
         let transform = AiMaskTransform::from_options(
             Some(number("rotation", "rotation")),
             boolean("flipHorizontal", "flip_horizontal"),
             boolean("flipVertical", "flip_vertical"),
             integer("orientationSteps", "orientation_steps"),
+            source_dimensions,
         );
 
         let postprocess = match sub_mask.mask_type.as_str() {
@@ -396,6 +452,7 @@ pub(super) fn generate_ai_sky_bitmap(
         height,
         scale,
         crop_offset,
+        source_dimensions: params.source_width.zip(params.source_height),
     };
     let mut mask = generate_ai_bitmap_from_base64(&data_url, &tf)?;
 
@@ -431,6 +488,7 @@ pub(super) fn generate_ai_depth_bitmap(
         height,
         scale,
         crop_offset,
+        source_dimensions: params.source_width.zip(params.source_height),
     };
 
     let mut mask = generate_ai_bitmap_from_base64(&data_url, &tf)?;
@@ -476,6 +534,7 @@ pub(super) fn generate_ai_foreground_bitmap(
         height,
         scale,
         crop_offset,
+        source_dimensions: params.source_width.zip(params.source_height),
     };
     let mut mask = generate_ai_bitmap_from_base64(&data_url, &tf)?;
 
@@ -511,6 +570,7 @@ pub(super) fn generate_ai_subject_bitmap(
         height,
         scale,
         crop_offset,
+        source_dimensions: params.source_width.zip(params.source_height),
     };
     let mut mask = generate_ai_bitmap_from_base64(&data_url, &tf)?;
 

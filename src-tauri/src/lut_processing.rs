@@ -19,7 +19,7 @@ use crate::AppState;
 use crate::cache_utils::calculate_transform_hash;
 use crate::color_management::srgb_preview_encoder;
 use crate::image_processing::{
-    RenderRequest, get_all_adjustments_from_json, process_and_get_dynamic_image,
+    MaskLayerProvider, RenderRequest, get_all_adjustments_from_json, process_and_get_dynamic_image,
     resolve_tonemapper_override_from_handle,
 };
 
@@ -604,7 +604,7 @@ fn render_lut_swatch(
         transform_hash,
         RenderRequest {
             adjustments,
-            mask_bitmaps: &[],
+            mask_layers: MaskLayerProvider::empty(),
             lut: Some(lut),
             roi: None,
         },

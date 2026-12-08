@@ -31,7 +31,7 @@ use crate::image_loader::load_base_image_from_bytes;
 #[cfg(test)]
 use crate::image_processing::get_geometry_params_from_json;
 use crate::image_processing::{
-    Crop, RenderRequest, downscale_f32_image, get_all_adjustments_from_json,
+    Crop, MaskLayerProvider, RenderRequest, downscale_f32_image, get_all_adjustments_from_json,
     get_or_init_gpu_context, process_and_get_dynamic_image,
     resolve_tonemapper_override_from_handle,
 };
@@ -94,12 +94,12 @@ use file_output::{
 
 mod webp_output;
 
-use webp_output::save_webp_with_bounded_output_with_profile;
 #[cfg(test)]
 use webp_output::{
-    WEBP_OUTPUT_COPY_BUFFER_BYTES, WebpFileWriterContext, WebpPictureGuard,
+    WEBP_IMPORT_BAND_ROWS, WEBP_OUTPUT_COPY_BUFFER_BYTES, WebpFileWriterContext, WebpPictureGuard,
     check_webp_encoding_progress, rewrite_webp_icc_bounded, save_webp_with_bounded_output,
 };
+use webp_output::{encode_streaming_webp, save_webp_with_bounded_output_with_profile};
 
 mod streaming_encoders;
 
@@ -683,7 +683,7 @@ pub async fn estimate_export_sizes(
             unique_hash,
             RenderRequest {
                 adjustments: all_adjustments,
-                mask_bitmaps: &mask_bitmaps,
+                mask_layers: MaskLayerProvider::CachedFull(&mask_bitmaps),
                 lut,
                 roi: None,
             },
@@ -826,7 +826,7 @@ pub async fn estimate_export_sizes(
             unique_hash,
             RenderRequest {
                 adjustments: all_adjustments,
-                mask_bitmaps: &mask_bitmaps,
+                mask_layers: MaskLayerProvider::CachedFull(&mask_bitmaps),
                 lut,
                 roi: None,
             },

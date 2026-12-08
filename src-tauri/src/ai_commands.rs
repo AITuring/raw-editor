@@ -12,7 +12,7 @@ use crate::ai_processing::{
 };
 use crate::app_state::AppState;
 use crate::cache_utils::GEOMETRY_KEYS;
-use crate::get_cached_full_warped_image;
+use crate::get_cached_ai_warped_preview;
 
 fn encode_to_base64_png(image: &GrayImage) -> Result<String, String> {
     let mut buf = Cursor::new(Vec::new());
@@ -37,11 +37,12 @@ pub async fn generate_ai_foreground_mask(
         .await
         .map_err(|e| e.to_string())?;
 
-    let warped_image = get_cached_full_warped_image(&state, &js_adjustments)?;
+    let (warped_proxy, (source_w, source_h)) =
+        get_cached_ai_warped_preview(&state, &js_adjustments)?;
 
-    let full_mask_image =
-        run_u2netp_model(warped_image.as_ref(), &models.u2netp).map_err(|e| e.to_string())?;
-    let base64_data = encode_to_base64_png(&full_mask_image)?;
+    let native_mask_image =
+        run_u2netp_model(warped_proxy.as_ref(), &models.u2netp).map_err(|e| e.to_string())?;
+    let base64_data = encode_to_base64_png(&native_mask_image)?;
 
     Ok(AiForegroundMaskParameters {
         mask_data_base64: Some(base64_data),
@@ -49,6 +50,8 @@ pub async fn generate_ai_foreground_mask(
         flip_horizontal: Some(flip_horizontal),
         flip_vertical: Some(flip_vertical),
         orientation_steps: Some(orientation_steps),
+        source_width: Some(source_w),
+        source_height: Some(source_h),
     })
 }
 
@@ -66,11 +69,12 @@ pub async fn generate_ai_sky_mask(
         .await
         .map_err(|e| e.to_string())?;
 
-    let warped_image = get_cached_full_warped_image(&state, &js_adjustments)?;
+    let (warped_proxy, (source_w, source_h)) =
+        get_cached_ai_warped_preview(&state, &js_adjustments)?;
 
-    let full_mask_image =
-        run_sky_seg_model(warped_image.as_ref(), &models.sky_seg).map_err(|e| e.to_string())?;
-    let base64_data = encode_to_base64_png(&full_mask_image)?;
+    let native_mask_image =
+        run_sky_seg_model(warped_proxy.as_ref(), &models.sky_seg).map_err(|e| e.to_string())?;
+    let base64_data = encode_to_base64_png(&native_mask_image)?;
 
     Ok(AiSkyMaskParameters {
         mask_data_base64: Some(base64_data),
@@ -78,6 +82,8 @@ pub async fn generate_ai_sky_mask(
         flip_horizontal: Some(flip_horizontal),
         flip_vertical: Some(flip_vertical),
         orientation_steps: Some(orientation_steps),
+        source_width: Some(source_w),
+        source_height: Some(source_h),
     })
 }
 
@@ -124,40 +130,34 @@ pub async fn generate_ai_depth_mask(
             if cached.path_hash == path_hash {
                 cached.clone()
             } else {
-                let warped_image = get_cached_full_warped_image(&state, &js_adjustments)?;
+                let (warped_proxy, full_size) =
+                    get_cached_ai_warped_preview(&state, &js_adjustments)?;
                 let depth_img =
-                    run_depth_anything_model(warped_image.as_ref(), &models.depth_anything)
+                    run_depth_anything_model(warped_proxy.as_ref(), &models.depth_anything)
                         .map_err(|e| e.to_string())?;
                 let new_cache = CachedDepthMap {
                     path_hash: path_hash.clone(),
                     depth_image: depth_img,
-                    original_size: (warped_image.width(), warped_image.height()),
+                    original_size: full_size,
                 };
                 ai_state.depth_map = Some(new_cache.clone());
                 new_cache
             }
         } else {
-            let warped_image = get_cached_full_warped_image(&state, &js_adjustments)?;
-            let depth_img = run_depth_anything_model(warped_image.as_ref(), &models.depth_anything)
+            let (warped_proxy, full_size) = get_cached_ai_warped_preview(&state, &js_adjustments)?;
+            let depth_img = run_depth_anything_model(warped_proxy.as_ref(), &models.depth_anything)
                 .map_err(|e| e.to_string())?;
             let new_cache = CachedDepthMap {
                 path_hash: path_hash.clone(),
                 depth_image: depth_img,
-                original_size: (warped_image.width(), warped_image.height()),
+                original_size: full_size,
             };
             ai_state.depth_map = Some(new_cache.clone());
             new_cache
         }
     };
 
-    let raw_depth_fullres = image::imageops::resize(
-        &cached_depth.depth_image,
-        cached_depth.original_size.0,
-        cached_depth.original_size.1,
-        image::imageops::FilterType::Triangle,
-    );
-
-    let base64_data = encode_to_base64_png(&raw_depth_fullres)?;
+    let base64_data = encode_to_base64_png(&cached_depth.depth_image)?;
 
     Ok(AiDepthMaskParameters {
         min_depth,
@@ -170,6 +170,8 @@ pub async fn generate_ai_depth_mask(
         flip_horizontal: Some(flip_horizontal),
         flip_vertical: Some(flip_vertical),
         orientation_steps: Some(orientation_steps),
+        source_width: Some(cached_depth.original_size.0),
+        source_height: Some(cached_depth.original_size.1),
     })
 }
 
@@ -187,10 +189,10 @@ pub async fn generate_full_image_depth_map(
     .await
     .map_err(|e| e.to_string())?;
 
-    let warped_image = crate::get_cached_full_warped_image(&state, &js_adjustments)?;
+    let (warped_proxy, _) = crate::get_cached_ai_warped_preview(&state, &js_adjustments)?;
 
     let depth_img = crate::ai_processing::run_depth_anything_model(
-        warped_image.as_ref(),
+        warped_proxy.as_ref(),
         &models.depth_anything,
     )
     .map_err(|e| e.to_string())?;
@@ -244,19 +246,22 @@ pub async fn generate_ai_subject_mask(
             if cached_embeddings.path_hash == path_hash {
                 cached_embeddings.clone()
             } else {
-                let warped_image = get_cached_full_warped_image(&state, &js_adjustments)?;
+                let (warped_proxy, full_size) =
+                    get_cached_ai_warped_preview(&state, &js_adjustments)?;
                 let mut new_embeddings =
-                    generate_image_embeddings(warped_image.as_ref(), &models.sam_encoder)
+                    generate_image_embeddings(warped_proxy.as_ref(), &models.sam_encoder)
                         .map_err(|e| e.to_string())?;
+                new_embeddings.original_size = full_size;
                 new_embeddings.path_hash = path_hash.clone();
                 ai_state.embeddings = Some(new_embeddings.clone());
                 new_embeddings
             }
         } else {
-            let warped_image = get_cached_full_warped_image(&state, &js_adjustments)?;
+            let (warped_proxy, full_size) = get_cached_ai_warped_preview(&state, &js_adjustments)?;
             let mut new_embeddings =
-                generate_image_embeddings(warped_image.as_ref(), &models.sam_encoder)
+                generate_image_embeddings(warped_proxy.as_ref(), &models.sam_encoder)
                     .map_err(|e| e.to_string())?;
+            new_embeddings.original_size = full_size;
             new_embeddings.path_hash = path_hash.clone();
             ai_state.embeddings = Some(new_embeddings.clone());
             new_embeddings
@@ -354,6 +359,8 @@ pub async fn generate_ai_subject_mask(
         flip_horizontal: Some(flip_horizontal),
         flip_vertical: Some(flip_vertical),
         orientation_steps: Some(orientation_steps),
+        source_width: Some(img_w),
+        source_height: Some(img_h),
     })
 }
 
@@ -391,10 +398,11 @@ pub async fn precompute_ai_subject_mask(
         return Ok(());
     }
 
-    let warped_image = get_cached_full_warped_image(&state, &js_adjustments)?;
-    let mut new_embeddings = generate_image_embeddings(warped_image.as_ref(), &models.sam_encoder)
+    let (warped_proxy, full_size) = get_cached_ai_warped_preview(&state, &js_adjustments)?;
+    let mut new_embeddings = generate_image_embeddings(warped_proxy.as_ref(), &models.sam_encoder)
         .map_err(|e| e.to_string())?;
 
+    new_embeddings.original_size = full_size;
     new_embeddings.path_hash = path_hash.clone();
     ai_state.embeddings = Some(new_embeddings);
 
