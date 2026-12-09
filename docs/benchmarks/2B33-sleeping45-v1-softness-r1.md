@@ -17,3 +17,11 @@
 
 - 网格：`.agents/artifacts/2B27-d4/sleeping45-sharpness-2B20-vs-v1.json`（脚本 `.agents/artifacts/2B27-d4/sharpness_map.py`，sips 裁 256px，纯 Python Laplacian RMS；两图按画布尺寸比例对位）。
 - 两版日志去掉时间后对比：站内融合段相同；差异只在站间关系门、闭环、接缝计划之后。
+
+## 站归属图结果（2026-12-09，r2）
+
+- 运行：`output/acceptance/2B.33/sleeping-sleeping-s1-owner-{2b20,v1}`，`RAW_EDITOR_STATION_OWNER_TRACE_DIR` 输出 `trace-owner-*/owner-map.{png,json}`；两次成片 SHA 与原运行相同（`23cf88d4…`、`a0993728…`），独立 shasum 复算。
+- 按裁切偏移（2B.20 (25,139)、v1 (21,138)）把 195 个清晰度格子映射到归属图：187 格两版归属站相同；21 个变软格子与 9 个变清楚格子**全部同站**。最软的一片属 focus-group-4（站 3：DSC_6461、DSC_6462，两帧都参与融合），其次 focus-group-1、-3、-6。
+- 这些站的渲染期站内融合日志两版逐行相同（同样的格网、图割计算量、配准、帧取舍）。
+- 结论：第一版的推测（丢了接缝计划后换成单帧站）不成立。变软发生在站内瓦片生成之后、映射进成片的阶段（站位场 `bounded_station_field`、残差场、接缝局部变换或重采样）。v1 的站间非线性验证残差也变大：67/68 对的中位数中位值 0.40→0.48px，0↔1 对 0.23→0.87px，非线性重拟合 1→2 轮。
+- 下一步（只读）：读 `tile_ownership_stitcher.rs`、`canvas_maps.rs`、`final_world_owner_runner.rs` 中站瓦片写入成片的路径，找出哪一步在 v1 引入低通。
