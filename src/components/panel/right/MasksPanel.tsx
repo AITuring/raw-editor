@@ -861,11 +861,95 @@ export default function MasksPanel() {
                     <div className="grid grid-cols-3 gap-2" onClick={(e) => e.stopPropagation()}>
                       {MASK_PANEL_CREATION_TYPES.map((maskType: MaskType) => (
                         <DraggableGridItem
-                          key={maskType.type || maskType.id}
+                          key={maskType.id || maskType.type}
                           maskType={maskType}
-                          onClick={(e: any) =>
-                            maskType.id === 'others' ? handleAddOthersMask(e) : handleGridClick(maskType.type)
-                          }
+                          onClick={(e: any) => {
+                            if (maskType.id === 'others') {
+                              handleAddOthersMask(e);
+                            } else if (maskType.id === 'ai-background') {
+                              handleAddMaskContainer(Mask.AiForeground, true, t('masks.types.background'));
+                            } else if (maskType.id === 'ai-people-skin') {
+                              const fgMask = createMaskLogic(Mask.AiForeground);
+                              fgMask.name = t('masks.types.peopleSkin');
+                              const skinColor = createMaskLogic(Mask.Color, SubMaskMode.Intersect);
+                              skinColor.parameters = {
+                                ...skinColor.parameters,
+                                isInitialDraw: false,
+                                targetHue: 18,
+                                targetSat: 40,
+                                targetLum: 62,
+                                tolerance: 24,
+                                feather: 40,
+                              };
+                              const count = (adjustments.masks?.length || 0) + 1;
+                              const newContainer = {
+                                ...INITIAL_MASK_CONTAINER,
+                                id: uuidv4(),
+                                name: `${t('masks.types.peopleSkin')} ${count}`,
+                                subMasks: [fgMask, skinColor],
+                              };
+                              setAdjustments((prev: Adjustments) => ({
+                                ...prev,
+                                masks: [...(prev.masks || []), newContainer],
+                              }));
+                              onSelectContainer(newContainer.id);
+                              onSelectMask(fgMask.id);
+                              setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
+                              handleGenerateAiForegroundMask(fgMask.id);
+                            } else if (
+                              maskType.id === 'ai-landscape-vegetation' ||
+                              maskType.id === 'ai-landscape-water'
+                            ) {
+                              const isVeg = maskType.id === 'ai-landscape-vegetation';
+                              const label = t(isVeg ? 'masks.types.landscapeVegetation' : 'masks.types.landscapeWater');
+                              const rangeMask = createMaskLogic(Mask.Color);
+                              rangeMask.name = label;
+                              rangeMask.parameters = {
+                                ...rangeMask.parameters,
+                                isInitialDraw: false,
+                                targetHue: isVeg ? 112 : 205,
+                                targetSat: isVeg ? 48 : 45,
+                                targetLum: isVeg ? 46 : 52,
+                                tolerance: isVeg ? 42 : 35,
+                                feather: 45,
+                              };
+                              const count = (adjustments.masks?.length || 0) + 1;
+                              const newContainer = {
+                                ...INITIAL_MASK_CONTAINER,
+                                id: uuidv4(),
+                                name: `${label} ${count}`,
+                                subMasks: [rangeMask],
+                              };
+                              setAdjustments((prev: Adjustments) => ({
+                                ...prev,
+                                masks: [...(prev.masks || []), newContainer],
+                              }));
+                              onSelectContainer(newContainer.id);
+                              onSelectMask(rangeMask.id);
+                              setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
+                            } else if (maskType.id === 'ai-object') {
+                              const subjMask = createMaskLogic(Mask.AiSubject);
+                              subjMask.name = t('masks.types.objectSelect');
+                              const refineBrush = createMaskLogic(Mask.Brush, SubMaskMode.Intersect);
+                              const count = (adjustments.masks?.length || 0) + 1;
+                              const newContainer = {
+                                ...INITIAL_MASK_CONTAINER,
+                                id: uuidv4(),
+                                name: `${t('masks.types.objectSelect')} ${count}`,
+                                subMasks: [subjMask, refineBrush],
+                              };
+                              setAdjustments((prev: Adjustments) => ({
+                                ...prev,
+                                masks: [...(prev.masks || []), newContainer],
+                              }));
+                              onSelectContainer(newContainer.id);
+                              onSelectMask(refineBrush.id);
+                              setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
+                              selectBrushToolForNewMask();
+                            } else {
+                              handleGridClick(maskType.type);
+                            }
+                          }}
                           onRightClick={(e: React.MouseEvent) => handleGridRightClick(e, maskType.type)}
                           isDraggable={maskType.id !== 'others'}
                           activeMaskContainerId={activeMaskContainerId}

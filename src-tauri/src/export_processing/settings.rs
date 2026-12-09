@@ -58,6 +58,8 @@ pub struct ExportSettings {
     pub output_sharpening: Option<String>,
     #[serde(default)]
     pub output_sharpening_amount: Option<String>,
+    #[serde(default)]
+    pub hdr_output: bool,
 }
 
 const fn default_export_dpi() -> u32 {
@@ -70,7 +72,7 @@ const fn default_embed_color_profile() -> bool {
 
 pub(crate) fn default_export_bit_depth_for_format(output_format: &str) -> u8 {
     match output_format.to_ascii_lowercase().as_str() {
-        "png" | "tif" | "tiff" => 16,
+        "png" | "tif" | "tiff" | "dng" => 16,
         _ => 8,
     }
 }
@@ -79,7 +81,7 @@ pub(crate) fn effective_export_bit_depth(output_format: &str, requested_bit_dept
     if requested_bit_depth == 16
         && matches!(
             output_format.to_ascii_lowercase().as_str(),
-            "png" | "tif" | "tiff"
+            "png" | "tif" | "tiff" | "dng"
         )
     {
         16

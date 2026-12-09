@@ -127,6 +127,7 @@ pub(crate) use tiff_writers::{
 #[cfg(not(target_os = "android"))]
 pub(crate) use tiff_writers::{encode_rgb16_bigtiff_with_metadata, should_use_bigtiff};
 
+mod dng_writer;
 mod encode_bytes;
 
 #[cfg(test)]
@@ -529,6 +530,7 @@ pub async fn batch_geometry_correction(
         dpi: 300,
         output_sharpening: None,
         output_sharpening_amount: None,
+        hdr_output: false,
     };
     let (completion_tx, completion_rx) = tokio::sync::oneshot::channel();
 

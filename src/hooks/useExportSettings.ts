@@ -34,10 +34,11 @@ export function useExportSettings() {
   const [dpi, setDpi] = useState(300);
   const [outputSharpening, setOutputSharpening] = useState<'none' | 'screen' | 'matte' | 'glossy'>('none');
   const [outputSharpeningAmount, setOutputSharpeningAmount] = useState<'low' | 'standard' | 'high'>('standard');
+  const [hdrOutput, setHdrOutput] = useState(false);
 
   const setFileFormat = useCallback((format: string) => {
     setFileFormatState(format);
-    setBitDepth(format === FileFormats.Png || format === FileFormats.Tiff ? 16 : 8);
+    setBitDepth(format === FileFormats.Png || format === FileFormats.Tiff || format === FileFormats.Dng ? 16 : 8);
   }, []);
 
   const handleApplyPreset = useCallback((preset: ExportPreset) => {
@@ -74,6 +75,7 @@ export function useExportSettings() {
     setDpi(preset.dpi ?? 300);
     setOutputSharpening(preset.outputSharpening ?? 'none');
     setOutputSharpeningAmount(preset.outputSharpeningAmount ?? 'standard');
+    setHdrOutput(preset.hdrOutput ?? false);
   }, []);
 
   const currentSettingsObject = useMemo(
@@ -100,6 +102,7 @@ export function useExportSettings() {
       dpi,
       outputSharpening,
       outputSharpeningAmount,
+      hdrOutput,
     }),
     [
       fileFormat,
@@ -124,6 +127,7 @@ export function useExportSettings() {
       dpi,
       outputSharpening,
       outputSharpeningAmount,
+      hdrOutput,
     ],
   );
 
@@ -174,6 +178,8 @@ export function useExportSettings() {
     setOutputSharpening,
     outputSharpeningAmount,
     setOutputSharpeningAmount,
+    hdrOutput,
+    setHdrOutput,
     handleApplyPreset,
     currentSettingsObject,
   };

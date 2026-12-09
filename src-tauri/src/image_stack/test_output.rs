@@ -63,6 +63,7 @@ pub(super) fn default_image_stack_export_settings() -> ExportSettings {
         dpi: 300,
         output_sharpening: None,
         output_sharpening_amount: None,
+        hdr_output: false,
     }
 }
 

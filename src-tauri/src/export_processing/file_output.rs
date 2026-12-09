@@ -50,23 +50,37 @@ pub(super) fn save_image_with_metadata(
         );
     }
 
-    let mut image_bytes = encode_image_to_bytes_with_profile(
-        image,
-        &extension,
-        export_settings.jpeg_quality,
-        export_settings.embed_color_profile,
-        export_settings.bit_depth,
-    )?;
+    let mut image_bytes = if extension == "dng" {
+        super::dng_writer::encode_linear_dng(image)?
+    } else if export_settings.hdr_output && matches!(extension.as_str(), "jpg" | "jpeg") {
+        super::dng_writer::encode_hdr_gain_map_jpeg(
+            image,
+            export_settings.jpeg_quality,
+            export_settings.embed_color_profile,
+        )?
+    } else {
+        encode_image_to_bytes_with_profile(
+            image,
+            &extension,
+            export_settings.jpeg_quality,
+            export_settings.embed_color_profile,
+            export_settings.bit_depth,
+        )?
+    };
     ensure_export_not_cancelled(cancellation_token)?;
 
-    exif_processing::write_image_with_metadata(
-        &mut image_bytes,
-        source_path_str,
-        &extension,
-        export_settings.keep_metadata,
-        export_settings.strip_gps,
-        export_settings.metadata_overrides.as_ref(),
-    )?;
+    if extension != "dng"
+        && !(export_settings.hdr_output && matches!(extension.as_str(), "jpg" | "jpeg"))
+    {
+        exif_processing::write_image_with_metadata(
+            &mut image_bytes,
+            source_path_str,
+            &extension,
+            export_settings.keep_metadata,
+            export_settings.strip_gps,
+            export_settings.metadata_overrides.as_ref(),
+        )?;
+    }
     ensure_export_not_cancelled(cancellation_token)?;
 
     #[cfg(target_os = "android")]
@@ -92,10 +106,13 @@ pub(super) fn supports_streaming_export(
     output_format: &str,
     export_settings: &ExportSettings,
 ) -> bool {
-    if matches!(
-        export_settings.output_sharpening.as_deref(),
-        Some("screen" | "matte" | "glossy")
-    ) {
+    if export_settings.hdr_output
+        || output_format.eq_ignore_ascii_case("dng")
+        || matches!(
+            export_settings.output_sharpening.as_deref(),
+            Some("screen" | "matte" | "glossy")
+        )
+    {
         return false;
     }
     matches!(

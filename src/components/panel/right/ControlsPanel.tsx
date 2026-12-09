@@ -298,6 +298,25 @@ export default function Controls() {
             {t('settings.processing.backends.auto')}
           </Button>
           <Button
+            aria-pressed={!!adjustments.hdrMode}
+            className="develop-adjustment-action"
+            disabled={!selectedImage}
+            onClick={() =>
+              setAdjustments((previous: Adjustments) => ({
+                ...previous,
+                hdrMode: !previous.hdrMode,
+                hdrSdrPreview: !previous.hdrMode ? previous.hdrSdrPreview : false,
+                hdrVisualizeRanges: !previous.hdrMode ? previous.hdrVisualizeRanges : false,
+              }))
+            }
+            size="sm"
+            data-tooltip={t('adjustments.hdr.toggleTooltip')}
+            type="button"
+            variant={adjustments.hdrMode ? 'primary' : 'secondary'}
+          >
+            {t('adjustments.hdr.button')}
+          </Button>
+          <Button
             aria-label={t('editor.adjustments.tooltips.resetAdjustments')}
             className="develop-adjustment-action develop-adjustment-action--reset"
             disabled={!selectedImage}
@@ -311,6 +330,70 @@ export default function Controls() {
           </Button>
         </div>
       </div>
+
+      {selectedImage && adjustments.hdrMode && (
+        <div className="mx-3 mb-2 rounded-md bg-bg-secondary/60 px-2.5 py-2 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-accent">{t('adjustments.hdr.activeTitle')}</span>
+            <span className="text-[10px] font-mono text-text-secondary">
+              {t('adjustments.hdr.headroomBadge')}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              aria-pressed={!!adjustments.hdrSdrPreview}
+              className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                adjustments.hdrSdrPreview
+                  ? 'bg-accent text-button-text'
+                  : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
+              }`}
+              onClick={() =>
+                setAdjustments((previous: Adjustments) => ({
+                  ...previous,
+                  hdrSdrPreview: !previous.hdrSdrPreview,
+                }))
+              }
+              type="button"
+            >
+              {t('adjustments.hdr.sdrPreview')}
+            </button>
+            <button
+              aria-pressed={!!adjustments.hdrVisualizeRanges}
+              className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                adjustments.hdrVisualizeRanges
+                  ? 'bg-accent text-button-text'
+                  : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
+              }`}
+              onClick={() =>
+                setAdjustments((previous: Adjustments) => ({
+                  ...previous,
+                  hdrVisualizeRanges: !previous.hdrVisualizeRanges,
+                }))
+              }
+              type="button"
+            >
+              {t('adjustments.hdr.visualizeRanges')}
+            </button>
+          </div>
+          {adjustments.hdrSdrPreview && (
+            <Slider
+              defaultValue={0}
+              label={t('adjustments.hdr.sdrRenditionGain')}
+              max={2}
+              min={-2}
+              onChange={(event: any) =>
+                setAdjustments((previous: Adjustments) => ({
+                  ...previous,
+                  hdrSdrRenditionGain: Number(event.target.value),
+                }))
+              }
+              onDragStateChange={onDragStateChange}
+              step={0.1}
+              value={adjustments.hdrSdrRenditionGain ?? 0}
+            />
+          )}
+        </div>
+      )}
 
       {selectedImage && (
         <div className="px-3 pb-1.5 flex flex-col gap-1.5">

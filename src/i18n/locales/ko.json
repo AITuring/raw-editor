@@ -212,6 +212,16 @@
       },
       "visualizeDepth": "Visualize Depth"
     },
+    "hdr": {
+      "activeTitle": "HDR Mode Active",
+      "button": "HDR",
+      "headroomBadge": "+4 EV",
+      "sdrPreview": "SDR Preview",
+      "sdrRange": "SDR",
+      "sdrRenditionGain": "SDR Rendition",
+      "toggleTooltip": "Toggle High Dynamic Range editing mode",
+      "visualizeRanges": "Visualize HDR"
+    },
     "optics": {
       "autoDetect": "자동 감지",
       "chooseProfile": "렌즈 프로필 선택",
@@ -1010,6 +1020,10 @@
       "quality": "품질",
       "qualityLossless": "품질 (무손실)"
     },
+    "hdr": {
+      "gainMapLabel": "Embed HDR Gain Map (UltraHDR)",
+      "title": "HDR Output"
+    },
     "labels": {
       "image": "이미지",
       "image_plural": "이미지",
@@ -1382,9 +1396,13 @@
       "flow": "플로우",
       "foreground": "전경",
       "heal": "복구",
+      "landscapeVegetation": "Vegetation",
+      "landscapeWater": "Water",
       "linear": "선형",
       "luminance": "휘도",
+      "objectSelect": "Objects",
       "others": "기타",
+      "peopleSkin": "People (Skin)",
       "quickErase": "빠른 지우기",
       "quickEraser": "빠른 지우개",
       "radial": "원형",

@@ -36,6 +36,7 @@ pub fn mime_type_for_extension(extension: &str) -> &'static str {
         "gif" => "image/gif",
         "tif" | "tiff" => "image/tiff",
         "jxl" => "image/jxl",
+        "dng" => "image/x-adobe-dng",
         _ => "application/octet-stream",
     }
 }
@@ -75,6 +76,9 @@ pub(super) fn encode_image_to_bytes_with_profile(
     let mut cursor = Cursor::new(&mut image_bytes);
 
     match output_format.to_lowercase().as_str() {
+        "dng" => {
+            return super::dng_writer::encode_linear_dng(image);
+        }
         "jxl" => {
             let (width, height) = image.dimensions();
             let has_alpha = image.color().has_alpha();

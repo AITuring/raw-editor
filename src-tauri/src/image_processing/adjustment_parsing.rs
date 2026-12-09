@@ -664,6 +664,17 @@ pub(super) fn get_global_adjustments_from_json(
             "soft_focus" => 4,
             _ => 0,
         },
+        hdr_mode: u32::from(js_adjustments["hdrMode"].as_bool().unwrap_or(false)),
+        hdr_sdr_preview: u32::from(js_adjustments["hdrSdrPreview"].as_bool().unwrap_or(false)),
+        hdr_visualize_ranges: u32::from(
+            js_adjustments["hdrVisualizeRanges"]
+                .as_bool()
+                .unwrap_or(false),
+        ),
+        hdr_sdr_rendition_gain: (js_adjustments["hdrSdrRenditionGain"]
+            .as_f64()
+            .unwrap_or(0.0) as f32)
+            .clamp(-2.0, 2.0),
     }
 }
 

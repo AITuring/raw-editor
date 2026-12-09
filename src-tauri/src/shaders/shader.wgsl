@@ -152,6 +152,11 @@ struct GlobalAdjustments {
     vignette_style: u32,
     vignette_highlights: f32,
     glow_style: u32,
+
+    hdr_mode: u32,
+    hdr_sdr_preview: u32,
+    hdr_visualize_ranges: u32,
+    hdr_sdr_rendition_gain: f32,
 }
 
 struct MaskAdjustments {
@@ -2112,6 +2117,28 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             let lum = get_luma(srgb_clamped);
             let w = point_color_weight(vec3<f32>(hsv.x, hsv.y, lum), swatch);
             final_rgb = mix(vec3<f32>(lum), srgb_clamped, w);
+        }
+    }
+
+    if (adjustments.global.hdr_mode == 1u) {
+        let hdr_luma = max(final_rgb.r, max(final_rgb.g, final_rgb.b));
+        if (adjustments.global.hdr_visualize_ranges == 1u) {
+            if (hdr_luma > 0.985) {
+                final_rgb = vec3<f32>(0.92, 0.16, 0.78);
+            } else if (hdr_luma > 0.94) {
+                final_rgb = vec3<f32>(1.0, 0.45, 0.08);
+            } else if (hdr_luma > 0.87) {
+                final_rgb = vec3<f32>(0.98, 0.85, 0.12);
+            } else if (hdr_luma > 0.78) {
+                final_rgb = vec3<f32>(0.12, 0.82, 0.96);
+            }
+        } else if (adjustments.global.hdr_sdr_preview == 1u) {
+            let gain = exp2(clamp(adjustments.global.hdr_sdr_rendition_gain, -2.0, 2.0) * 0.5);
+            let mapped = final_rgb * gain;
+            final_rgb = mapped / (vec3<f32>(1.0) + max(mapped - vec3<f32>(0.82), vec3<f32>(0.0)) * 0.65);
+        } else {
+            let hl_mask = smoothstep(0.68, 1.0, hdr_luma);
+            final_rgb = final_rgb * (1.0 + 0.14 * hl_mask);
         }
     }
 

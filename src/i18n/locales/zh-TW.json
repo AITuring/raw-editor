@@ -212,6 +212,16 @@
       },
       "visualizeDepth": "顯示深度圖"
     },
+    "hdr": {
+      "activeTitle": "HDR 編輯已啟用",
+      "button": "HDR",
+      "headroomBadge": "+4 EV",
+      "sdrPreview": "SDR 預覽",
+      "sdrRange": "SDR 基準",
+      "sdrRenditionGain": "SDR 渲染補償",
+      "toggleTooltip": "開啟或關閉高動態範圍（HDR）編輯模式",
+      "visualizeRanges": "HDR 範圍視覺化"
+    },
     "optics": {
       "autoDetect": "自動偵測",
       "chooseProfile": "選擇鏡頭描述檔",
@@ -1021,6 +1031,10 @@
       "quality": "品質",
       "qualityLossless": "品質（無損）"
     },
+    "hdr": {
+      "gainMapLabel": "嵌入 HDR 增益圖（UltraHDR）",
+      "title": "HDR 輸出"
+    },
     "labels": {
       "image": "影像",
       "image_plural": "影像",
@@ -1393,9 +1407,13 @@
       "flow": "流線",
       "foreground": "前景",
       "heal": "修復",
+      "landscapeVegetation": "植被",
+      "landscapeWater": "水面",
       "linear": "線性",
       "luminance": "亮度",
+      "objectSelect": "物體選取",
       "others": "其他",
+      "peopleSkin": "人物膚色",
       "quickErase": "快速擦除",
       "quickEraser": "快速橡皮擦",
       "radial": "徑向",

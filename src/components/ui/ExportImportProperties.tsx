@@ -10,6 +10,7 @@ export enum FileFormats {
   Webp = 'webp',
   Jxl = 'jxl',
   Avif = 'avif',
+  Dng = 'dng',
   Cube = 'cube',
 }
 
@@ -20,6 +21,7 @@ export const FILE_FORMATS: Array<FileFormat> = [
   { id: FileFormats.Webp, name: 'WebP', extensions: ['webp'] },
   { id: FileFormats.Jxl, name: 'JPEG XL', extensions: ['jxl'] },
   { id: FileFormats.Avif, name: 'AVIF', extensions: ['avif'] },
+  { id: FileFormats.Dng, name: 'DNG (Linear)', extensions: ['dng'] },
   { id: FileFormats.Cube, name: 'CUBE LUT', extensions: ['cube'] },
 ];
 
@@ -57,6 +59,7 @@ export interface ExportSettings {
   dpi?: number;
   outputSharpening?: 'none' | 'screen' | 'matte' | 'glossy';
   outputSharpeningAmount?: 'low' | 'standard' | 'high';
+  hdrOutput?: boolean;
 }
 
 export interface ExportMetadataOverrides {
@@ -140,5 +143,6 @@ export interface ExportPreset {
   dpi?: number;
   outputSharpening?: 'none' | 'screen' | 'matte' | 'glossy';
   outputSharpeningAmount?: 'low' | 'standard' | 'high';
+  hdrOutput?: boolean;
   lastExportPath?: string;
 }

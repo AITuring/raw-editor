@@ -137,6 +137,8 @@ export default function ExportPanel({
     setOutputSharpening,
     outputSharpeningAmount,
     setOutputSharpeningAmount,
+    hdrOutput,
+    setHdrOutput,
     handleApplyPreset,
     currentSettingsObject,
   } = useExportSettings();
@@ -315,6 +317,7 @@ export default function ExportPanel({
       dpi,
       outputSharpening: outputSharpening === 'none' ? undefined : outputSharpening,
       outputSharpeningAmount: outputSharpening === 'none' ? undefined : outputSharpeningAmount,
+      hdrOutput: fileFormat === FileFormats.Jpeg ? hdrOutput : false,
       resize: enableResize ? { mode: resizeMode, value: resizeValue, dontEnlarge } : null,
       stripGps,
       exportMasks: !isLibraryContext ? exportMasks : undefined,
@@ -398,6 +401,7 @@ export default function ExportPanel({
       dpi,
       outputSharpening: outputSharpening === 'none' ? undefined : outputSharpening,
       outputSharpeningAmount: outputSharpening === 'none' ? undefined : outputSharpeningAmount,
+      hdrOutput: fileFormat === FileFormats.Jpeg ? hdrOutput : false,
       resize: enableResize ? { mode: resizeMode, value: resizeValue, dontEnlarge } : null,
       stripGps,
       exportMasks: !isLibraryContext ? exportMasks : undefined,
@@ -722,6 +726,18 @@ export default function ExportPanel({
                     />
                   )}
                 </Section>
+
+                {fileFormat === FileFormats.Jpeg && (
+                  <Section title={t('export.hdr.title')}>
+                    <Switch
+                      checked={hdrOutput}
+                      disabled={isExporting}
+                      label={t('export.hdr.gainMapLabel')}
+                      onChange={setHdrOutput}
+                      trackClassName="bg-surface"
+                    />
+                  </Section>
+                )}
 
                 {fileFormat == FileFormats.Jpeg && (
                   <Section title={t('export.sections.metadata')}>

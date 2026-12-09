@@ -101,6 +101,7 @@ fn streaming_watermark_matches_the_existing_full_frame_blend() {
         dpi: 300,
         output_sharpening: None,
         output_sharpening_amount: None,
+        hdr_output: false,
     };
 
     let streamed = collect_streaming_transform(&image, &settings).expect("stream watermark");

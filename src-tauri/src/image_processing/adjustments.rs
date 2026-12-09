@@ -194,6 +194,11 @@ pub struct GlobalAdjustments {
     pub vignette_style: u32,
     pub vignette_highlights: f32,
     pub glow_style: u32,
+
+    pub hdr_mode: u32,
+    pub hdr_sdr_preview: u32,
+    pub hdr_visualize_ranges: u32,
+    pub hdr_sdr_rendition_gain: f32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Pod, Zeroable, Default)]

@@ -85,6 +85,16 @@ export default function DevelopHistogram() {
           waveformData={waveform || null}
         />
       </div>
+      {adjustments.hdrMode && (
+        <div className="flex items-center justify-between px-2.5 py-0.5 text-[9px] font-mono bg-bg-secondary/70 text-text-secondary">
+          <span>{t('adjustments.hdr.sdrRange')}</span>
+          <span className="h-2.5 w-px bg-text-primary/50" aria-hidden="true" />
+          <span className="text-cyan-400">{'+1'}</span>
+          <span className="text-yellow-400">{'+2'}</span>
+          <span className="text-orange-400">{'+3'}</span>
+          <span className="text-fuchsia-400">{'+4 EV'}</span>
+        </div>
+      )}
       <div className="develop-capture-strip">
         {captureDetails.length > 0 ? (
           captureDetails.map((detail, index) => (

@@ -856,6 +856,7 @@ fn shared_export_settings_resize_stack_output_and_write_selected_metadata() {
         dpi: 300,
         output_sharpening: None,
         output_sharpening_amount: None,
+        hdr_output: false,
     };
 
     write_image_stack_output_with_settings(

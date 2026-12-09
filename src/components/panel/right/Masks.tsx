@@ -109,6 +109,10 @@ export function formatMaskTypeName(type: string) {
 export function getMaskTypeName(mask: MaskType) {
   if (mask.id === 'others') return i18n.t('masks.types.others');
   if (mask.id === 'ai-background') return i18n.t('masks.types.background');
+  if (mask.id === 'ai-people-skin') return i18n.t('masks.types.peopleSkin');
+  if (mask.id === 'ai-landscape-vegetation') return i18n.t('masks.types.landscapeVegetation');
+  if (mask.id === 'ai-landscape-water') return i18n.t('masks.types.landscapeWater');
+  if (mask.id === 'ai-object') return i18n.t('masks.types.objectSelect');
   if (mask.type === Mask.QuickEraser && mask.name === 'Quick Erase') {
     return i18n.t('masks.types.quickErase');
   }
@@ -163,6 +167,34 @@ export const MASK_PANEL_CREATION_TYPES: Array<MaskType> = [
     id: 'ai-background',
     name: 'Background',
     type: Mask.AiForeground,
+  },
+  {
+    disabled: false,
+    icon: User,
+    id: 'ai-people-skin',
+    name: 'People',
+    type: Mask.AiForeground,
+  },
+  {
+    disabled: false,
+    icon: Sun,
+    id: 'ai-landscape-vegetation',
+    name: 'Vegetation',
+    type: Mask.Color,
+  },
+  {
+    disabled: false,
+    icon: Droplets,
+    id: 'ai-landscape-water',
+    name: 'Water',
+    type: Mask.Color,
+  },
+  {
+    disabled: false,
+    icon: Brush,
+    id: 'ai-object',
+    name: 'Objects',
+    type: Mask.AiSubject,
   },
   {
     disabled: false,

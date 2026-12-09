@@ -151,6 +151,10 @@ export interface Adjustments {
   toneMapper: 'agx' | 'basic';
   blackAndWhite?: boolean;
   processVersion?: 1 | 2;
+  hdrMode?: boolean;
+  hdrSdrPreview?: boolean;
+  hdrVisualizeRanges?: boolean;
+  hdrSdrRenditionGain?: number;
   sharpeningRadius?: number;
   sharpeningDetail?: number;
   lumaNoiseReductionDetail?: number;

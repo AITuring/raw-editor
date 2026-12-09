@@ -212,6 +212,16 @@
       },
       "visualizeDepth": "Visualize Depth"
     },
+    "hdr": {
+      "activeTitle": "HDR Mode Active",
+      "button": "HDR",
+      "headroomBadge": "+4 EV",
+      "sdrPreview": "SDR Preview",
+      "sdrRange": "SDR",
+      "sdrRenditionGain": "SDR Rendition",
+      "toggleTooltip": "Toggle High Dynamic Range editing mode",
+      "visualizeRanges": "Visualize HDR"
+    },
     "optics": {
       "autoDetect": "Wykryj automatycznie",
       "chooseProfile": "Wybierz profil obiektywu",
@@ -1056,6 +1066,10 @@
       "quality": "Jakość",
       "qualityLossless": "Jakość (Bezstratna)"
     },
+    "hdr": {
+      "gainMapLabel": "Embed HDR Gain Map (UltraHDR)",
+      "title": "HDR Output"
+    },
     "labels": {
       "image": "Obraz",
       "image_plural": "Obrazy",
@@ -1432,9 +1446,13 @@
       "flow": "Przepływ",
       "foreground": "Pierwszy plan",
       "heal": "Naprawianie",
+      "landscapeVegetation": "Vegetation",
+      "landscapeWater": "Water",
       "linear": "Liniowy",
       "luminance": "Luminancja",
+      "objectSelect": "Objects",
       "others": "Inne",
+      "peopleSkin": "People (Skin)",
       "quickErase": "Szybkie wymazanie",
       "quickEraser": "Szybka gumka",
       "radial": "Radialny",

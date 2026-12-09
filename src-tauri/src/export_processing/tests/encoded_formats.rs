@@ -150,6 +150,7 @@ fn no_resize_export_keeps_the_full_input_dimensions() {
         dpi: 300,
         output_sharpening: None,
         output_sharpening_amount: None,
+        hdr_output: false,
     };
 
     let processed =

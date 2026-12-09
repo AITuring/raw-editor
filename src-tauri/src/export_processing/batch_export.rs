@@ -606,6 +606,7 @@ pub async fn run_headless_export(
         dpi: 300,
         output_sharpening: None,
         output_sharpening_amount: None,
+        hdr_output: false,
     };
 
     let mut custom_adjustments = None;
