@@ -147,6 +147,9 @@ fn no_resize_export_keeps_the_full_input_dimensions() {
         watermark: None,
         export_masks: false,
         preserve_folders: false,
+        dpi: 300,
+        output_sharpening: None,
+        output_sharpening_amount: None,
     };
 
     let processed =

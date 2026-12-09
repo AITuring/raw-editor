@@ -20,6 +20,7 @@ import { KEYBIND_DEFINITIONS, KEYBIND_SECTIONS } from '../../utils/keyboardUtils
 import Text from '../ui/Text';
 import { TextColors, TextVariants, TextWeights } from '../../types/typography';
 import { useOsPlatform } from '../../hooks/useOsPlatform';
+import { BASIC_MODE } from '../../basic/runtime';
 import { UPSTREAM_NAME } from '../../config/app';
 import { LANGUAGE_OPTIONS, type SupportedLanguage } from '../../i18n/languages';
 import type { ConfirmModalState, SettingsPanelProps, MyLens } from './SettingsPanel/types';
@@ -1324,8 +1325,8 @@ export default function SettingsPanel({
                         }
                       >
                         <Switch
-                          checked={processingSettings.useWgpuRenderer}
-                          disabled={osPlatform === 'linux' || osPlatform === 'android'}
+                          checked={!BASIC_MODE && processingSettings.useWgpuRenderer}
+                          disabled={BASIC_MODE || osPlatform === 'linux' || osPlatform === 'android'}
                           id="wgpu-renderer-toggle"
                           label={t('settings.processing.wgpuLabel')}
                           onChange={(checked) => handleProcessingSettingChange('useWgpuRenderer', checked)}

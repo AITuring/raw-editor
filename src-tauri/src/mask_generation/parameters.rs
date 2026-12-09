@@ -34,6 +34,8 @@ pub(super) struct LinearMaskParameters {
     pub(super) end_y: f64,
     #[serde(default = "default_range")]
     pub(super) range: f32,
+    #[serde(default)]
+    pub(super) bidirectional: bool,
 }
 
 pub(super) fn default_range() -> f32 {
@@ -48,6 +50,7 @@ impl Default for LinearMaskParameters {
             end_x: 0.0,
             end_y: 0.0,
             range: default_range(),
+            bidirectional: false,
         }
     }
 }

@@ -3,6 +3,15 @@
     "basic": {
       "blacks": "黑色",
       "brightness": "亮度",
+      "cameraProfile": "相机配置文件",
+      "cameraProfiles": {
+        "landscape": "相机风景",
+        "monochrome": "相机单色",
+        "neutral": "相机中性",
+        "portrait": "相机人像",
+        "standard": "相机标准",
+        "vivid": "相机鲜艳"
+      },
       "contrast": "对比度",
       "evShift": "EV 偏移",
       "exposure": "曝光",
@@ -14,6 +23,7 @@
         "basic": "基础",
         "basicDesc": "标准色调映射"
       },
+      "profileAmount": "配置强度",
       "reset": "重置",
       "shadows": "阴影",
       "toneMapper": "色调映射",
@@ -23,6 +33,7 @@
       "all": "全部",
       "ariaSelectColor": "选择 {{name}} 颜色",
       "autoWhiteBalanceFailed": "自动白平衡失败：{{error}}",
+      "blackAndWhite": "黑白（8 通道混色）",
       "calculatingWhiteBalance": "正在计算自动白平衡…",
       "calibration": {
         "colors": {
@@ -71,6 +82,9 @@
         "visualizeRange": "显示范围"
       },
       "presence": "质感",
+      "processVersion": "处理版本",
+      "processVersionV1": "版本 1（兼容旧版）",
+      "processVersionV2": "版本 2（2026 Bradford / Rec.2020）",
       "saturation": "饱和度",
       "tatHint": "按住画面颜色上下拖拽调节 · 按 Esc 退出",
       "tatToggle": "画布直接拖拽调节 (HSL)",
@@ -130,12 +144,18 @@
       "chromaticAberration": "色差",
       "clarity": "清晰度",
       "color": "颜色",
+      "colorDetail": "颜色细节",
+      "colorSmoothness": "颜色平滑度",
       "dehaze": "去雾",
+      "detail": "细节",
+      "lumaContrast": "明亮度对比度",
+      "lumaDetail": "明亮度细节",
       "luminance": "亮度",
       "masking": "蒙版",
       "noiseReduction": "降噪",
       "presence": "质感",
       "previewAt100": "调整锐化和降噪时，请将预览缩放到 100% 或更高。",
+      "radius": "半径",
       "rawDetails": "RAW 解包与去马赛克",
       "rawDetailsActive": "RAW 文件已启用",
       "rawOnly": "仅 RAW",
@@ -155,11 +175,20 @@
       "bokehCircular": "圆形",
       "bokehHexagonal": "六边形",
       "bokehOctagonal": "八边形",
+      "bokehPentagonal": "五边形散景",
       "bokehRing": "气泡（环形）",
       "bokehShape": "散景形状",
       "creative": "创意",
       "feather": "羽化",
       "glow": "发光",
+      "glowStyle": "辉光样式",
+      "glowStyles": {
+        "classic": "经典",
+        "dreamy": "梦幻",
+        "mist": "薄雾",
+        "orton": "奥顿柔光",
+        "softFocus": "柔焦"
+      },
       "grain": "颗粒",
       "halation": "光晕",
       "lensBlur": "镜头模糊",
@@ -170,7 +199,14 @@
       "roughness": "粗糙度",
       "roundness": "圆度",
       "size": "大小",
-      "vignette": "暗角"
+      "vignette": "暗角",
+      "vignetteHighlights": "高光保护",
+      "vignetteStyle": "暗角样式",
+      "vignetteStyles": {
+        "colorPriority": "颜色优先",
+        "highlightPriority": "高光优先",
+        "paintOverlay": "绘画叠加"
+      }
     },
     "optics": {
       "autoDetect": "自动识别",
@@ -178,9 +214,13 @@
       "defringe": "去边",
       "defringeGreen": "去绿边",
       "defringePurple": "去紫边",
+      "greenHueHi": "绿色色相上限",
+      "greenHueLo": "绿色色相下限",
       "lensProfile": "镜头配置文件",
       "lensVignetting": "镜头晕影",
       "profile": "配置文件",
+      "purpleHueHi": "紫色色相上限",
+      "purpleHueLo": "紫色色相下限",
       "removeChromaticAberration": "删除色差",
       "useProfileCorrections": "使用配置文件校正"
     }
@@ -393,10 +433,12 @@
   "editor": {
     "adjustments": {
       "actions": {
+        "applyPrevious": "套用上一张",
         "copySectionSettings": "复制 {{section}} 设置",
         "pasteLabel": "粘贴 {{section}} 设置",
         "pasteSettings": "粘贴设置",
-        "resetSectionSettings": "重置 {{section}} 设置"
+        "resetSectionSettings": "重置 {{section}} 设置",
+        "revertToOpened": "恢复打开时"
       },
       "basicMode": "Daily RAW · 非 AI 基础模式",
       "sections": {
@@ -520,6 +562,13 @@
         "selectionPropertiesTitle": "选区属性",
         "useBasicInpaint": "使用基础图像修复"
       }
+    },
+    "colorSampler": {
+      "clearAll": "全部清除",
+      "label": "取样器",
+      "pinsTitle": "固定取样点",
+      "removePin": "移除取样点",
+      "toggleTooltip": "开启取色取样器（点击画面最多固定 9 个点）"
     },
     "compare": {
       "after": "编辑后",
@@ -737,8 +786,10 @@
       "settings": {
         "aiModelDownloading": "AI 模型下载中：",
         "applyPreset": "应用预设",
+        "bidirectional": "双向渐变",
         "componentPropertiesTitle": "{{name}} 属性",
         "copySectionSettings": "复制 {{section}} 设置",
+        "flipOrientation": "翻转方向",
         "invertComponent": "反转组件",
         "invertMask": "反转蒙版",
         "maskPropertiesTitle": "蒙版属性",
@@ -962,7 +1013,8 @@
         "width": "宽度"
       },
       "pixels": "像素",
-      "resizeToFit": "调整大小以适应"
+      "resizeToFit": "调整大小以适应",
+      "resolutionDpi": "分辨率 (DPI)"
     },
     "sections": {
       "advanced": "高级",
@@ -970,7 +1022,17 @@
       "fileSettings": "文件设置",
       "imageSizing": "图像大小",
       "metadata": "元数据",
+      "outputSharpening": "输出锐化",
       "watermark": "水印"
+    },
+    "sharpening": {
+      "amountHigh": "高",
+      "amountLow": "低",
+      "amountStandard": "标准",
+      "glossy": "光面纸",
+      "matte": "哑光纸",
+      "none": "无",
+      "screen": "屏幕"
     },
     "status": {
       "cancelExport": "取消导出",
@@ -1296,6 +1358,7 @@
   "masks": {
     "types": {
       "all": "整个图像",
+      "background": "背景",
       "brush": "画笔",
       "clone": "克隆",
       "color": "颜色",
@@ -2023,6 +2086,7 @@
         "toggle_adjustments": "切换调整面板",
         "toggle_ai": "切换 AI 面板",
         "toggle_analytics": "切换分析显示",
+        "toggle_clipping": "切换高光/阴影溢出警告",
         "toggle_crop": "切换裁剪/拉直",
         "toggle_crop_panel": "切换裁剪面板",
         "toggle_export": "切换导出面板",
@@ -2030,9 +2094,12 @@
         "toggle_library_exif": "切换 EXIF 叠加",
         "toggle_masks": "切换蒙版面板",
         "toggle_metadata": "切换元数据面板",
+        "toggle_original_backslash": "切换原图对比（反斜杠）",
         "toggle_presets": "切换预设面板",
+        "toggle_split_compare": "切换左右分屏对比",
         "undo": "撤销调整",
         "zoom_100": "缩放到 100%",
+        "zoom_cycle_100": "循环缩放（适应 / 100% / 200%）",
         "zoom_fit": "缩放以适应",
         "zoom_in": "放大",
         "zoom_in_step": "放大（步进）",
@@ -2325,6 +2392,9 @@
   "ui": {
     "bottomBar": {
       "imagesSelected": "已选择 {{current}} / {{total}} 张图像",
+      "matchExposure": "匹配曝光",
+      "matchExposureFailed": "匹配曝光失败",
+      "matchExposureSuccess": "已为 {{total}} 张照片匹配曝光",
       "navigator": "导航器",
       "syncSettings": "同步设置",
       "syncSuccess": "已将当前调整同步到 {{total}} 张照片",
@@ -2335,6 +2405,7 @@
         "customZoom": "点击输入自定义缩放百分比",
         "expandFilmstrip": "展开胶片条",
         "export": "导出",
+        "matchExposure": "根据当前照片匹配所选照片曝光",
         "pasteSettings": "粘贴设置",
         "quickFilter": "快速筛选",
         "rateStars_one": "评分 1 星",

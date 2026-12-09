@@ -23,6 +23,8 @@ import CropGuideOverlay from './overlays/CropGuideOverlay';
 import { BASIC_MODE } from '../../../basic/runtime';
 import type { CursorPreview, DrawnLine, ImageCanvasProps } from './ImageCanvas/types';
 import { getEdgeFadeStyle } from './ImageCanvas/edgeFade';
+import { useEditorStore } from '../../../store/useEditorStore';
+import { prepareSamplerCanvas, sampleColorAtNormalized } from '../../../utils/colorSampler';
 import { MaskOverlay } from './ImageCanvas/MaskOverlay';
 
 const ImageCanvas = memo(
@@ -1699,8 +1701,69 @@ const ImageCanvas = memo(
             ? 0
             : 1;
 
+    const isColorSamplerActive = useEditorStore((state) => state.isColorSamplerActive);
+    const pinnedColorSamplers = useEditorStore((state) => state.pinnedColorSamplers);
+    const lastSampleTimeRef = useRef(0);
+
+    useEffect(() => {
+      prepareSamplerCanvas(displayState.base);
+    }, [displayState.base]);
+
+    const handleCanvasColorSampleMove = useCallback(
+      (e: React.MouseEvent<HTMLDivElement>) => {
+        const now = performance.now();
+        if (now - lastSampleTimeRef.current < 45) return;
+        lastSampleTimeRef.current = now;
+        if (imageRenderSize.width <= 0 || imageRenderSize.height <= 0) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const localX = e.clientX - rect.left - imageRenderSize.offsetX;
+        const localY = e.clientY - rect.top - imageRenderSize.offsetY;
+        if (localX < 0 || localY < 0 || localX > imageRenderSize.width || localY > imageRenderSize.height) {
+          return;
+        }
+        const sample = sampleColorAtNormalized(localX / imageRenderSize.width, localY / imageRenderSize.height);
+        if (sample) {
+          useEditorStore.setState({ cursorColorSample: sample });
+        }
+      },
+      [imageRenderSize.height, imageRenderSize.offsetX, imageRenderSize.offsetY, imageRenderSize.width],
+    );
+
+    const handleCanvasColorSampleClick = useCallback(
+      (e: React.MouseEvent<HTMLDivElement>) => {
+        if (!isColorSamplerActive) return;
+        if (imageRenderSize.width <= 0 || imageRenderSize.height <= 0) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const localX = e.clientX - rect.left - imageRenderSize.offsetX;
+        const localY = e.clientY - rect.top - imageRenderSize.offsetY;
+        if (localX < 0 || localY < 0 || localX > imageRenderSize.width || localY > imageRenderSize.height) {
+          return;
+        }
+        const normX = localX / imageRenderSize.width;
+        const normY = localY / imageRenderSize.height;
+        const sample = sampleColorAtNormalized(normX, normY);
+        if (!sample) return;
+        useEditorStore.setState((st) => {
+          if (st.pinnedColorSamplers.length >= 9) return st;
+          const usedIds = new Set(st.pinnedColorSamplers.map((pin) => pin.id));
+          let nextId = 1;
+          while (usedIds.has(nextId) && nextId <= 9) nextId += 1;
+          return {
+            pinnedColorSamplers: [...st.pinnedColorSamplers, { id: nextId, normX, normY, ...sample }],
+          };
+        });
+      },
+      [isColorSamplerActive, imageRenderSize.height, imageRenderSize.offsetX, imageRenderSize.offsetY, imageRenderSize.width],
+    );
+
     return (
-      <div className="relative" style={{ width: '100%', height: '100%', cursor: effectiveCursor }}>
+      <div
+        className="relative"
+        onClick={handleCanvasColorSampleClick}
+        onMouseLeave={() => useEditorStore.setState({ cursorColorSample: null })}
+        onMouseMove={handleCanvasColorSampleMove}
+        style={{ width: '100%', height: '100%', cursor: isColorSamplerActive ? 'crosshair' : effectiveCursor }}
+      >
         <div
           className="absolute inset-0 w-full h-full transition-opacity duration-200 flex items-center justify-center"
           style={{
@@ -1772,6 +1835,23 @@ const ImageCanvas = memo(
                       }}
                     />
                   )}
+
+                  {pinnedColorSamplers.map((pin) => (
+                    <div
+                      key={pin.id}
+                      style={{
+                        left: `${pin.normX * 100}%`,
+                        position: 'absolute',
+                        top: `${pin.normY * 100}%`,
+                        transform: 'translate(-50%, -50%)',
+                        zIndex: 30,
+                      }}
+                    >
+                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-black/75 text-[9px] font-bold text-white ring-1 ring-white">
+                        {pin.id}
+                      </span>
+                    </div>
+                  ))}
 
                   {visiblePatch && !isWgpuActive && (
                     <img

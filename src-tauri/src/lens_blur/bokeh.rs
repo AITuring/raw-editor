@@ -45,6 +45,7 @@ pub(super) fn build_bokeh_kernel(
 ) -> (Vec<BokehTap>, usize) {
     let r = radius.max(0.6);
     let blades: u32 = match shape {
+        "pentagon" => 5,
         "hexagon" => 6,
         "octagon" => 8,
         _ => 0,

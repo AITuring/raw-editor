@@ -31,6 +31,9 @@ export function useExportSettings() {
   const [watermarkScale, setWatermarkScale] = useState(10);
   const [watermarkSpacing, setWatermarkSpacing] = useState(5);
   const [watermarkOpacity, setWatermarkOpacity] = useState(80);
+  const [dpi, setDpi] = useState(300);
+  const [outputSharpening, setOutputSharpening] = useState<'none' | 'screen' | 'matte' | 'glossy'>('none');
+  const [outputSharpeningAmount, setOutputSharpeningAmount] = useState<'low' | 'standard' | 'high'>('standard');
 
   const setFileFormat = useCallback((format: string) => {
     setFileFormatState(format);
@@ -68,6 +71,9 @@ export function useExportSettings() {
     setWatermarkScale(preset.watermarkScale ?? 10);
     setWatermarkSpacing(preset.watermarkSpacing ?? 5);
     setWatermarkOpacity(usesLegacyEmptyWatermark ? 80 : (preset.watermarkOpacity ?? 80));
+    setDpi(preset.dpi ?? 300);
+    setOutputSharpening(preset.outputSharpening ?? 'none');
+    setOutputSharpeningAmount(preset.outputSharpeningAmount ?? 'standard');
   }, []);
 
   const currentSettingsObject = useMemo(
@@ -91,6 +97,9 @@ export function useExportSettings() {
       watermarkScale,
       watermarkSpacing,
       watermarkOpacity,
+      dpi,
+      outputSharpening,
+      outputSharpeningAmount,
     }),
     [
       fileFormat,
@@ -112,6 +121,9 @@ export function useExportSettings() {
       watermarkScale,
       watermarkSpacing,
       watermarkOpacity,
+      dpi,
+      outputSharpening,
+      outputSharpeningAmount,
     ],
   );
 
@@ -156,6 +168,12 @@ export function useExportSettings() {
     setWatermarkSpacing,
     watermarkOpacity,
     setWatermarkOpacity,
+    dpi,
+    setDpi,
+    outputSharpening,
+    setOutputSharpening,
+    outputSharpeningAmount,
+    setOutputSharpeningAmount,
     handleApplyPreset,
     currentSettingsObject,
   };

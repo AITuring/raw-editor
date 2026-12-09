@@ -165,6 +165,18 @@ pub fn save_metadata_and_update_thumbnail(
 
     crate::exif_processing::save_sidecar(&sidecar_path, &metadata)?;
 
+    if let Ok(catalog_path) = crate::catalog_db::default_catalog_path(&app_handle)
+        && let Ok(db) = crate::catalog_db::CatalogDb::open(&catalog_path)
+        && let Ok(adj_json) = serde_json::to_string(&metadata.adjustments)
+    {
+        let _ = db.record_edit_revision(
+            &source_path.to_string_lossy(),
+            "main",
+            Some("sidecar_save"),
+            &adj_json,
+        );
+    }
+
     if let Ok(settings) = load_settings(app_handle.clone())
         && settings.enable_xmp_sync.unwrap_or(false)
     {

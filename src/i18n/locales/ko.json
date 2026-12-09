@@ -3,6 +3,15 @@
     "basic": {
       "blacks": "블랙",
       "brightness": "밝기",
+      "cameraProfile": "Camera Profile",
+      "cameraProfiles": {
+        "landscape": "Camera Landscape",
+        "monochrome": "Camera Monochrome",
+        "neutral": "Camera Neutral",
+        "portrait": "Camera Portrait",
+        "standard": "Camera Standard",
+        "vivid": "Camera Vivid"
+      },
       "contrast": "대비",
       "evShift": "EV 시프트",
       "exposure": "노출",
@@ -14,6 +23,7 @@
         "basic": "기본",
         "basicDesc": "표준 톤 매핑"
       },
+      "profileAmount": "Profile Amount",
       "reset": "초기화",
       "shadows": "섀도우",
       "toneMapper": "톤 매퍼",
@@ -23,6 +33,7 @@
       "all": "모두",
       "ariaSelectColor": "{{name}} 색상 선택",
       "autoWhiteBalanceFailed": "자동 화이트 밸런스 실패: {{error}}",
+      "blackAndWhite": "흑백 (8채널 믹서)",
       "calculatingWhiteBalance": "자동 화이트 밸런스 계산 중…",
       "calibration": {
         "colors": {
@@ -71,6 +82,9 @@
         "visualizeRange": "범위 보기"
       },
       "presence": "외관",
+      "processVersion": "프로세스 버전",
+      "processVersionV1": "버전 1 (레거시)",
+      "processVersionV2": "버전 2 (2026 Bradford / Rec.2020)",
       "saturation": "채도",
       "tatHint": "색상 위에서 위/아래로 드래그 · Esc로 종료",
       "tatToggle": "캔버스 직접 드래그 조정 (HSL)",
@@ -130,12 +144,18 @@
       "chromaticAberration": "색수차",
       "clarity": "명료도",
       "color": "색상",
+      "colorDetail": "Color Detail",
+      "colorSmoothness": "Color Smoothness",
       "dehaze": "디헤이즈",
+      "detail": "Detail",
+      "lumaContrast": "Luminance Contrast",
+      "lumaDetail": "Luminance Detail",
       "luminance": "휘도",
       "masking": "마스킹",
       "noiseReduction": "노이즈 감소",
       "presence": "외관",
       "previewAt100": "선명 효과와 노이즈 감소는 100% 이상의 확대에서 확인하세요.",
+      "radius": "Radius",
       "rawDetails": "RAW 디코딩 및 디모자이킹",
       "rawDetailsActive": "RAW에서 활성",
       "rawOnly": "RAW 전용",
@@ -155,11 +175,20 @@
       "bokehCircular": "원형",
       "bokehHexagonal": "육각형",
       "bokehOctagonal": "팔각형",
+      "bokehPentagonal": "Pentagonal Bokeh",
       "bokehRing": "버블 (링)",
       "bokehShape": "보케 모양",
       "creative": "크리에이티브",
       "feather": "페더",
       "glow": "글로우",
+      "glowStyle": "Glow Style",
+      "glowStyles": {
+        "classic": "Classic",
+        "dreamy": "Dreamy",
+        "mist": "Mist",
+        "orton": "Orton",
+        "softFocus": "Soft Focus"
+      },
       "grain": "그레인",
       "halation": "헐레이션",
       "lensBlur": "렌즈 블러",
@@ -170,7 +199,14 @@
       "roughness": "거칠기",
       "roundness": "둥글기",
       "size": "크기",
-      "vignette": "비네트"
+      "vignette": "비네트",
+      "vignetteHighlights": "Highlights",
+      "vignetteStyle": "Style",
+      "vignetteStyles": {
+        "colorPriority": "Color Priority",
+        "highlightPriority": "Highlight Priority",
+        "paintOverlay": "Paint Overlay"
+      }
     },
     "optics": {
       "autoDetect": "자동 감지",
@@ -178,9 +214,13 @@
       "defringe": "색 번짐 제거",
       "defringeGreen": "녹색 색수차 제거",
       "defringePurple": "보라색 색수차 제거",
+      "greenHueHi": "Green Hue High",
+      "greenHueLo": "Green Hue Low",
       "lensProfile": "렌즈 프로필",
       "lensVignetting": "렌즈 비네팅",
       "profile": "프로필",
+      "purpleHueHi": "Purple Hue High",
+      "purpleHueLo": "Purple Hue Low",
       "removeChromaticAberration": "색수차 제거",
       "useProfileCorrections": "프로필 보정 사용"
     }
@@ -393,10 +433,12 @@
   "editor": {
     "adjustments": {
       "actions": {
+        "applyPrevious": "Apply Previous",
         "copySectionSettings": "{{section}} 설정 복사",
         "pasteLabel": "{{section}} 설정 붙여넣기",
         "pasteSettings": "설정 붙여넣기",
-        "resetSectionSettings": "{{section}} 설정 초기화"
+        "resetSectionSettings": "{{section}} 설정 초기화",
+        "revertToOpened": "Revert to Opened"
       },
       "basicMode": "Daily RAW · Basic non-AI mode",
       "sections": {
@@ -520,6 +562,13 @@
         "selectionPropertiesTitle": "선택 영역 속성",
         "useBasicInpaint": "기본 인페인팅 사용"
       }
+    },
+    "colorSampler": {
+      "clearAll": "Clear All",
+      "label": "Sampler",
+      "pinsTitle": "Color Samplers",
+      "removePin": "Remove sampler",
+      "toggleTooltip": "Toggle Color Sampler (click image to pin up to 9 points)"
     },
     "compare": {
       "after": "보정",
@@ -726,8 +775,10 @@
       "settings": {
         "aiModelDownloading": "AI 모델 다운로드 중: ",
         "applyPreset": "프리셋 적용",
+        "bidirectional": "Bidirectional Gradient",
         "componentPropertiesTitle": "{{name}} 속성",
         "copySectionSettings": "{{section}} 설정 복사",
+        "flipOrientation": "Flip Orientation",
         "invertComponent": "구성 요소 반전",
         "invertMask": "마스크 반전",
         "maskPropertiesTitle": "마스크 속성",
@@ -951,7 +1002,8 @@
         "width": "너비"
       },
       "pixels": "픽셀",
-      "resizeToFit": "맞춤 크기 조정"
+      "resizeToFit": "맞춤 크기 조정",
+      "resolutionDpi": "Resolution (DPI)"
     },
     "sections": {
       "advanced": "고급",
@@ -959,7 +1011,17 @@
       "fileSettings": "파일 설정",
       "imageSizing": "이미지 크기",
       "metadata": "메타데이터",
+      "outputSharpening": "Output Sharpening",
       "watermark": "워터마크"
+    },
+    "sharpening": {
+      "amountHigh": "High",
+      "amountLow": "Low",
+      "amountStandard": "Standard",
+      "glossy": "Glossy Paper",
+      "matte": "Matte Paper",
+      "none": "None",
+      "screen": "Screen"
     },
     "status": {
       "cancelExport": "내보내기 취소",
@@ -1285,6 +1347,7 @@
   "masks": {
     "types": {
       "all": "전체 이미지",
+      "background": "Background",
       "brush": "브러시",
       "clone": "복제",
       "color": "색상",
@@ -2010,6 +2073,7 @@
         "toggle_adjustments": "조정 패널 전환",
         "toggle_ai": "AI 패널 전환",
         "toggle_analytics": "분석 표시 전환",
+        "toggle_clipping": "클리핑 경고 전환",
         "toggle_crop": "자르기 / 수평 맞추기 전환",
         "toggle_crop_panel": "자르기 패널 전환",
         "toggle_export": "내보내기 패널 전환",
@@ -2017,9 +2081,12 @@
         "toggle_library_exif": "EXIF 오버레이 전환",
         "toggle_masks": "마스크 패널 전환",
         "toggle_metadata": "메타데이터 패널 전환",
+        "toggle_original_backslash": "원본 비교 전환 (\\)",
         "toggle_presets": "프리셋 패널 전환",
+        "toggle_split_compare": "좌우 분할 비교 전환",
         "undo": "조정 실행 취소",
         "zoom_100": "100%로 확대/축소",
+        "zoom_cycle_100": "확대 순환 (맞춤 / 100% / 200%)",
         "zoom_fit": "맞춤으로 확대/축소",
         "zoom_in": "확대",
         "zoom_in_step": "확대 (단계별)",
@@ -2268,6 +2335,9 @@
   "ui": {
     "bottomBar": {
       "imagesSelected": "이미지 {{total}}개 중 {{current}}개 선택됨",
+      "matchExposure": "Match Exposure",
+      "matchExposureFailed": "Failed to match exposure",
+      "matchExposureSuccess": "Matched exposure on {{total}} photo(s)",
       "navigator": "탐색기",
       "syncSettings": "설정 동기화",
       "syncSuccess": "{{total}}장의 사진에 설정을 동기화했습니다",
@@ -2278,6 +2348,7 @@
         "customZoom": "클릭하여 사용자 지정 확대/축소 비율 입력",
         "expandFilmstrip": "필름스트립 펼치기",
         "export": "내보내기",
+        "matchExposure": "Match exposure of selected photos to current photo",
         "pasteSettings": "설정 붙여넣기",
         "quickFilter": "빠른 필터",
         "rateStars_one": "1점 평가",

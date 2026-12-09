@@ -90,8 +90,14 @@ pub(super) fn save_image_with_metadata(
 
 pub(super) fn supports_streaming_export(
     output_format: &str,
-    _export_settings: &ExportSettings,
+    export_settings: &ExportSettings,
 ) -> bool {
+    if matches!(
+        export_settings.output_sharpening.as_deref(),
+        Some("screen" | "matte" | "glossy")
+    ) {
+        return false;
+    }
     matches!(
         output_format.to_ascii_lowercase().as_str(),
         "jpg" | "jpeg" | "png" | "tif" | "tiff" | "webp"

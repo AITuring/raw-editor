@@ -603,6 +603,9 @@ pub async fn run_headless_export(
         watermark: None,
         export_masks: false,
         preserve_folders: true,
+        dpi: 300,
+        output_sharpening: None,
+        output_sharpening_amount: None,
     };
 
     let mut custom_adjustments = None;

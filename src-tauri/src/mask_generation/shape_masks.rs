@@ -299,7 +299,11 @@ pub(super) fn generate_linear_bitmap(
 
             let t = dist_perp / half_width;
 
-            let intensity = 0.5 - t * 0.5;
+            let intensity = if params.bidirectional {
+                1.0 - t.abs()
+            } else {
+                0.5 - t * 0.5
+            };
 
             let clamped_intensity = intensity.clamp(0.0, 1.0);
 

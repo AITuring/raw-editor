@@ -62,6 +62,17 @@ export enum DetailsAdjustment {
   ChromaticAberrationBlueYellow = 'chromaticAberrationBlueYellow',
   DefringePurple = 'defringePurple',
   DefringeGreen = 'defringeGreen',
+  DefringePurpleHueLo = 'defringePurpleHueLo',
+  DefringePurpleHueHi = 'defringePurpleHueHi',
+  DefringeGreenHueLo = 'defringeGreenHueLo',
+  DefringeGreenHueHi = 'defringeGreenHueHi',
+  SharpeningRadius = 'sharpeningRadius',
+  SharpeningDetail = 'sharpeningDetail',
+  LumaNoiseReductionDetail = 'lumaNoiseReductionDetail',
+  LumaNoiseReductionContrast = 'lumaNoiseReductionContrast',
+  ColorNoiseReductionDetail = 'colorNoiseReductionDetail',
+  ColorNoiseReductionSmoothness = 'colorNoiseReductionSmoothness',
+  RawDetails = 'rawDetails',
 }
 
 export enum Effect {
@@ -77,6 +88,8 @@ export enum Effect {
   VignetteFeather = 'vignetteFeather',
   VignetteMidpoint = 'vignetteMidpoint',
   VignetteRoundness = 'vignetteRoundness',
+  VignetteStyle = 'vignetteStyle',
+  VignetteHighlights = 'vignetteHighlights',
   LensBlurEnabled = 'lensBlurEnabled',
   LensBlurAmount = 'lensBlurAmount',
   lensBlurDiffusion = 'lensBlurDiffusion',
@@ -90,6 +103,7 @@ export enum Effect {
 
 export enum CreativeAdjustment {
   GlowAmount = 'glowAmount',
+  GlowStyle = 'glowStyle',
   HalationAmount = 'halationAmount',
   FlareAmount = 'flareAmount',
 }

@@ -328,6 +328,38 @@ export function SettingsPanel({
                 />
               )}
 
+              {activeSubMask.type === Mask.Linear && (
+                <div className="space-y-2.5">
+                  <Switch
+                    checked={Boolean(activeSubMask.parameters?.bidirectional)}
+                    label={t('editor.masks.settings.bidirectional')}
+                    onChange={(v) =>
+                      updateSubMask(activeSubMask.id, {
+                        parameters: { ...activeSubMask.parameters, bidirectional: v },
+                      })
+                    }
+                  />
+                  <button
+                    className="ui-button ui-button--secondary ui-button--sm w-full"
+                    onClick={() => {
+                      const params = activeSubMask.parameters || {};
+                      updateSubMask(activeSubMask.id, {
+                        parameters: {
+                          ...params,
+                          startX: params.endX,
+                          startY: params.endY,
+                          endX: params.startX,
+                          endY: params.startY,
+                        },
+                      });
+                    }}
+                    type="button"
+                  >
+                    {t('editor.masks.settings.flipOrientation')}
+                  </button>
+                </div>
+              )}
+
               {activeSubMask.type === Mask.AiDepth && (
                 <DepthRangePicker
                   minDepth={100 - (activeSubMask.parameters?.maxDepth ?? 100)}

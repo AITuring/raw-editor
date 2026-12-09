@@ -108,6 +108,7 @@ export function formatMaskTypeName(type: string) {
 
 export function getMaskTypeName(mask: MaskType) {
   if (mask.id === 'others') return i18n.t('masks.types.others');
+  if (mask.id === 'ai-background') return i18n.t('masks.types.background');
   if (mask.type === Mask.QuickEraser && mask.name === 'Quick Erase') {
     return i18n.t('masks.types.quickErase');
   }
@@ -154,6 +155,13 @@ export const MASK_PANEL_CREATION_TYPES: Array<MaskType> = [
     disabled: false,
     icon: User,
     name: 'Foreground',
+    type: Mask.AiForeground,
+  },
+  {
+    disabled: false,
+    icon: User,
+    id: 'ai-background',
+    name: 'Background',
     type: Mask.AiForeground,
   },
   {

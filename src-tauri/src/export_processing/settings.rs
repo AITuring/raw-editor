@@ -52,6 +52,16 @@ pub struct ExportSettings {
     pub export_masks: bool,
     #[serde(default)]
     pub preserve_folders: bool,
+    #[serde(default = "default_export_dpi")]
+    pub dpi: u32,
+    #[serde(default)]
+    pub output_sharpening: Option<String>,
+    #[serde(default)]
+    pub output_sharpening_amount: Option<String>,
+}
+
+const fn default_export_dpi() -> u32 {
+    300
 }
 
 const fn default_embed_color_profile() -> bool {

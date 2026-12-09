@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { message } from '../ui/messageApi';
 import Dropdown from '../ui/Dropdown';
 import Slider from '../ui/Slider';
+import Switch from '../ui/Switch';
 import ColorWheel from '../ui/ColorWheel';
 import PointColorPanel from './PointColorPanel';
 import { ColorAdjustment, ColorCalibration, HueSatLum, INITIAL_ADJUSTMENTS } from '../../utils/adjustments';
@@ -687,6 +688,17 @@ export default function ColorPanel({
               {t('adjustments.color.presence')}
             </Text>
           )}
+          {!isForMask && (
+            <div className="mb-2">
+              <Switch
+                checked={Boolean(adjustments.blackAndWhite)}
+                label={t('adjustments.color.blackAndWhite')}
+                onChange={(checked) =>
+                  setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, blackAndWhite: checked }))
+                }
+              />
+            </div>
+          )}
           <Slider
             label={t('adjustments.color.vibrance')}
             max={100}
@@ -816,13 +828,32 @@ export default function ColorPanel({
       )}
 
       {!isForMask && showCalibration && adjustmentVisibility.colorCalibration !== false && (
-        <ColorCalibrationPanel
+        <>
+          <label className="camera-raw-field mb-2">
+            <span className="camera-raw-field-label">{t('adjustments.color.processVersion')}</span>
+            <select
+              aria-label={t('adjustments.color.processVersion')}
+              className="camera-raw-select ui-native-select"
+              onChange={(event) =>
+                setAdjustments((prev: Partial<Adjustments>) => ({
+                  ...prev,
+                  processVersion: Number(event.target.value) === 1 ? 1 : 2,
+                }))
+              }
+              value={adjustments.processVersion ?? 2}
+            >
+              <option value={2}>{t('adjustments.color.processVersionV2')}</option>
+              <option value={1}>{t('adjustments.color.processVersionV1')}</option>
+            </select>
+          </label>
+          <ColorCalibrationPanel
           adjustments={adjustments}
           setAdjustments={setAdjustments}
           appSettings={appSettings}
           onDragStateChange={onDragStateChange}
           variant={variant}
         />
+        </>
       )}
     </div>
   );

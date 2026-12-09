@@ -32,6 +32,7 @@ interface EditorViewProps {
   handleCopyAdjustments: () => void;
   handlePasteAdjustments: () => void;
   handleSyncAdjustmentsToSelected?: () => void;
+  handleMatchExposureToSelected?: () => void;
   handleRate: (...args: any) => void;
   handleZoomChange: (zoom: number) => void;
   requestThumbnails: any;
@@ -54,6 +55,7 @@ export default function EditorView({
   handleCopyAdjustments,
   handlePasteAdjustments,
   handleSyncAdjustmentsToSelected,
+  handleMatchExposureToSelected,
   handleRate,
   handleZoomChange,
   requestThumbnails,
@@ -120,6 +122,7 @@ export default function EditorView({
       onImageSelect={handleImageClick}
       onPaste={() => handlePasteAdjustments()}
       onSyncSelected={handleSyncAdjustmentsToSelected}
+      onMatchExposureSelected={handleMatchExposureToSelected}
       onRate={handleRate}
       onRequestThumbnails={requestThumbnails}
       onZoomChange={handleZoomChange}

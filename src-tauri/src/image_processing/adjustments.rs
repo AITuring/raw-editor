@@ -172,8 +172,28 @@ pub struct GlobalAdjustments {
     pub point_color: [PointColorSwatch; MAX_POINT_COLORS],
     pub point_color_count: u32,
     pub point_color_preview_index: i32,
-    pub(super) _pad_pc1: u32,
-    pub(super) _pad_pc2: u32,
+    pub black_and_white: u32,
+    pub process_version: u32,
+
+    pub sharpening_radius: f32,
+    pub sharpening_detail: f32,
+    pub luma_nr_detail: f32,
+    pub luma_nr_contrast: f32,
+
+    pub color_nr_detail: f32,
+    pub color_nr_smoothness: f32,
+    pub raw_details: u32,
+    pub camera_profile_mode: u32,
+
+    pub defringe_purple_hue_lo: f32,
+    pub defringe_purple_hue_hi: f32,
+    pub defringe_green_hue_lo: f32,
+    pub defringe_green_hue_hi: f32,
+
+    pub camera_profile_amount: f32,
+    pub vignette_style: u32,
+    pub vignette_highlights: f32,
+    pub glow_style: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Pod, Zeroable, Default)]

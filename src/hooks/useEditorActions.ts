@@ -336,6 +336,63 @@ export function useEditorActions() {
     }
   }, []);
 
+  const handleMatchExposureToSelected = useCallback(async () => {
+    const { selectedImage, adjustments } = useEditorStore.getState();
+    const { multiSelectedPaths, imageList } = useLibraryStore.getState();
+    if (!selectedImage) return;
+    const targetPaths = multiSelectedPaths.filter((path) => path !== selectedImage.path);
+    if (targetPaths.length === 0) return;
+
+    const parseNumeric = (val: unknown): number | null => {
+      if (typeof val === 'number' && Number.isFinite(val) && val > 0) return val;
+      if (typeof val !== 'string') return null;
+      const trimmed = val.trim();
+      const frac = trimmed.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
+      if (frac) {
+        const num = parseFloat(frac[1]);
+        const den = parseFloat(frac[2]);
+        return den > 0 ? num / den : null;
+      }
+      const m = trimmed.match(/(\d+(?:\.\d+)?)/);
+      return m ? parseFloat(m[1]) : null;
+    };
+
+    const computeEv = (exif?: Record<string, any> | null): number | null => {
+      if (!exif) return null;
+      const fNum = parseNumeric(exif.FNumber ?? exif.ApertureValue);
+      const expTime = parseNumeric(exif.ExposureTime);
+      const iso = parseNumeric(exif.PhotographicSensitivity ?? exif.ISOSpeed ?? exif.ISO);
+      if (!fNum || !expTime || !iso) return null;
+      return Math.log2((fNum * fNum) / expTime) - Math.log2(iso / 100);
+    };
+
+    const refEv = computeEv(selectedImage.exif);
+    const refExposure = adjustments.exposure ?? 0;
+    const imageMap = new Map(imageList.map((img) => [img.path, img]));
+
+    let updatedCount = 0;
+    try {
+      for (const path of targetPaths) {
+        const targetImg = imageMap.get(path);
+        const targetEv = computeEv((targetImg as any)?.exif);
+        const matchedExposure =
+          refEv !== null && targetEv !== null
+            ? Math.max(-5, Math.min(5, Number((refExposure + (targetEv - refEv)).toFixed(2))))
+            : refExposure;
+        globalImageCache.delete(path);
+        await invoke(Invokes.ApplyAdjustmentsToPaths, {
+          paths: [path],
+          adjustments: { exposure: matchedExposure },
+        });
+        updatedCount += 1;
+      }
+      message.success(i18n.t('ui.bottomBar.matchExposureSuccess', { total: updatedCount }));
+    } catch (error) {
+      console.error('Match exposure failed:', error);
+      message.error(i18n.t('ui.bottomBar.matchExposureFailed'));
+    }
+  }, []);
+
   const handleZoomChange = useCallback((zoomValue: number, fitToWindow: boolean = false) => {
     const { originalSize, baseRenderSize, adjustments } = useEditorStore.getState();
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
@@ -396,6 +453,7 @@ export function useEditorActions() {
     handleCopyAdjustments,
     handlePasteAdjustments,
     handleSyncAdjustmentsToSelected,
+    handleMatchExposureToSelected,
     handleZoomChange,
   };
 }

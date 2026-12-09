@@ -550,10 +550,47 @@ impl GpuProcessor {
                     true
                 };
 
-                let did_create_sharpness_blur = run_blur(1.0, &self.sharpness_blur_view);
-                let did_create_tonal_blur = run_blur(3.5, &self.tonal_blur_view);
-                let did_create_clarity_blur = run_blur(8.0, &self.clarity_blur_view);
-                let did_create_structure_blur = run_blur(40.0, &self.structure_blur_view);
+                let active_masks = &adjustments.mask_adjustments
+                    [..(adjustments.mask_count as usize).min(MAX_MASKS)];
+                let need_sharpness_blur = adjustments.global.sharpness != 0.0
+                    || adjustments.global.show_sharpness_mask == 1
+                    || adjustments.global.raw_details == 1
+                    || active_masks.iter().any(|m| m.sharpness != 0.0);
+                let need_tonal_blur = adjustments.global.highlights != 0.0
+                    || adjustments.global.shadows != 0.0
+                    || adjustments.global.contrast != 0.0
+                    || adjustments.global.whites != 0.0
+                    || adjustments.global.blacks != 0.0
+                    || active_masks.iter().any(|m| {
+                        m.highlights != 0.0
+                            || m.shadows != 0.0
+                            || m.contrast != 0.0
+                            || m.whites != 0.0
+                            || m.blacks != 0.0
+                    });
+                let need_clarity_blur = adjustments.global.clarity != 0.0
+                    || adjustments.global.centré != 0.0
+                    || adjustments.global.halation_amount > 0.0
+                    || (adjustments.global.glow_amount > 0.0
+                        && matches!(adjustments.global.glow_style, 1 | 4))
+                    || active_masks
+                        .iter()
+                        .any(|m| m.clarity != 0.0 || m.halation_amount > 0.0);
+                let need_structure_blur = adjustments.global.structure != 0.0
+                    || adjustments.global.dehaze != 0.0
+                    || adjustments.global.glow_amount > 0.0
+                    || active_masks
+                        .iter()
+                        .any(|m| m.structure != 0.0 || m.dehaze != 0.0 || m.glow_amount > 0.0);
+
+                let sharp_radius = adjustments.global.sharpening_radius.clamp(0.5, 3.0);
+                let did_create_sharpness_blur =
+                    need_sharpness_blur && run_blur(sharp_radius, &self.sharpness_blur_view);
+                let did_create_tonal_blur = need_tonal_blur && run_blur(3.5, &self.tonal_blur_view);
+                let did_create_clarity_blur =
+                    need_clarity_blur && run_blur(8.0, &self.clarity_blur_view);
+                let did_create_structure_blur =
+                    need_structure_blur && run_blur(40.0, &self.structure_blur_view);
 
                 let mut main_encoder = device.create_command_encoder(&Default::default());
 

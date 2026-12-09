@@ -469,7 +469,7 @@ fn map_revision_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<EditRevision> {
     })
 }
 
-fn default_catalog_path(app_handle: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn default_catalog_path(app_handle: &tauri::AppHandle) -> Result<PathBuf, String> {
     let dir = app_handle
         .path()
         .app_data_dir()

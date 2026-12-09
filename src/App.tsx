@@ -276,6 +276,7 @@ function App() {
     handleCopyAdjustments,
     handlePasteAdjustments,
     handleSyncAdjustmentsToSelected,
+    handleMatchExposureToSelected,
     handleResetAdjustments,
     handleZoomChange,
   } = useEditorActions();
@@ -928,6 +929,7 @@ function App() {
                       handleCopyAdjustments={handleCopyAdjustments}
                       handlePasteAdjustments={handlePasteAdjustments}
                       handleSyncAdjustmentsToSelected={handleSyncAdjustmentsToSelected}
+                      handleMatchExposureToSelected={handleMatchExposureToSelected}
                       handleRate={handleRate}
                       handleZoomChange={handleZoomChange}
                       requestThumbnails={requestThumbnails}

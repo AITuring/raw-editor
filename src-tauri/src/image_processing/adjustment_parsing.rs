@@ -557,8 +557,95 @@ pub(super) fn get_global_adjustments_from_json(
             .as_i64()
             .map(|idx| idx.clamp(-1, (MAX_POINT_COLORS as i64) - 1) as i32)
             .unwrap_or(-1),
-        _pad_pc1: 0,
-        _pad_pc2: 0,
+        black_and_white: u32::from(js_adjustments["blackAndWhite"].as_bool().unwrap_or(false)),
+        process_version: js_adjustments["processVersion"]
+            .as_u64()
+            .map(|v| v.clamp(1, 2) as u32)
+            .unwrap_or(2),
+
+        sharpening_radius: (js_adjustments["sharpeningRadius"].as_f64().unwrap_or(1.0) as f32)
+            .clamp(0.5, 3.0),
+        sharpening_detail: (js_adjustments["sharpeningDetail"].as_f64().unwrap_or(25.0) as f32
+            / 100.0)
+            .clamp(0.0, 1.0),
+        luma_nr_detail: (js_adjustments["lumaNoiseReductionDetail"]
+            .as_f64()
+            .unwrap_or(50.0) as f32
+            / 100.0)
+            .clamp(0.0, 1.0),
+        luma_nr_contrast: (js_adjustments["lumaNoiseReductionContrast"]
+            .as_f64()
+            .unwrap_or(0.0) as f32
+            / 100.0)
+            .clamp(0.0, 1.0),
+
+        color_nr_detail: (js_adjustments["colorNoiseReductionDetail"]
+            .as_f64()
+            .unwrap_or(50.0) as f32
+            / 100.0)
+            .clamp(0.0, 1.0),
+        color_nr_smoothness: (js_adjustments["colorNoiseReductionSmoothness"]
+            .as_f64()
+            .unwrap_or(50.0) as f32
+            / 100.0)
+            .clamp(0.0, 1.0),
+        raw_details: u32::from(js_adjustments["rawDetails"].as_bool().unwrap_or(false)),
+        camera_profile_mode: match js_adjustments["cameraProfile"]
+            .as_str()
+            .unwrap_or("standard")
+        {
+            "neutral" => 1,
+            "vivid" => 2,
+            "landscape" => 3,
+            "portrait" => 4,
+            "monochrome" => 5,
+            _ => 0,
+        },
+
+        defringe_purple_hue_lo: (js_adjustments["defringePurpleHueLo"]
+            .as_f64()
+            .unwrap_or(30.0) as f32
+            / 100.0)
+            .clamp(0.0, 1.0),
+        defringe_purple_hue_hi: (js_adjustments["defringePurpleHueHi"]
+            .as_f64()
+            .unwrap_or(70.0) as f32
+            / 100.0)
+            .clamp(0.0, 1.0),
+        defringe_green_hue_lo: (js_adjustments["defringeGreenHueLo"]
+            .as_f64()
+            .unwrap_or(40.0) as f32
+            / 100.0)
+            .clamp(0.0, 1.0),
+        defringe_green_hue_hi: (js_adjustments["defringeGreenHueHi"]
+            .as_f64()
+            .unwrap_or(60.0) as f32
+            / 100.0)
+            .clamp(0.0, 1.0),
+
+        camera_profile_amount: (js_adjustments["cameraProfileAmount"]
+            .as_f64()
+            .unwrap_or(100.0) as f32
+            / 100.0)
+            .clamp(0.0, 2.0),
+        vignette_style: match js_adjustments["vignetteStyle"]
+            .as_str()
+            .unwrap_or("highlight_priority")
+        {
+            "color_priority" => 1,
+            "paint_overlay" => 2,
+            _ => 0,
+        },
+        vignette_highlights: (js_adjustments["vignetteHighlights"].as_f64().unwrap_or(0.0) as f32
+            / 100.0)
+            .clamp(0.0, 1.0),
+        glow_style: match js_adjustments["glowStyle"].as_str().unwrap_or("classic") {
+            "orton" => 1,
+            "dreamy" => 2,
+            "mist" => 3,
+            "soft_focus" => 4,
+            _ => 0,
+        },
     }
 }
 

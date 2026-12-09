@@ -7,6 +7,7 @@ import { ToolType } from '../components/panel/right/Masks';
 import type { CropGuideMode, UprightGuide, UprightMode } from '../types/crop';
 import { LEGACY_DEFAULT_IMAGE_STATE, legacyStateToAdjustments } from '../basic/legacyAdjustmentAdapter';
 import { revokeImageObjectUrlLater } from '../utils/imageObjectUrl';
+import type { ColorSample, PinnedColorSampler } from '../utils/colorSampler';
 
 export interface InteractivePatch {
   url: string;
@@ -34,6 +35,12 @@ interface EditorState {
   // History & Snapshots
   history: Adjustments[];
   historyIndex: number;
+  openedAdjustments: Adjustments | null;
+  previousImageAdjustments: Adjustments | null;
+  isColorSamplerActive: boolean;
+  cursorColorSample: ColorSample | null;
+  pinnedColorSamplers: PinnedColorSampler[];
+  maskOverlayColor: 'red' | 'green' | 'white' | 'black';
   snapshots: Array<{
     id: string;
     name: string;
@@ -117,6 +124,12 @@ export const useEditorStore = create<EditorState>((set) => ({
   previewOverride: null,
   history: [BASIC_INITIAL_ADJUSTMENTS],
   historyIndex: 0,
+  openedAdjustments: null,
+  previousImageAdjustments: null,
+  isColorSamplerActive: false,
+  cursorColorSample: null,
+  pinnedColorSamplers: [],
+  maskOverlayColor: 'red',
   snapshots: [],
   activeSnapshotId: null,
 
@@ -212,15 +225,19 @@ export const useEditorStore = create<EditorState>((set) => ({
     }),
 
   resetHistory: (initialState) =>
-    set({
+    set((state) => ({
       history: [initialState],
       historyIndex: 0,
       adjustments: initialState,
+      openedAdjustments: structuredClone(initialState),
+      previousImageAdjustments: state.selectedImage ? structuredClone(state.adjustments) : state.previousImageAdjustments,
       snapshots: [],
       activeSnapshotId: null,
       splitCompare: false,
       tatMode: 'off',
-    }),
+      cursorColorSample: null,
+      pinnedColorSamplers: [],
+    })),
 
   goToHistoryIndex: (index) =>
     set((state) => {

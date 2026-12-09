@@ -377,6 +377,32 @@ export default function OpticsPanel({
               value={adjustments.defringePurple}
               onDragStateChange={onDragStateChange}
             />
+            {adjustments.defringePurple > 0 && (
+              <>
+                <Slider
+                  label={t('adjustments.optics.purpleHueLo')}
+                  max={60}
+                  min={0}
+                  defaultValue={30}
+                  fillOrigin="min"
+                  onChange={(event) => handleManualAdjustment(DetailsAdjustment.DefringePurpleHueLo, event.target.value)}
+                  step={1}
+                  value={adjustments.defringePurpleHueLo ?? 30}
+                  onDragStateChange={onDragStateChange}
+                />
+                <Slider
+                  label={t('adjustments.optics.purpleHueHi')}
+                  max={100}
+                  min={40}
+                  defaultValue={70}
+                  fillOrigin="min"
+                  onChange={(event) => handleManualAdjustment(DetailsAdjustment.DefringePurpleHueHi, event.target.value)}
+                  step={1}
+                  value={adjustments.defringePurpleHueHi ?? 70}
+                  onDragStateChange={onDragStateChange}
+                />
+              </>
+            )}
             <Slider
               label={t('adjustments.optics.defringeGreen')}
               max={100}
@@ -388,6 +414,32 @@ export default function OpticsPanel({
               value={adjustments.defringeGreen}
               onDragStateChange={onDragStateChange}
             />
+            {adjustments.defringeGreen > 0 && (
+              <>
+                <Slider
+                  label={t('adjustments.optics.greenHueLo')}
+                  max={60}
+                  min={0}
+                  defaultValue={40}
+                  fillOrigin="min"
+                  onChange={(event) => handleManualAdjustment(DetailsAdjustment.DefringeGreenHueLo, event.target.value)}
+                  step={1}
+                  value={adjustments.defringeGreenHueLo ?? 40}
+                  onDragStateChange={onDragStateChange}
+                />
+                <Slider
+                  label={t('adjustments.optics.greenHueHi')}
+                  max={100}
+                  min={40}
+                  defaultValue={60}
+                  fillOrigin="min"
+                  onChange={(event) => handleManualAdjustment(DetailsAdjustment.DefringeGreenHueHi, event.target.value)}
+                  step={1}
+                  value={adjustments.defringeGreenHueHi ?? 60}
+                  onDragStateChange={onDragStateChange}
+                />
+              </>
+            )}
           </AdjustmentSubsection>
 
           <AdjustmentSubsection title={t('adjustments.optics.lensVignetting')}>

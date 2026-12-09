@@ -130,8 +130,28 @@ struct GlobalAdjustments {
     point_color: array<PointColorSwatch, 8>,
     point_color_count: u32,
     point_color_preview_index: i32,
-    _pad_pc1: u32,
-    _pad_pc2: u32,
+    black_and_white: u32,
+    process_version: u32,
+
+    sharpening_radius: f32,
+    sharpening_detail: f32,
+    luma_nr_detail: f32,
+    luma_nr_contrast: f32,
+
+    color_nr_detail: f32,
+    color_nr_smoothness: f32,
+    raw_details: u32,
+    camera_profile_mode: u32,
+
+    defringe_purple_hue_lo: f32,
+    defringe_purple_hue_hi: f32,
+    defringe_green_hue_lo: f32,
+    defringe_green_hue_hi: f32,
+
+    camera_profile_amount: f32,
+    vignette_style: u32,
+    vignette_highlights: f32,
+    glow_style: u32,
 }
 
 struct MaskAdjustments {
@@ -934,9 +954,11 @@ fn apply_local_contrast(
     if (mode == 0u) {
         let edge_magnitude = abs(log_ratio);
         let normalized_edge = clamp(edge_magnitude / 3.0, 0.0, 1.0);
-        let edge_dampener = 1.0 - pow(normalized_edge, 0.5);
+        let detail_factor = clamp(adjustments.global.sharpening_detail, 0.0, 1.0);
+        let edge_dampener = mix(1.0 - pow(normalized_edge, 0.5), 1.0 - normalized_edge * 0.35, detail_factor);
         let edge_mask = smoothstep(threshold * 0.5, threshold * 1.5, edge_magnitude);
-        effective_amount = amount * edge_dampener * edge_mask * 0.8;
+        let detail_gain = mix(0.65, 1.25, detail_factor);
+        effective_amount = amount * edge_dampener * edge_mask * 0.8 * detail_gain;
     } else {
         effective_amount = amount;
     }
@@ -1184,8 +1206,12 @@ fn apply_noise_reduction(
         }
         let robust_luma = select(initial_mean, sum_b / max(w_b, 1e-6), w_b > 0.01);
 
-        let strength = luma_a * mix(1.0, 0.6, edge_strength);
-        new_luma = mix(center_luma, robust_luma, strength);
+        let nr_detail = clamp(adjustments.global.luma_nr_detail, 0.0, 1.0);
+        let nr_contrast = clamp(adjustments.global.luma_nr_contrast, 0.0, 1.0);
+        let detail_preserve = mix(0.85, 0.35, nr_detail);
+        let strength = luma_a * mix(1.0, detail_preserve, edge_strength);
+        let smoothed_luma = mix(center_luma, robust_luma, strength);
+        new_luma = smoothed_luma + (center_luma - robust_luma) * nr_contrast * 0.25 * (1.0 - edge_strength);
     }
 
     if (color_a > 0.001) {
@@ -1197,10 +1223,12 @@ fn apply_noise_reduction(
         let c_spatial = mix(2.0, 3.5, c_curve);
         let c_spat_n  = -1.0 / max(2.0 * c_spatial * c_spatial, 1e-6);
 
-        let luma_tol = mix(0.12, 0.04, c_curve);
+        let c_detail = clamp(adjustments.global.color_nr_detail, 0.0, 1.0);
+        let c_smooth = clamp(adjustments.global.color_nr_smoothness, 0.0, 1.0);
+        let luma_tol = mix(0.14, 0.03, c_curve) * mix(1.35, 0.65, c_detail);
         let luma_n   = -1.0 / max(2.0 * luma_tol * luma_tol, 1e-6);
 
-        let chroma_tol = mix(0.20, 0.08, c_curve);
+        let chroma_tol = mix(0.20, 0.08, c_curve) * mix(0.75, 1.45, c_smooth);
         let chroma_n   = -1.0 / max(2.0 * chroma_tol * chroma_tol, 1e-6);
 
         let jh1 = hash(vec2<f32>(coords_i) + vec2<f32>(43.7, 91.1));
@@ -1330,13 +1358,21 @@ fn apply_defringe(
     let sat = hsv.y;
     let sat_gate = smoothstep(0.12, 0.45, sat);
 
-    // Purple/magenta axial CA band (~255..335 deg)
-    let purple_dist = min(abs(hue - 295.0), 360.0 - abs(hue - 295.0));
-    let purple_mask = (1.0 - smoothstep(22.0, 48.0, purple_dist)) * clamp(purple_amount, 0.0, 1.0);
+    // Purple/magenta axial CA band controlled by user hue range (mapped across 230..350 deg)
+    let p_lo = 230.0 + clamp(adjustments.global.defringe_purple_hue_lo, 0.0, 1.0) * 120.0;
+    let p_hi = max(p_lo + 12.0, 230.0 + clamp(adjustments.global.defringe_purple_hue_hi, 0.0, 1.0) * 120.0);
+    let p_center = 0.5 * (p_lo + p_hi);
+    let p_half = max(0.5 * (p_hi - p_lo), 10.0);
+    let purple_dist = min(abs(hue - p_center), 360.0 - abs(hue - p_center));
+    let purple_mask = (1.0 - smoothstep(p_half * 0.65, p_half * 1.25, purple_dist)) * clamp(purple_amount, 0.0, 1.0);
 
-    // Green axial CA band (~85..155 deg)
-    let green_dist = min(abs(hue - 120.0), 360.0 - abs(hue - 120.0));
-    let green_mask = (1.0 - smoothstep(20.0, 42.0, green_dist)) * clamp(green_amount, 0.0, 1.0);
+    // Green axial CA band controlled by user hue range (mapped across 60..180 deg)
+    let g_lo = 60.0 + clamp(adjustments.global.defringe_green_hue_lo, 0.0, 1.0) * 120.0;
+    let g_hi = max(g_lo + 12.0, 60.0 + clamp(adjustments.global.defringe_green_hue_hi, 0.0, 1.0) * 120.0);
+    let g_center = 0.5 * (g_lo + g_hi);
+    let g_half = max(0.5 * (g_hi - g_lo), 10.0);
+    let green_dist = min(abs(hue - g_center), 360.0 - abs(hue - g_center));
+    let green_mask = (1.0 - smoothstep(g_half * 0.65, g_half * 1.25, green_dist)) * clamp(green_amount, 0.0, 1.0);
 
     let strength = clamp(max(purple_mask, green_mask) * edge_gate * sat_gate, 0.0, 0.92);
     return mix(color_linear, vec3<f32>(luma), strength);
@@ -1845,6 +1881,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     locally_contrasted_rgb += sharpness_delta;
+    if (adjustments.global.raw_details == 1u && is_raw == 1u) {
+        locally_contrasted_rgb = apply_local_contrast(
+            locally_contrasted_rgb, sharpness_blurred,
+            0.22, is_raw, 0u, 0.04
+        );
+    }
 
     locally_contrasted_rgb = apply_local_contrast(locally_contrasted_rgb, clarity_blurred, t_clarity, is_raw, 1u, 0.0);
     locally_contrasted_rgb = apply_local_contrast(locally_contrasted_rgb, structure_blurred, t_structure, is_raw, 1u, 0.0);
@@ -1853,10 +1895,24 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     var processed_rgb = apply_linear_exposure(locally_contrasted_rgb, t_exposure);
 
     if (t_glow > 0.0) {
-        processed_rgb = apply_glow_bloom(
-            processed_rgb, structure_blurred, t_glow, is_raw,
+        let g_style = adjustments.global.glow_style;
+        let glow_tex = select(structure_blurred, clarity_blurred, g_style == 1u || g_style == 4u);
+        let glow_gain = select(t_glow, t_glow * 1.25, g_style == 2u || g_style == 3u);
+        let glowed = apply_glow_bloom(
+            processed_rgb, glow_tex, glow_gain, is_raw,
             t_exposure, t_brightness, t_contrast, t_whites
         );
+        if (g_style == 1u) {
+            processed_rgb = mix(glowed, glowed * (0.75 + 0.45 * clamp(glowed, vec3<f32>(0.0), vec3<f32>(2.0))), clamp(t_glow * 0.55, 0.0, 0.65));
+        } else if (g_style == 2u) {
+            processed_rgb = mix(processed_rgb, glowed * vec3<f32>(1.04, 1.01, 0.97), 0.9);
+        } else if (g_style == 3u) {
+            processed_rgb = glowed + vec3<f32>(0.035) * t_glow * (1.0 - smoothstep(0.0, 0.5, get_luma(max(processed_rgb, vec3<f32>(0.0)))));
+        } else if (g_style == 4u) {
+            processed_rgb = mix(processed_rgb, glowed, 0.85);
+        } else {
+            processed_rgb = glowed;
+        }
     }
     if (t_halation > 0.0) {
         processed_rgb = apply_halation(
@@ -1889,6 +1945,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     composite_rgb_linear = apply_color_calibration(composite_rgb_linear, adjustments.global.color_calibration);
     composite_rgb_linear = apply_hsl_panel(composite_rgb_linear, final_hsl, absolute_coord_i);
     composite_rgb_linear = apply_point_color(composite_rgb_linear);
+    if (adjustments.global.black_and_white == 1u) {
+        let bw_luma = get_rec2020_luma(max(srgb_linear_to_rec2020(composite_rgb_linear), vec3<f32>(0.0)));
+        composite_rgb_linear = vec3<f32>(bw_luma);
+    }
     composite_rgb_linear = apply_hue_shift(composite_rgb_linear, t_hue);
     if (abs(t_saturation) > 0.0001 || abs(t_vibrance) > 0.0001) {
         var r2020 = srgb_linear_to_rec2020(composite_rgb_linear);
@@ -1930,6 +1990,34 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
+    if (adjustments.global.camera_profile_mode != 0u && adjustments.global.camera_profile_amount > 0.001) {
+        let p_amt = clamp(adjustments.global.camera_profile_amount, 0.0, 2.0);
+        let p_mode = adjustments.global.camera_profile_mode;
+        var profiled = composite_rgb_linear;
+        let p_luma = get_rec2020_luma(max(srgb_linear_to_rec2020(profiled), vec3<f32>(0.0)));
+        if (p_mode == 1u) {
+            profiled = mix(vec3<f32>(0.18), profiled, 0.88);
+            profiled = mix(vec3<f32>(p_luma), profiled, 0.90);
+        } else if (p_mode == 2u) {
+            profiled = pow(max(profiled, vec3<f32>(0.0)), vec3<f32>(1.08));
+            profiled = mix(vec3<f32>(p_luma), profiled, 1.22);
+        } else if (p_mode == 3u) {
+            profiled = pow(max(profiled, vec3<f32>(0.0)), vec3<f32>(1.05));
+            profiled = vec3<f32>(profiled.r * 0.98, profiled.g * 1.05, profiled.b * 1.08);
+            profiled = mix(vec3<f32>(p_luma), profiled, 1.14);
+        } else if (p_mode == 4u) {
+            profiled = mix(vec3<f32>(0.18), profiled, 0.94);
+            profiled = vec3<f32>(profiled.r * 1.03, profiled.g * 1.0, profiled.b * 0.97);
+            profiled = mix(vec3<f32>(p_luma), profiled, 0.95);
+        } else if (p_mode == 5u) {
+            profiled = vec3<f32>(p_luma);
+        }
+        composite_rgb_linear = mix(composite_rgb_linear, profiled, clamp(p_amt, 0.0, 1.0));
+        if (p_amt > 1.0) {
+            composite_rgb_linear = composite_rgb_linear + (profiled - composite_rgb_linear) * (p_amt - 1.0) * 0.5;
+        }
+    }
+
     if (adjustments.global.vignette_amount != 0.0) {
         let full_dims_f = vec2<f32>(textureDimensions(input_texture));
         let coord_f = vec2<f32>(absolute_coord);
@@ -1942,10 +2030,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let uv_round = sign(uv_centered) * pow(abs(uv_centered), vec2<f32>(v_round, v_round));
         let d = length(uv_round * vec2<f32>(1.0, aspect)) * 0.5;
         let vignette_mask = smoothstep(v_mid - v_feather, v_mid + v_feather, d);
+        let v_luma = get_luma(max(composite_rgb_linear, vec3<f32>(0.0)));
+        let hl_protect = clamp(adjustments.global.vignette_highlights, 0.0, 1.0) * smoothstep(0.45, 1.2, v_luma);
+        let eff_mask = vignette_mask * (1.0 - hl_protect * 0.85);
         if (v_amount < 0.0) {
-            composite_rgb_linear *= (1.0 + v_amount * vignette_mask);
+            let v_style = adjustments.global.vignette_style;
+            if (v_style == 2u) {
+                composite_rgb_linear = mix(composite_rgb_linear, vec3<f32>(0.0), clamp(-v_amount * eff_mask, 0.0, 1.0));
+            } else if (v_style == 1u) {
+                let gain = exp2(v_amount * eff_mask * 2.2);
+                composite_rgb_linear *= gain;
+            } else {
+                composite_rgb_linear *= (1.0 + v_amount * eff_mask);
+            }
         } else {
-            composite_rgb_linear = mix(composite_rgb_linear, vec3<f32>(1.0), v_amount * vignette_mask);
+            composite_rgb_linear = mix(composite_rgb_linear, vec3<f32>(1.0), v_amount * eff_mask);
         }
     }
 

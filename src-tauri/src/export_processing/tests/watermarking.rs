@@ -98,6 +98,9 @@ fn streaming_watermark_matches_the_existing_full_frame_blend() {
         }),
         export_masks: false,
         preserve_folders: false,
+        dpi: 300,
+        output_sharpening: None,
+        output_sharpening_amount: None,
     };
 
     let streamed = collect_streaming_transform(&image, &settings).expect("stream watermark");

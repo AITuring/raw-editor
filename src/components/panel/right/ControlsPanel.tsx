@@ -10,6 +10,7 @@ import GeometryPanel from '../../adjustments/Geometry';
 import OpticsPanel from '../../adjustments/Optics';
 import CollapsibleSection from '../../ui/CollapsibleSection';
 import Button from '../../ui/Button';
+import Slider from '../../ui/Slider';
 import { Adjustments, INITIAL_ADJUSTMENTS, CAMERA_RAW_ADJUSTMENT_SECTIONS } from '../../../utils/adjustments';
 import { useContextMenu } from '../../../context/ContextMenuContext';
 import { OPTION_SEPARATOR } from '../../ui/AppProperties';
@@ -69,6 +70,8 @@ export default function Controls() {
     addSnapshot,
     restoreSnapshot,
     deleteSnapshot,
+    openedAdjustments,
+    previousImageAdjustments,
   } = useEditorStore(
     useShallow((state) => ({
       adjustments: state.adjustments,
@@ -82,6 +85,8 @@ export default function Controls() {
       addSnapshot: state.addSnapshot,
       restoreSnapshot: state.restoreSnapshot,
       deleteSnapshot: state.deleteSnapshot,
+      openedAdjustments: state.openedAdjustments,
+      previousImageAdjustments: state.previousImageAdjustments,
     })),
   );
 
@@ -307,11 +312,55 @@ export default function Controls() {
         </div>
       </div>
 
+      {selectedImage && (
+        <div className="px-3 pb-1.5 flex flex-col gap-1.5">
+          <label className="develop-profile-strip !mx-0 !mb-0">
+            <span>{t('adjustments.basic.cameraProfile')}</span>
+            <select
+              aria-label={t('adjustments.basic.cameraProfile')}
+              className="camera-raw-select ui-native-select"
+              onChange={(event) =>
+                setAdjustments((previous: Adjustments) => ({
+                  ...previous,
+                  cameraProfile: event.target.value as Adjustments['cameraProfile'],
+                }))
+              }
+              value={adjustments.cameraProfile || 'standard'}
+            >
+              <option value="standard">{t('adjustments.basic.cameraProfiles.standard')}</option>
+              <option value="neutral">{t('adjustments.basic.cameraProfiles.neutral')}</option>
+              <option value="vivid">{t('adjustments.basic.cameraProfiles.vivid')}</option>
+              <option value="landscape">{t('adjustments.basic.cameraProfiles.landscape')}</option>
+              <option value="portrait">{t('adjustments.basic.cameraProfiles.portrait')}</option>
+              <option value="monochrome">{t('adjustments.basic.cameraProfiles.monochrome')}</option>
+            </select>
+          </label>
+          {(adjustments.cameraProfile || 'standard') !== 'standard' && (
+            <Slider
+              defaultValue={100}
+              fillOrigin="min"
+              label={t('adjustments.basic.profileAmount')}
+              max={200}
+              min={0}
+              onChange={(event: any) =>
+                setAdjustments((previous: Adjustments) => ({
+                  ...previous,
+                  cameraProfileAmount: parseInt(event.target.value, 10),
+                }))
+              }
+              onDragStateChange={onDragStateChange}
+              step={1}
+              value={adjustments.cameraProfileAmount ?? 100}
+            />
+          )}
+        </div>
+      )}
+
       {!appSettings?.tonemapperOverrideEnabled && (
         <label className="develop-profile-strip">
-          <span>{t('adjustments.optics.profile')}</span>
+          <span>{t('adjustments.basic.toneMapper')}</span>
           <select
-            aria-label={t('adjustments.optics.profile')}
+            aria-label={t('adjustments.basic.toneMapper')}
             className="camera-raw-select ui-native-select"
             onChange={(event) =>
               setAdjustments((previous: Adjustments) => ({
@@ -333,14 +382,43 @@ export default function Controls() {
             <span className="text-xs font-medium text-text-secondary">
               {t('editor.adjustments.snapshots.title')}
             </span>
-            <button
-              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-text-primary hover:bg-bg-tertiary"
-              onClick={() => addSnapshot()}
-              type="button"
-            >
-              <Camera aria-hidden="true" size={12} />
-              <span>{t('editor.adjustments.snapshots.save')}</span>
-            </button>
+            <div className="flex items-center gap-1">
+              {openedAdjustments && (
+                <button
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-text-secondary hover:bg-bg-tertiary hover:text-text-primary"
+                  onClick={() => setAdjustments(structuredClone(openedAdjustments))}
+                  title={t('editor.adjustments.actions.revertToOpened')}
+                  type="button"
+                >
+                  <span>{t('editor.adjustments.actions.revertToOpened')}</span>
+                </button>
+              )}
+              {previousImageAdjustments && (
+                <button
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-text-secondary hover:bg-bg-tertiary hover:text-text-primary"
+                  onClick={() =>
+                    setAdjustments((prev: Adjustments) => ({
+                      ...structuredClone(previousImageAdjustments),
+                      crop: prev.crop,
+                      masks: prev.masks,
+                      aiPatches: prev.aiPatches,
+                    }))
+                  }
+                  title={t('editor.adjustments.actions.applyPrevious')}
+                  type="button"
+                >
+                  <span>{t('editor.adjustments.actions.applyPrevious')}</span>
+                </button>
+              )}
+              <button
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-text-primary hover:bg-bg-tertiary"
+                onClick={() => addSnapshot()}
+                type="button"
+              >
+                <Camera aria-hidden="true" size={12} />
+                <span>{t('editor.adjustments.snapshots.save')}</span>
+              </button>
+            </div>
           </div>
           {snapshots.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1">

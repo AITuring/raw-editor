@@ -526,6 +526,9 @@ pub async fn batch_geometry_correction(
         watermark: None,
         export_masks: false,
         preserve_folders: false,
+        dpi: 300,
+        output_sharpening: None,
+        output_sharpening_amount: None,
     };
     let (completion_tx, completion_rx) = tokio::sync::oneshot::channel();
 

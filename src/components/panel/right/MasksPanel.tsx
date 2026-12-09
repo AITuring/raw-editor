@@ -274,8 +274,10 @@ export default function MasksPanel() {
     return subMask;
   };
 
-  const handleAddMaskContainer = (type: Mask) => {
+  const handleAddMaskContainer = (type: Mask, invertInitial = false, customName?: string) => {
     const subMask = createMaskLogic(type);
+    if (invertInitial) subMask.invert = true;
+    if (customName) subMask.name = customName;
     const count = (adjustments.masks?.length || 0) + 1;
     const newContainer = {
       ...INITIAL_MASK_CONTAINER,
@@ -298,8 +300,12 @@ export default function MasksPanel() {
     type: Mask,
     mode: SubMaskMode = SubMaskMode.Additive,
     insertIndex: number = -1,
+    invertInitial = false,
+    customName?: string,
   ) => {
     const subMask = createMaskLogic(type, mode);
+    if (invertInitial) subMask.invert = true;
+    if (customName) subMask.name = customName;
     setAdjustments((prev: Adjustments) => ({
       ...prev,
       masks: prev.masks?.map((c: MaskContainer) => {
@@ -324,9 +330,17 @@ export default function MasksPanel() {
     else if (type === Mask.AiDepth) handleGenerateAiDepthMask(subMask.id, subMask.parameters);
   };
 
-  const handleGridClick = (type: Mask, forceNewMaskContainer: boolean = false) => {
-    if (!forceNewMaskContainer && activeMaskContainerId) handleAddSubMask(activeMaskContainerId, type);
-    else handleAddMaskContainer(type);
+  const handleGridClick = (
+    type: Mask,
+    forceNewMaskContainer: boolean = false,
+    invertInitial: boolean = false,
+    customName?: string,
+  ) => {
+    if (!forceNewMaskContainer && activeMaskContainerId) {
+      handleAddSubMask(activeMaskContainerId, type, SubMaskMode.Additive, -1, invertInitial, customName);
+    } else {
+      handleAddMaskContainer(type, invertInitial, customName);
+    }
   };
 
   const handleGridRightClick = (event: React.MouseEvent, type: Mask | null) => {

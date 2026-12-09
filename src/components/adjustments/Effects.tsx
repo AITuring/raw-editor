@@ -2,11 +2,12 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { message } from '../ui/messageApi';
-import { Circle, Hexagon, Octagon, Aperture } from 'lucide-react';
+import { Circle, Pentagon, Hexagon, Octagon, Aperture } from 'lucide-react';
 import { motion } from 'framer-motion';
 import clsx from 'clsx';
 import Slider from '../ui/Slider';
 import Switch from '../ui/Switch';
+import Dropdown from '../ui/Dropdown';
 import { Adjustments, Effect, CreativeAdjustment, DetailsAdjustment } from '../../utils/adjustments';
 import LUTControl from '../ui/LUTControl';
 import { AppSettings } from '../ui/AppProperties';
@@ -43,6 +44,7 @@ const BokehShapeSwitch = ({ selectedShape, onShapeChange }: BokehShapeSwitchProp
   const shapeOptions = useMemo(
     () => [
       { id: 'circle', icon: Circle, title: t('adjustments.effects.bokehCircular') },
+      { id: 'pentagon', icon: Pentagon, title: t('adjustments.effects.bokehPentagonal') },
       { id: 'hexagon', icon: Hexagon, title: t('adjustments.effects.bokehHexagonal') },
       { id: 'octagon', icon: Octagon, title: t('adjustments.effects.bokehOctagonal') },
       { id: 'ring', icon: Aperture, title: t('adjustments.effects.bokehRing') },
@@ -225,6 +227,29 @@ export default function EffectsPanel({
               value={adjustments.glowAmount}
               onDragStateChange={onDragStateChange}
             />
+            {!isForMask && adjustments.glowAmount > 0 && (
+              <div className="flex items-center justify-between gap-2 py-0.5">
+                <Text variant={TextVariants.label} className="text-text-secondary">
+                  {t('adjustments.effects.glowStyle')}
+                </Text>
+                <div className="w-32">
+                  <Dropdown
+                    ariaLabel={t('adjustments.effects.glowStyle')}
+                    onChange={(val) =>
+                      setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, glowStyle: val as any }))
+                    }
+                    options={[
+                      { label: t('adjustments.effects.glowStyles.classic'), value: 'classic' },
+                      { label: t('adjustments.effects.glowStyles.orton'), value: 'orton' },
+                      { label: t('adjustments.effects.glowStyles.dreamy'), value: 'dreamy' },
+                      { label: t('adjustments.effects.glowStyles.mist'), value: 'mist' },
+                      { label: t('adjustments.effects.glowStyles.softFocus'), value: 'soft_focus' },
+                    ]}
+                    value={adjustments.glowStyle || 'classic'}
+                  />
+                </div>
+              </div>
+            )}
             <Slider
               label={t('adjustments.effects.halation')}
               max={100}
@@ -315,6 +340,36 @@ export default function EffectsPanel({
                     onDragStateChange={onDragStateChange}
                     fillOrigin="min"
                   />
+                  <Slider
+                    defaultValue={0}
+                    label={t('adjustments.effects.vignetteHighlights')}
+                    max={100}
+                    min={0}
+                    onChange={(event) => handleAdjustmentChange(Effect.VignetteHighlights, event.target.value)}
+                    step={1}
+                    value={adjustments.vignetteHighlights ?? 0}
+                    onDragStateChange={onDragStateChange}
+                    fillOrigin="min"
+                  />
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <Text variant={TextVariants.label} className="text-text-secondary">
+                      {t('adjustments.effects.vignetteStyle')}
+                    </Text>
+                    <div className="w-36">
+                      <Dropdown
+                        ariaLabel={t('adjustments.effects.vignetteStyle')}
+                        onChange={(val) =>
+                          setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, vignetteStyle: val as any }))
+                        }
+                        options={[
+                          { label: t('adjustments.effects.vignetteStyles.highlightPriority'), value: 'highlight_priority' },
+                          { label: t('adjustments.effects.vignetteStyles.colorPriority'), value: 'color_priority' },
+                          { label: t('adjustments.effects.vignetteStyles.paintOverlay'), value: 'paint_overlay' },
+                        ]}
+                        value={adjustments.vignetteStyle || 'highlight_priority'}
+                      />
+                    </div>
+                  </div>
                 </AdjustmentSubsection>
               )}
 

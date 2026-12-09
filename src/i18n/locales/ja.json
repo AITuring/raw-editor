@@ -3,6 +3,15 @@
     "basic": {
       "blacks": "黒レベル",
       "brightness": "明るさ",
+      "cameraProfile": "Camera Profile",
+      "cameraProfiles": {
+        "landscape": "Camera Landscape",
+        "monochrome": "Camera Monochrome",
+        "neutral": "Camera Neutral",
+        "portrait": "Camera Portrait",
+        "standard": "Camera Standard",
+        "vivid": "Camera Vivid"
+      },
       "contrast": "コントラスト",
       "evShift": "露出補正",
       "exposure": "露光量",
@@ -14,6 +23,7 @@
         "basic": "標準",
         "basicDesc": "標準トーンマッピング"
       },
+      "profileAmount": "Profile Amount",
       "reset": "リセット",
       "shadows": "シャドウ",
       "toneMapper": "トーンマッパー",
@@ -23,6 +33,7 @@
       "all": "すべて",
       "ariaSelectColor": "{{name}}色を選択",
       "autoWhiteBalanceFailed": "自動ホワイトバランスに失敗しました：{{error}}",
+      "blackAndWhite": "白黒（8チャンネルミキサー）",
       "calculatingWhiteBalance": "自動ホワイトバランスを計算中…",
       "calibration": {
         "colors": {
@@ -71,6 +82,9 @@
         "visualizeRange": "範囲を表示"
       },
       "presence": "外観",
+      "processVersion": "プロセスバージョン",
+      "processVersionV1": "バージョン 1 (互換)",
+      "processVersionV2": "バージョン 2 (2026 Bradford / Rec.2020)",
       "saturation": "彩度",
       "tatHint": "色を上下にドラッグして調整 · Escで終了",
       "tatToggle": "画像上で直接ドラッグ調整 (HSL)",
@@ -130,12 +144,18 @@
       "chromaticAberration": "色収差",
       "clarity": "明瞭度",
       "color": "カラー",
+      "colorDetail": "Color Detail",
+      "colorSmoothness": "Color Smoothness",
       "dehaze": "かすみの除去",
+      "detail": "Detail",
+      "lumaContrast": "Luminance Contrast",
+      "lumaDetail": "Luminance Detail",
       "luminance": "輝度",
       "masking": "マスキング",
       "noiseReduction": "ノイズ低減",
       "presence": "外観",
       "previewAt100": "シャープとノイズ軽減は100%以上のズームで確認してください。",
+      "radius": "Radius",
       "rawDetails": "RAW デコードとデモザイク",
       "rawDetailsActive": "RAW で有効",
       "rawOnly": "RAW のみ",
@@ -155,11 +175,20 @@
       "bokehCircular": "円形",
       "bokehHexagonal": "六角形",
       "bokehOctagonal": "八角形",
+      "bokehPentagonal": "Pentagonal Bokeh",
       "bokehRing": "バブル（リング）",
       "bokehShape": "ボケの形状",
       "creative": "クリエイティブ",
       "feather": "ぼかし",
       "glow": "グロー",
+      "glowStyle": "Glow Style",
+      "glowStyles": {
+        "classic": "Classic",
+        "dreamy": "Dreamy",
+        "mist": "Mist",
+        "orton": "Orton",
+        "softFocus": "Soft Focus"
+      },
       "grain": "粒子",
       "halation": "ハレーション",
       "lensBlur": "レンズぼかし",
@@ -170,7 +199,14 @@
       "roughness": "粗さ",
       "roundness": "丸み",
       "size": "サイズ",
-      "vignette": "周辺光量補正"
+      "vignette": "周辺光量補正",
+      "vignetteHighlights": "Highlights",
+      "vignetteStyle": "Style",
+      "vignetteStyles": {
+        "colorPriority": "Color Priority",
+        "highlightPriority": "Highlight Priority",
+        "paintOverlay": "Paint Overlay"
+      }
     },
     "optics": {
       "autoDetect": "自動検出",
@@ -178,9 +214,13 @@
       "defringe": "フリンジ軽減",
       "defringeGreen": "グリーンフリンジ除去",
       "defringePurple": "パープルフリンジ除去",
+      "greenHueHi": "Green Hue High",
+      "greenHueLo": "Green Hue Low",
       "lensProfile": "レンズプロファイル",
       "lensVignetting": "レンズ周辺光量補正",
       "profile": "プロファイル",
+      "purpleHueHi": "Purple Hue High",
+      "purpleHueLo": "Purple Hue Low",
       "removeChromaticAberration": "色収差を除去",
       "useProfileCorrections": "プロファイル補正を使用"
     }
@@ -393,10 +433,12 @@
   "editor": {
     "adjustments": {
       "actions": {
+        "applyPrevious": "Apply Previous",
         "copySectionSettings": "{{section}}設定をコピー",
         "pasteLabel": "{{section}}設定を貼り付け",
         "pasteSettings": "設定を貼り付け",
-        "resetSectionSettings": "{{section}}設定をリセット"
+        "resetSectionSettings": "{{section}}設定をリセット",
+        "revertToOpened": "Revert to Opened"
       },
       "basicMode": "Daily RAW · Basic non-AI mode",
       "sections": {
@@ -520,6 +562,13 @@
         "selectionPropertiesTitle": "選択範囲のプロパティ",
         "useBasicInpaint": "簡易インペインティングを使用"
       }
+    },
+    "colorSampler": {
+      "clearAll": "Clear All",
+      "label": "Sampler",
+      "pinsTitle": "Color Samplers",
+      "removePin": "Remove sampler",
+      "toggleTooltip": "Toggle Color Sampler (click image to pin up to 9 points)"
     },
     "compare": {
       "after": "補正後",
@@ -726,8 +775,10 @@
       "settings": {
         "aiModelDownloading": "AIモデルをダウンロード中: ",
         "applyPreset": "プリセットを適用",
+        "bidirectional": "Bidirectional Gradient",
         "componentPropertiesTitle": "{{name}} のプロパティ",
         "copySectionSettings": "{{section}}設定をコピー",
+        "flipOrientation": "Flip Orientation",
         "invertComponent": "コンポーネントを反転",
         "invertMask": "マスクを反転",
         "maskPropertiesTitle": "マスクのプロパティ",
@@ -951,7 +1002,8 @@
         "width": "幅"
       },
       "pixels": "ピクセル",
-      "resizeToFit": "サイズに合わせる"
+      "resizeToFit": "サイズに合わせる",
+      "resolutionDpi": "Resolution (DPI)"
     },
     "sections": {
       "advanced": "詳細設定",
@@ -959,7 +1011,17 @@
       "fileSettings": "ファイル設定",
       "imageSizing": "画像サイズ",
       "metadata": "メタデータ",
+      "outputSharpening": "Output Sharpening",
       "watermark": "ウォーターマーク"
+    },
+    "sharpening": {
+      "amountHigh": "High",
+      "amountLow": "Low",
+      "amountStandard": "Standard",
+      "glossy": "Glossy Paper",
+      "matte": "Matte Paper",
+      "none": "None",
+      "screen": "Screen"
     },
     "status": {
       "cancelExport": "書き出しをキャンセル",
@@ -1285,6 +1347,7 @@
   "masks": {
     "types": {
       "all": "画像全体",
+      "background": "Background",
       "brush": "ブラシ",
       "clone": "クローン",
       "color": "カラー",
@@ -2010,6 +2073,7 @@
         "toggle_adjustments": "補正設定パネルの表示/非表示",
         "toggle_ai": "AIパネルの表示/非表示",
         "toggle_analytics": "アナリティクス表示の表示/非表示",
+        "toggle_clipping": "白飛び・黒つぶれ警告の切替",
         "toggle_crop": "切り抜き/角度補正の切り替え",
         "toggle_crop_panel": "切り抜きパネルの表示/非表示",
         "toggle_export": "書き出しパネルの表示/非表示",
@@ -2017,9 +2081,12 @@
         "toggle_library_exif": "EXIF重ね合わせ表示の表示/非表示",
         "toggle_masks": "マスクパネルの表示/非表示",
         "toggle_metadata": "メタデータパネルの表示/非表示",
+        "toggle_original_backslash": "元画像比較の切替 (\\)",
         "toggle_presets": "プリセットパネルの表示/非表示",
+        "toggle_split_compare": "左右分割比較の切替",
         "undo": "操作を元に戻す",
         "zoom_100": "100%ズーム",
+        "zoom_cycle_100": "ズーム切替 (全体 / 100% / 200%)",
         "zoom_fit": "画面に合わせる",
         "zoom_in": "ズームイン",
         "zoom_in_step": "段階的にズームイン",
@@ -2268,6 +2335,9 @@
   "ui": {
     "bottomBar": {
       "imagesSelected": "{{total}}枚中 {{current}}枚の画像を選択中",
+      "matchExposure": "Match Exposure",
+      "matchExposureFailed": "Failed to match exposure",
+      "matchExposureSuccess": "Matched exposure on {{total}} photo(s)",
       "navigator": "ナビゲーター",
       "syncSettings": "設定を同期",
       "syncSuccess": "{{total}}枚の写真に調整を同期しました",
@@ -2278,6 +2348,7 @@
         "customZoom": "クリックしてカスタムのズーム倍率を入力",
         "expandFilmstrip": "フィルムストリップを展開",
         "export": "書き出し",
+        "matchExposure": "Match exposure of selected photos to current photo",
         "pasteSettings": "補正設定を貼り付け",
         "quickFilter": "クイックフィルター",
         "rateStars_one": "星1に評価",

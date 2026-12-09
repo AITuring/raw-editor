@@ -60,6 +60,9 @@ pub(super) fn default_image_stack_export_settings() -> ExportSettings {
         watermark: None,
         export_masks: false,
         preserve_folders: false,
+        dpi: 300,
+        output_sharpening: None,
+        output_sharpening_amount: None,
     }
 }
 

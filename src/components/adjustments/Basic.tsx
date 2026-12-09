@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Adjustments, BasicAdjustment } from '../../utils/adjustments';
 import Slider from '../ui/Slider';
@@ -20,6 +21,84 @@ export default function BasicAdjustments({
   variant = 'all',
 }: BasicAdjustmentsProps) {
   const { t } = useTranslation();
+
+  const isAltHeldRef = useRef(false);
+  const isClippingSliderDraggingRef = useRef(false);
+  const prevClippingBeforeAltRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    if (isForMask) return;
+    const syncAltClipping = () => {
+      const shouldPreview = isClippingSliderDraggingRef.current && isAltHeldRef.current;
+      if (shouldPreview) {
+        setAdjustments((prev: Partial<Adjustments>) => {
+          if (prevClippingBeforeAltRef.current === null) {
+            prevClippingBeforeAltRef.current = Boolean(prev.showClipping);
+          }
+          return prev.showClipping ? prev : { ...prev, showClipping: true };
+        });
+      } else if (prevClippingBeforeAltRef.current !== null) {
+        const restore = prevClippingBeforeAltRef.current;
+        prevClippingBeforeAltRef.current = null;
+        setAdjustments((prev: Partial<Adjustments>) =>
+          Boolean(prev.showClipping) === restore ? prev : { ...prev, showClipping: restore },
+        );
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Alt') {
+        isAltHeldRef.current = true;
+        syncAltClipping();
+      }
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.key === 'Alt') {
+        isAltHeldRef.current = false;
+        syncAltClipping();
+      }
+    };
+    const handleBlur = () => {
+      isAltHeldRef.current = false;
+      isClippingSliderDraggingRef.current = false;
+      syncAltClipping();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+      if (prevClippingBeforeAltRef.current !== null) {
+        const restore = prevClippingBeforeAltRef.current;
+        prevClippingBeforeAltRef.current = null;
+        setAdjustments((prev: Partial<Adjustments>) =>
+          Boolean(prev.showClipping) === restore ? prev : { ...prev, showClipping: restore },
+        );
+      }
+    };
+  }, [isForMask, setAdjustments]);
+
+  const handleClippingSliderDrag = (isDragging: boolean) => {
+    if (!isForMask) {
+      isClippingSliderDraggingRef.current = isDragging;
+      if (isDragging && isAltHeldRef.current) {
+        setAdjustments((prev: Partial<Adjustments>) => {
+          if (prevClippingBeforeAltRef.current === null) {
+            prevClippingBeforeAltRef.current = Boolean(prev.showClipping);
+          }
+          return prev.showClipping ? prev : { ...prev, showClipping: true };
+        });
+      } else if (!isDragging && prevClippingBeforeAltRef.current !== null) {
+        const restore = prevClippingBeforeAltRef.current;
+        prevClippingBeforeAltRef.current = null;
+        setAdjustments((prev: Partial<Adjustments>) =>
+          Boolean(prev.showClipping) === restore ? prev : { ...prev, showClipping: restore },
+        );
+      }
+    }
+    onDragStateChange?.(isDragging);
+  };
 
   const handleAdjustmentChange = (key: BasicAdjustment, value: string | number) => {
     const numericValue = Number.parseFloat(String(value));
@@ -61,7 +140,7 @@ export default function BasicAdjustments({
             onChange={(event) => handleAdjustmentChange(BasicAdjustment.Exposure, event.target.value)}
             step={0.01}
             value={adjustments.exposure}
-            onDragStateChange={onDragStateChange}
+            onDragStateChange={handleClippingSliderDrag}
           />
           <Slider
             label={t('adjustments.basic.brightness')}
@@ -106,7 +185,7 @@ export default function BasicAdjustments({
             onChange={(event) => handleAdjustmentChange(BasicAdjustment.Whites, event.target.value)}
             step={1}
             value={adjustments.whites}
-            onDragStateChange={onDragStateChange}
+            onDragStateChange={handleClippingSliderDrag}
           />
           <Slider
             label={t('adjustments.basic.blacks')}
@@ -115,7 +194,7 @@ export default function BasicAdjustments({
             onChange={(event) => handleAdjustmentChange(BasicAdjustment.Blacks, event.target.value)}
             step={1}
             value={adjustments.blacks}
-            onDragStateChange={onDragStateChange}
+            onDragStateChange={handleClippingSliderDrag}
           />
         </>
       )}

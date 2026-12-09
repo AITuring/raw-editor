@@ -251,6 +251,9 @@ fn streaming_export_requires_exactly_one_complete_frame() {
         watermark: None,
         export_masks: false,
         preserve_folders: false,
+        dpi: 300,
+        output_sharpening: None,
+        output_sharpening_amount: None,
     };
     assert!(supports_streaming_export("jpeg", &settings));
     assert!(supports_streaming_export("png", &settings));
@@ -298,6 +301,9 @@ fn streaming_resize_matches_the_bounded_batch_reference() {
         watermark: None,
         export_masks: false,
         preserve_folders: false,
+        dpi: 300,
+        output_sharpening: None,
+        output_sharpening_amount: None,
     };
     let streamed = collect_streaming_transform(&image, &settings).expect("stream resize");
     let source = image.to_rgba8();

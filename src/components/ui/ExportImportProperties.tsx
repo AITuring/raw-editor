@@ -54,6 +54,9 @@ export interface ExportSettings {
   watermark: WatermarkSettings | null;
   exportMasks?: boolean;
   preserveFolders?: boolean;
+  dpi?: number;
+  outputSharpening?: 'none' | 'screen' | 'matte' | 'glossy';
+  outputSharpeningAmount?: 'low' | 'standard' | 'high';
 }
 
 export interface ExportMetadataOverrides {
@@ -134,5 +137,8 @@ export interface ExportPreset {
   watermarkScale: number;
   watermarkSpacing: number;
   watermarkOpacity: number;
+  dpi?: number;
+  outputSharpening?: 'none' | 'screen' | 'matte' | 'glossy';
+  outputSharpeningAmount?: 'low' | 'standard' | 'high';
   lastExportPath?: string;
 }

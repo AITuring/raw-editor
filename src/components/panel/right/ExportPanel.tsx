@@ -131,6 +131,12 @@ export default function ExportPanel({
     setWatermarkOpacity,
     preserveFolders,
     setPreserveFolders,
+    dpi,
+    setDpi,
+    outputSharpening,
+    setOutputSharpening,
+    outputSharpeningAmount,
+    setOutputSharpeningAmount,
     handleApplyPreset,
     currentSettingsObject,
   } = useExportSettings();
@@ -306,6 +312,9 @@ export default function ExportPanel({
       keepMetadata,
       preserveTimestamps,
       preserveFolders,
+      dpi,
+      outputSharpening: outputSharpening === 'none' ? undefined : outputSharpening,
+      outputSharpeningAmount: outputSharpening === 'none' ? undefined : outputSharpeningAmount,
       resize: enableResize ? { mode: resizeMode, value: resizeValue, dontEnlarge } : null,
       stripGps,
       exportMasks: !isLibraryContext ? exportMasks : undefined,
@@ -386,6 +395,9 @@ export default function ExportPanel({
       keepMetadata,
       preserveTimestamps,
       preserveFolders,
+      dpi,
+      outputSharpening: outputSharpening === 'none' ? undefined : outputSharpening,
+      outputSharpeningAmount: outputSharpening === 'none' ? undefined : outputSharpeningAmount,
       resize: enableResize ? { mode: resizeMode, value: resizeValue, dontEnlarge } : null,
       stripGps,
       exportMasks: !isLibraryContext ? exportMasks : undefined,
@@ -668,6 +680,46 @@ export default function ExportPanel({
                         trackClassName="bg-surface"
                       />
                     </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2 pt-2">
+                    <Text variant={TextVariants.label}>{t('export.resize.resolutionDpi')}</Text>
+                    <input
+                      className="w-24 rounded-md border border-border-color bg-surface p-1.5 text-center text-xs text-text-primary focus:border-accent focus:ring-accent"
+                      disabled={isExporting}
+                      max={1200}
+                      min={36}
+                      onChange={(e) => setDpi(Math.max(36, Math.min(1200, parseInt(e.target.value, 10) || 300)))}
+                      type="number"
+                      value={dpi}
+                    />
+                  </div>
+                </Section>
+
+                <Section title={t('export.sections.outputSharpening')}>
+                  <Dropdown
+                    className="w-full"
+                    disabled={isExporting}
+                    onChange={(val) => setOutputSharpening(val as 'none' | 'screen' | 'matte' | 'glossy')}
+                    options={[
+                      { label: t('export.sharpening.none'), value: 'none' },
+                      { label: t('export.sharpening.screen'), value: 'screen' },
+                      { label: t('export.sharpening.matte'), value: 'matte' },
+                      { label: t('export.sharpening.glossy'), value: 'glossy' },
+                    ]}
+                    value={outputSharpening}
+                  />
+                  {outputSharpening !== 'none' && (
+                    <Dropdown
+                      className="w-full"
+                      disabled={isExporting}
+                      onChange={(val) => setOutputSharpeningAmount(val as 'low' | 'standard' | 'high')}
+                      options={[
+                        { label: t('export.sharpening.amountLow'), value: 'low' },
+                        { label: t('export.sharpening.amountStandard'), value: 'standard' },
+                        { label: t('export.sharpening.amountHigh'), value: 'high' },
+                      ]}
+                      value={outputSharpeningAmount}
+                    />
                   )}
                 </Section>
 

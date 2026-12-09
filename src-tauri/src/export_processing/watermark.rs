@@ -277,6 +277,23 @@ pub(crate) fn apply_export_resize_and_watermark(
         }
     }
 
+    if let Some(target) = export_settings.output_sharpening.as_deref() {
+        let base_sigma: f32 = match target {
+            "screen" => 0.75,
+            "glossy" => 1.15,
+            "matte" => 1.55,
+            _ => 0.0,
+        };
+        if base_sigma > 0.0 {
+            let mult: f32 = match export_settings.output_sharpening_amount.as_deref() {
+                Some("low") => 0.65,
+                Some("high") => 1.45,
+                _ => 1.0,
+            };
+            image = image.unsharpen(base_sigma * mult, 2);
+        }
+    }
+
     if let Some(watermark_settings) = &export_settings.watermark {
         apply_watermark(&mut image, watermark_settings)?;
     }

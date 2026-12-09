@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Info, Sparkles } from 'lucide-react';
 import Slider from '../ui/Slider';
+import Switch from '../ui/Switch';
 import { Adjustments, DetailsAdjustment } from '../../utils/adjustments';
 import { AppSettings } from '../ui/AppProperties';
 import Text from '../ui/Text';
@@ -70,8 +71,8 @@ export default function DetailsPanel({
     };
   }, [isForMask, setAdjustments]);
 
-  const handleAdjustmentChange = (key: string, value: string) => {
-    const numericValue = parseInt(value, 10);
+  const handleAdjustmentChange = (key: string, value: string, isFloat = false) => {
+    const numericValue = isFloat ? parseFloat(value) : parseInt(value, 10);
     setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, [key]: numericValue }));
   };
 
@@ -108,16 +109,14 @@ export default function DetailsPanel({
             </span>
           </button>
           <div className="camera-raw-capability-list">
-            <div className="camera-raw-capability">
-              <span>{t('adjustments.details.rawDetails')}</span>
-              <span className={selectedImage?.isRaw ? 'is-available' : ''}>
-                {selectedImage?.isRaw ? t('adjustments.details.rawDetailsActive') : t('adjustments.details.rawOnly')}
-              </span>
-            </div>
-            <div className="camera-raw-capability is-disabled" aria-disabled="true">
-              <span>{t('adjustments.details.superResolution')}</span>
-              <span>{t('adjustments.details.unavailable')}</span>
-            </div>
+            <Switch
+              checked={Boolean(selectedImage?.isRaw && adjustments.rawDetails)}
+              disabled={!selectedImage?.isRaw}
+              label={t('adjustments.details.rawDetails')}
+              onChange={(checked) =>
+                setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, rawDetails: checked }))
+              }
+            />
           </div>
         </AdjustmentSubsection>
       )}
@@ -161,6 +160,32 @@ export default function DetailsPanel({
             defaultValue={15}
             fillOrigin="min"
           />
+          {!isForMask && (
+            <>
+              <Slider
+                label={t('adjustments.details.radius')}
+                max={3.0}
+                min={0.5}
+                defaultValue={1.0}
+                onChange={(e: any) => handleAdjustmentChange(DetailsAdjustment.SharpeningRadius, e.target.value, true)}
+                step={0.1}
+                value={adjustments.sharpeningRadius ?? 1.0}
+                onDragStateChange={onDragStateChange}
+                fillOrigin="min"
+              />
+              <Slider
+                label={t('adjustments.details.detail')}
+                max={100}
+                min={0}
+                defaultValue={25}
+                onChange={(e: any) => handleAdjustmentChange(DetailsAdjustment.SharpeningDetail, e.target.value)}
+                step={1}
+                value={adjustments.sharpeningDetail ?? 25}
+                onDragStateChange={onDragStateChange}
+                fillOrigin="min"
+              />
+            </>
+          )}
         </AdjustmentSubsection>
       )}
 
@@ -226,6 +251,36 @@ export default function DetailsPanel({
             value={adjustments.lumaNoiseReduction}
             onDragStateChange={onDragStateChange}
           />
+          {!isForMask && (
+            <>
+              <Slider
+                label={t('adjustments.details.lumaDetail')}
+                max={100}
+                min={0}
+                defaultValue={50}
+                onChange={(e: any) =>
+                  handleAdjustmentChange(DetailsAdjustment.LumaNoiseReductionDetail, e.target.value)
+                }
+                step={1}
+                value={adjustments.lumaNoiseReductionDetail ?? 50}
+                onDragStateChange={onDragStateChange}
+                fillOrigin="min"
+              />
+              <Slider
+                label={t('adjustments.details.lumaContrast')}
+                max={100}
+                min={0}
+                defaultValue={0}
+                onChange={(e: any) =>
+                  handleAdjustmentChange(DetailsAdjustment.LumaNoiseReductionContrast, e.target.value)
+                }
+                step={1}
+                value={adjustments.lumaNoiseReductionContrast ?? 0}
+                onDragStateChange={onDragStateChange}
+                fillOrigin="min"
+              />
+            </>
+          )}
           <Slider
             label={t('adjustments.details.color')}
             max={100}
@@ -235,6 +290,36 @@ export default function DetailsPanel({
             value={adjustments.colorNoiseReduction}
             onDragStateChange={onDragStateChange}
           />
+          {!isForMask && (
+            <>
+              <Slider
+                label={t('adjustments.details.colorDetail')}
+                max={100}
+                min={0}
+                defaultValue={50}
+                onChange={(e: any) =>
+                  handleAdjustmentChange(DetailsAdjustment.ColorNoiseReductionDetail, e.target.value)
+                }
+                step={1}
+                value={adjustments.colorNoiseReductionDetail ?? 50}
+                onDragStateChange={onDragStateChange}
+                fillOrigin="min"
+              />
+              <Slider
+                label={t('adjustments.details.colorSmoothness')}
+                max={100}
+                min={0}
+                defaultValue={50}
+                onChange={(e: any) =>
+                  handleAdjustmentChange(DetailsAdjustment.ColorNoiseReductionSmoothness, e.target.value)
+                }
+                step={1}
+                value={adjustments.colorNoiseReductionSmoothness ?? 50}
+                onDragStateChange={onDragStateChange}
+                fillOrigin="min"
+              />
+            </>
+          )}
         </AdjustmentSubsection>
       )}
 

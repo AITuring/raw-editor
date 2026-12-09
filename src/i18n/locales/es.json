@@ -3,6 +3,15 @@
     "basic": {
       "blacks": "Negros",
       "brightness": "Brillo",
+      "cameraProfile": "Camera Profile",
+      "cameraProfiles": {
+        "landscape": "Camera Landscape",
+        "monochrome": "Camera Monochrome",
+        "neutral": "Camera Neutral",
+        "portrait": "Camera Portrait",
+        "standard": "Camera Standard",
+        "vivid": "Camera Vivid"
+      },
       "contrast": "Contraste",
       "evShift": "Compensación EV",
       "exposure": "Exposición",
@@ -14,6 +23,7 @@
         "basic": "Básico",
         "basicDesc": "Mapeo de tonos estándar"
       },
+      "profileAmount": "Profile Amount",
       "reset": "Restablecer",
       "shadows": "Sombras",
       "toneMapper": "Mapeador de tonos",
@@ -23,6 +33,7 @@
       "all": "Todo",
       "ariaSelectColor": "Seleccionar color {{name}}",
       "autoWhiteBalanceFailed": "Error en el balance de blancos automático: {{error}}",
+      "blackAndWhite": "Blanco y negro",
       "calculatingWhiteBalance": "Calculando el balance de blancos automático…",
       "calibration": {
         "colors": {
@@ -71,6 +82,9 @@
         "visualizeRange": "Ver rango"
       },
       "presence": "Presencia",
+      "processVersion": "Versión de proceso",
+      "processVersionV1": "Versión 1 (Heredada)",
+      "processVersionV2": "Versión 2 (2026 Bradford / Rec.2020)",
       "saturation": "Saturación",
       "tatHint": "Arrastra ↑↓ sobre un color · Esc para salir",
       "tatToggle": "Arrastre dirigido en lienzo (HSL)",
@@ -130,12 +144,18 @@
       "chromaticAberration": "Aberración cromática",
       "clarity": "Claridad",
       "color": "Color",
+      "colorDetail": "Color Detail",
+      "colorSmoothness": "Color Smoothness",
       "dehaze": "Borrar neblina",
+      "detail": "Detail",
+      "lumaContrast": "Luminance Contrast",
+      "lumaDetail": "Luminance Detail",
       "luminance": "Luminancia",
       "masking": "Enmascarado",
       "noiseReduction": "Reducción de ruido",
       "presence": "Presencia",
       "previewAt100": "Evalúa el enfoque y la reducción de ruido con un zoom del 100 % o superior.",
+      "radius": "Radius",
       "rawDetails": "Decodificación y demosaico RAW",
       "rawDetailsActive": "Activo para RAW",
       "rawOnly": "Solo RAW",
@@ -155,11 +175,20 @@
       "bokehCircular": "Circular",
       "bokehHexagonal": "Hexagonal",
       "bokehOctagonal": "Octogonal",
+      "bokehPentagonal": "Pentagonal Bokeh",
       "bokehRing": "Burbuja (Anillo)",
       "bokehShape": "Forma del bokeh",
       "creative": "Creativo",
       "feather": "Desvanecimiento",
       "glow": "Resplandor",
+      "glowStyle": "Glow Style",
+      "glowStyles": {
+        "classic": "Classic",
+        "dreamy": "Dreamy",
+        "mist": "Mist",
+        "orton": "Orton",
+        "softFocus": "Soft Focus"
+      },
       "grain": "Grano",
       "halation": "Halación",
       "lensBlur": "Desenfoque de lente",
@@ -170,7 +199,14 @@
       "roughness": "Rugosidad",
       "roundness": "Redondez",
       "size": "Tamaño",
-      "vignette": "Viñeteado"
+      "vignette": "Viñeteado",
+      "vignetteHighlights": "Highlights",
+      "vignetteStyle": "Style",
+      "vignetteStyles": {
+        "colorPriority": "Color Priority",
+        "highlightPriority": "Highlight Priority",
+        "paintOverlay": "Paint Overlay"
+      }
     },
     "optics": {
       "autoDetect": "Detectar automáticamente",
@@ -178,9 +214,13 @@
       "defringe": "Eliminar halos",
       "defringeGreen": "Eliminar halo verde",
       "defringePurple": "Eliminar halo púrpura",
+      "greenHueHi": "Green Hue High",
+      "greenHueLo": "Green Hue Low",
       "lensProfile": "Perfil de lente",
       "lensVignetting": "Viñeteado de lente",
       "profile": "Perfil",
+      "purpleHueHi": "Purple Hue High",
+      "purpleHueLo": "Purple Hue Low",
       "removeChromaticAberration": "Eliminar aberración cromática",
       "useProfileCorrections": "Usar correcciones de perfil"
     }
@@ -409,10 +449,12 @@
   "editor": {
     "adjustments": {
       "actions": {
+        "applyPrevious": "Apply Previous",
         "copySectionSettings": "Copiar ajustes de {{section}}",
         "pasteLabel": "Pegar ajustes de {{section}}",
         "pasteSettings": "Pegar ajustes",
-        "resetSectionSettings": "Restablecer ajustes de {{section}}"
+        "resetSectionSettings": "Restablecer ajustes de {{section}}",
+        "revertToOpened": "Revert to Opened"
       },
       "basicMode": "Daily RAW · Basic non-AI mode",
       "sections": {
@@ -542,6 +584,13 @@
         "selectionPropertiesTitle": "Propiedades de la selección",
         "useBasicInpaint": "Usar Inpainting básico"
       }
+    },
+    "colorSampler": {
+      "clearAll": "Clear All",
+      "label": "Sampler",
+      "pinsTitle": "Color Samplers",
+      "removePin": "Remove sampler",
+      "toggleTooltip": "Toggle Color Sampler (click image to pin up to 9 points)"
     },
     "compare": {
       "after": "Después",
@@ -749,8 +798,10 @@
       "settings": {
         "aiModelDownloading": "Descargando modelo de IA: ",
         "applyPreset": "Aplicar ajuste preestablecido",
+        "bidirectional": "Bidirectional Gradient",
         "componentPropertiesTitle": "Propiedades de {{name}}",
         "copySectionSettings": "Copiar ajustes de {{section}}",
+        "flipOrientation": "Flip Orientation",
         "invertComponent": "Invertir componente",
         "invertMask": "Invertir máscara",
         "maskPropertiesTitle": "Propiedades de la máscara",
@@ -975,7 +1026,8 @@
         "width": "Anchura"
       },
       "pixels": "píxeles",
-      "resizeToFit": "Redimensionar para encajar"
+      "resizeToFit": "Redimensionar para encajar",
+      "resolutionDpi": "Resolution (DPI)"
     },
     "sections": {
       "advanced": "Avanzado",
@@ -983,7 +1035,17 @@
       "fileSettings": "Ajustes de archivo",
       "imageSizing": "Tamaño de imagen",
       "metadata": "Metadatos",
+      "outputSharpening": "Output Sharpening",
       "watermark": "Marca de agua"
+    },
+    "sharpening": {
+      "amountHigh": "High",
+      "amountLow": "Low",
+      "amountStandard": "Standard",
+      "glossy": "Glossy Paper",
+      "matte": "Matte Paper",
+      "none": "None",
+      "screen": "Screen"
     },
     "status": {
       "cancelExport": "Cancelar exportación",
@@ -1311,6 +1373,7 @@
   "masks": {
     "types": {
       "all": "Imagen entera",
+      "background": "Background",
       "brush": "Pincel",
       "clone": "Clonar",
       "color": "Color",
@@ -2055,6 +2118,7 @@
         "toggle_adjustments": "Alternar panel de Ajustes",
         "toggle_ai": "Alternar panel de IA",
         "toggle_analytics": "Alternar vista de análisis",
+        "toggle_clipping": "Alternar aviso de recorte",
         "toggle_crop": "Alternar Recortar / Enderezar",
         "toggle_crop_panel": "Alternar panel de Recorte",
         "toggle_export": "Alternar panel de Exportación",
@@ -2062,9 +2126,12 @@
         "toggle_library_exif": "Alternar superposición EXIF",
         "toggle_masks": "Alternar panel de Máscaras",
         "toggle_metadata": "Alternar panel de Metadatos",
+        "toggle_original_backslash": "Alternar original (barra invertida)",
         "toggle_presets": "Alternar panel de Ajustes preestablecidos",
+        "toggle_split_compare": "Alternar vista dividida",
         "undo": "Deshacer ajuste",
         "zoom_100": "Hacer zoom al 100%",
+        "zoom_cycle_100": "Alternar zoom (Ajustar / 100% / 200%)",
         "zoom_fit": "Ajustar al área de visualización",
         "zoom_in": "Acercar",
         "zoom_in_step": "Acercar (por pasos)",
@@ -2313,6 +2380,9 @@
   "ui": {
     "bottomBar": {
       "imagesSelected": "{{current}} de {{total}} imágenes seleccionadas",
+      "matchExposure": "Match Exposure",
+      "matchExposureFailed": "Failed to match exposure",
+      "matchExposureSuccess": "Matched exposure on {{total}} photo(s)",
       "navigator": "Navegador",
       "syncSettings": "Sincronizar",
       "syncSuccess": "Ajustes sincronizados en {{total}} fotos",
@@ -2323,6 +2393,7 @@
         "customZoom": "Haz clic para introducir un porcentaje de zoom personalizado",
         "expandFilmstrip": "Expandir Tira de imágenes",
         "export": "Exportar",
+        "matchExposure": "Match exposure of selected photos to current photo",
         "pasteSettings": "Pegar ajustes",
         "quickFilter": "Filtro rápido",
         "rateStars_one": "Puntuar 1 estrella",

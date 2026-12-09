@@ -56,6 +56,7 @@ interface BottomBarProps {
   onRequestThumbnails?(paths: string[]): void;
   onPaste(): void;
   onSyncSelected?(): void;
+  onMatchExposureSelected?(): void;
   onQuickPreview?(): void;
   onRate(rate: number): void;
   onReset?(): void;
@@ -343,6 +344,7 @@ export default function BottomBar({
   onRequestThumbnails,
   onPaste,
   onSyncSelected,
+  onMatchExposureSelected,
   onQuickPreview,
   onRate,
   onZoomChange = () => {},
@@ -630,6 +632,21 @@ export default function BottomBar({
                   </button>
                 );
               })()}
+
+            {!isLibraryView &&
+              onMatchExposureSelected &&
+              selectedImage &&
+              multiSelectedPaths.filter((p) => p !== selectedImage.path).length > 0 && (
+                <button
+                  aria-label={t('ui.bottomBar.tooltips.matchExposure')}
+                  className="ui-button ui-button--secondary ui-button--xs h-6 px-2 text-[11px] font-medium inline-flex items-center gap-1"
+                  onClick={onMatchExposureSelected}
+                  data-tooltip={t('ui.bottomBar.tooltips.matchExposure')}
+                  type="button"
+                >
+                  <span>{t('ui.bottomBar.matchExposure')}</span>
+                </button>
+              )}
 
             <button
               aria-label={t('ui.bottomBar.tooltips.copyPasteSettings')}
