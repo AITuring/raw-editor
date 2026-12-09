@@ -9,6 +9,7 @@ use nalgebra::Matrix3;
 use rayon::prelude::*;
 use serde::Serialize;
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 const MAX_DCP_FILE_BYTES: usize = 16 * 1024 * 1024;
@@ -264,8 +265,20 @@ impl DcpProfile {
 }
 
 pub fn load_dcp_file(path: &Path) -> Result<DcpProfile, String> {
-    let bytes =
-        fs::read(path).map_err(|e| format!("Failed to read DCP '{}': {e}", path.display()))?;
+    let file_type = fs::metadata(path)
+        .map_err(|error| format!("Failed to inspect DCP '{}': {error}", path.display()))?;
+    if !file_type.is_file() || file_type.len() > MAX_DCP_FILE_BYTES as u64 {
+        return Err(format!(
+            "DCP must be a regular file of at most {MAX_DCP_FILE_BYTES} bytes."
+        ));
+    }
+    let mut bytes = Vec::with_capacity(file_type.len() as usize);
+    fs::File::open(path)
+        .and_then(|file| {
+            file.take(MAX_DCP_FILE_BYTES as u64 + 1)
+                .read_to_end(&mut bytes)
+        })
+        .map_err(|error| format!("Failed to read DCP '{}': {error}", path.display()))?;
     parse_dcp_bytes(&bytes)
 }
 

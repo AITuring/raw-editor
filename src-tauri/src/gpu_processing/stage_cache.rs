@@ -140,6 +140,11 @@ fn hash_stage4_display(g: &GlobalAdjustments) -> u64 {
     h.write_f32(g.saturation);
     h.write_f32(g.vibrance);
     h.write_u32(g.tonemapper_mode);
+    h.write_u32(g.process_version);
+    h.write_u32(g.hdr_mode);
+    h.write_u32(g.hdr_sdr_preview);
+    h.write_u32(g.hdr_visualize_ranges);
+    h.write_f32(g.hdr_sdr_rendition_gain);
     h.write_u32(g.show_clipping);
     h.write_u32(g.has_lut);
     h.write_f32(g.lut_intensity);

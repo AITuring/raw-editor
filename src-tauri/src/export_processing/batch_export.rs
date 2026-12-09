@@ -14,6 +14,7 @@ use crate::gpu_processing::reclaim_gpu_resources_after_export;
 use crate::hydrate_adjustments;
 use crate::image_loader::composite_patches_on_image_cow;
 use crate::image_loader::load_and_composite;
+use crate::image_loader::raw_profile_choice;
 use crate::image_processing::get_or_init_gpu_context;
 use crate::load_settings;
 use image::DynamicImage;
@@ -113,9 +114,11 @@ pub(super) async fn export_images_impl(
     completion_tx: Option<tokio::sync::oneshot::Sender<Result<(), usize>>>,
     event_scope: ExportTaskEventScope,
 ) -> Result<(), String> {
-    // The editor can select a virtual copy (`?vc=N`), while each worker compares the
-    // physical source path. Normalize once so the visible edit is always the one exported.
-    let adjustments_mode = adjustments_mode.normalize_active_path();
+    if export_settings.hdr_output
+        && !matches!(output_format.to_ascii_lowercase().as_str(), "jpg" | "jpeg")
+    {
+        return Err("HDR gain-map export requires JPEG output".to_owned());
+    }
     let task_events = event_scope.events();
     let cancellation_token = register_export_task(&state.export_task_token)?;
     let task_guard = ExportTaskGuard::with_app_handle(
@@ -235,13 +238,7 @@ pub(super) async fn export_images_impl(
                 let (source_path, sidecar_path) = parse_virtual_path(&image_path_str);
                 let source_path_str = source_path.to_string_lossy().to_string();
 
-                let is_current_edit = match &adjustments_mode {
-                    ExportAdjustmentsMode::UseSidecars { active_path, .. } => {
-                        Some(&source_path_str) == active_path.as_ref()
-                    }
-                    ExportAdjustmentsMode::GlobalOverride(_)
-                    | ExportAdjustmentsMode::PerPathOverrides(_) => false,
-                };
+                let is_current_edit = adjustments_mode.is_active_edit(&image_path_str);
 
                 let mut js_adjustments = match &adjustments_mode {
                     ExportAdjustmentsMode::UseSidecars {
@@ -340,7 +337,21 @@ pub(super) async fn export_images_impl(
                     }
 
                     let active_original_arc = if is_current_edit {
-                        crate::get_original_image(&state).ok().map(|(arc, _)| arc)
+                        state
+                            .original_image
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .filter(|loaded| {
+                                loaded.path == image_path_str
+                                    && loaded.raw_profile_choice.as_deref()
+                                        == if is_raw {
+                                            raw_profile_choice(&js_adjustments)
+                                        } else {
+                                            None
+                                        }
+                            })
+                            .map(|loaded| Arc::clone(&loaded.image))
                     } else {
                         None
                     };
@@ -415,7 +426,7 @@ pub(super) async fn export_images_impl(
                             &cancellation_token_clone,
                         )?;
                     } else {
-                        let final_image = process_image_for_export(
+                        let (final_image, gain_map) = process_image_for_export(
                             &source_path_str,
                             &base_image,
                             &main_export_adjustments,
@@ -424,10 +435,12 @@ pub(super) async fn export_images_impl(
                             &state,
                             is_raw,
                             &app_handle_clone,
+                            &cancellation_token_clone,
                         )?;
                         ensure_export_not_cancelled(&cancellation_token_clone)?;
                         save_image_with_metadata(
                             &final_image,
+                            gain_map.as_ref(),
                             &output_path,
                             &source_path_str,
                             &export_settings,

@@ -38,6 +38,32 @@ export function parseExposureTimeSeconds(value: unknown): number | null {
   return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
 }
 
+type ExposureExif = Record<string, unknown>;
+
+export function getExifExposureValue(exif?: ExposureExif | null): number | null {
+  if (!exif) return null;
+  const aperture = parseExposureTimeSeconds(String(exif.FNumber ?? '').trim().replace(/^f\s*\/?\s*/i, ''));
+  // The native reader labels the EXIF ApertureValue with f/ even though its
+  // numeric part is still the APEX value from the camera.
+  const apertureApex = parseExifApex(String(exif.ApertureValue ?? '').trim().replace(/^f\s*\/?\s*/i, ''));
+  const shutter = parseExposureTimeSeconds(exif.ExposureTime);
+  const shutterApex = parseExifApex(exif.ShutterSpeedValue);
+  const iso = [exif.PhotographicSensitivity, exif.ISOSpeed, exif.ISOSpeedRatings, exif.ISO]
+    .map((value) => parseExposureTimeSeconds(String(value ?? '').trim().replace(/^iso\s*/i, '')))
+    .find((value) => value !== null);
+  const av = aperture === null ? apertureApex : 2 * Math.log2(aperture);
+  const tv = shutter === null ? shutterApex : -Math.log2(shutter);
+  return av !== null && tv !== null && iso != null ? av + tv - Math.log2(iso / 100) : null;
+}
+
+function parseExifApex(value: unknown): number | null {
+  const raw = String(value ?? '').trim();
+  const unsigned = raw.replace(/^[+-]/, '');
+  if (/^0(?:\.0+)?(?:\s*\/\s*[1-9]\d*)?$/.test(unsigned)) return 0;
+  const magnitude = parseExposureTimeSeconds(unsigned);
+  return magnitude === null ? null : raw.startsWith('-') ? -magnitude : magnitude;
+}
+
 function formatCompactNumber(value: number): string {
   // Two fractional places remove binary/float noise without inventing
   // excessive precision for uncommon intermediate shutter values.

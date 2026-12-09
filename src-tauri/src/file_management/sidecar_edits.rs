@@ -252,9 +252,6 @@ pub async fn apply_adjustments_to_paths(
     adjustments: Value,
     app_handle: AppHandle,
 ) -> Result<(), String> {
-    let state = app_handle.state::<AppState>();
-    add_to_thumbnail_queue(&state, paths.len(), &app_handle);
-
     tauri::async_runtime::spawn_blocking(move || {
         let settings = load_settings(app_handle.clone()).unwrap_or_default();
         let enable_xmp_sync = settings.enable_xmp_sync.unwrap_or(false);
@@ -267,77 +264,106 @@ pub async fn apply_adjustments_to_paths(
             .unwrap()
             .clone();
 
-        paths.par_iter().for_each(|path| {
-            let (_, sidecar_path) = parse_virtual_path(path);
+        let outcomes: Vec<Result<String, String>> = paths
+            .par_iter()
+            .map(|path| {
+                let (_, sidecar_path) = parse_virtual_path(path);
 
-            let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+                let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
 
-            let mut new_adjustments = existing_metadata.adjustments;
-            if new_adjustments.is_null() {
-                new_adjustments = serde_json::json!({});
-            }
-
-            if let (Some(new_map), Some(pasted_map)) =
-                (new_adjustments.as_object_mut(), adjustments.as_object())
-            {
-                for (k, v) in pasted_map {
-                    new_map.insert(k.clone(), v.clone());
+                let mut new_adjustments = existing_metadata.adjustments;
+                if new_adjustments.is_null() {
+                    new_adjustments = serde_json::json!({});
                 }
-            }
 
-            resolve_lens_params_in_adjustments(
-                &mut new_adjustments,
-                &existing_metadata.exif,
-                lens_db.as_deref(),
-            );
-
-            existing_metadata.adjustments = new_adjustments;
-
-            let _ = crate::exif_processing::save_sidecar(&sidecar_path, &existing_metadata);
-
-            if enable_xmp_sync {
-                let source_path = parse_virtual_path(path).0;
-                sync_metadata_to_xmp(&source_path, &existing_metadata, create_xmp_if_missing);
-            }
-        });
-
-        let state = app_handle.state::<AppState>();
-        let thumb_cache_dir = match resolve_thumbnail_cache_dir(&app_handle) {
-            Ok(dir) => dir,
-            Err(e) => {
-                log::warn!("Unable to initialize thumbnail cache directory: {}", e);
-                for path in &paths {
-                    emit_thumbnail_cache_setup_error(&app_handle, path, &e);
+                if let (Some(new_map), Some(pasted_map)) =
+                    (new_adjustments.as_object_mut(), adjustments.as_object())
+                {
+                    for (k, v) in pasted_map {
+                        new_map.insert(k.clone(), v.clone());
+                    }
                 }
-                for _ in 0..paths.len() {
+
+                resolve_lens_params_in_adjustments(
+                    &mut new_adjustments,
+                    &existing_metadata.exif,
+                    lens_db.as_deref(),
+                );
+
+                existing_metadata.adjustments = new_adjustments;
+
+                crate::exif_processing::save_sidecar(&sidecar_path, &existing_metadata)
+                    .map_err(|error| format!("{}: {error}", path))?;
+
+                if enable_xmp_sync {
+                    let source_path = parse_virtual_path(path).0;
+                    sync_metadata_to_xmp(&source_path, &existing_metadata, create_xmp_if_missing);
+                }
+                Ok(path.clone())
+            })
+            .collect();
+
+        let (mut paths, mut errors) = (Vec::new(), Vec::new());
+        for outcome in outcomes {
+            match outcome {
+                Ok(path) => paths.push(path),
+                Err(error) => errors.push(error),
+            }
+        }
+        if !paths.is_empty() {
+            tauri::async_runtime::spawn_blocking(move || {
+                let state = app_handle.state::<AppState>();
+                add_to_thumbnail_queue(&state, paths.len(), &app_handle);
+                let thumb_cache_dir = match resolve_thumbnail_cache_dir(&app_handle) {
+                    Ok(dir) => dir,
+                    Err(e) => {
+                        log::warn!("Unable to initialize thumbnail cache directory: {}", e);
+                        for path in &paths {
+                            emit_thumbnail_cache_setup_error(&app_handle, path, &e);
+                        }
+                        for _ in 0..paths.len() {
+                            increment_thumbnail_progress(&state, &app_handle);
+                        }
+                        return;
+                    }
+                };
+
+                let gpu_context = gpu_processing::get_or_init_gpu_context(&state, &app_handle).ok();
+
+                paths.par_iter().for_each(|path_str| {
+                    let result = generate_single_thumbnail_and_cache(
+                        path_str,
+                        &thumb_cache_dir,
+                        gpu_context.as_ref(),
+                        None,
+                        true,
+                        &app_handle,
+                        &settings,
+                    );
+
+                    if let Some((thumbnail_path, rating, is_edited)) = result {
+                        emit_thumbnail_generated(
+                            &app_handle,
+                            path_str,
+                            &thumbnail_path,
+                            rating,
+                            is_edited,
+                        );
+                    }
+
                     increment_thumbnail_progress(&state, &app_handle);
-                }
-                return;
-            }
-        };
+                });
+            });
+        }
 
-        let gpu_context = gpu_processing::get_or_init_gpu_context(&state, &app_handle).ok();
-
-        paths.par_iter().for_each(|path_str| {
-            let result = generate_single_thumbnail_and_cache(
-                path_str,
-                &thumb_cache_dir,
-                gpu_context.as_ref(),
-                None,
-                true,
-                &app_handle,
-                &settings,
-            );
-
-            if let Some((thumbnail_path, rating, is_edited)) = result {
-                emit_thumbnail_generated(&app_handle, path_str, &thumbnail_path, rating, is_edited);
-            }
-
-            increment_thumbnail_progress(&state, &app_handle);
-        });
-    });
-
-    Ok(())
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("Failed to save adjustments: {}", errors.join("; ")))
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

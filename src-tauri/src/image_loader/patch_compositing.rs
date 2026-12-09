@@ -24,6 +24,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::AtomicUsize;
 
 use super::load_base_image_from_bytes_with_exif_persistence;
+use super::source_decode::{raw_profile_choice, settings_with_raw_profile};
+use crate::formats::is_raw_file;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -75,18 +77,22 @@ pub(super) fn load_and_composite_with_exif_persistence(
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
     persist_exif: bool,
 ) -> Result<DynamicImage> {
+    let profile = is_raw_file(path)
+        .then(|| raw_profile_choice(adjustments))
+        .flatten();
+    let settings = settings_with_raw_profile(settings, profile);
     let base_image = load_base_image_from_bytes_with_exif_persistence(
         base_image,
         path,
         use_fast_raw_dev,
-        settings,
+        &settings,
         cancel_token,
         persist_exif,
     )?;
-    if !has_visible_ai_patches(adjustments) {
-        return Ok(base_image);
+    match composite_patches_on_image_cow(&base_image, adjustments)? {
+        Cow::Borrowed(_) => Ok(base_image),
+        Cow::Owned(image) => Ok(image),
     }
-    composite_patches_on_image(&base_image, adjustments)
 }
 
 fn collect_visible_patches(current_adjustments: &Value) -> Vec<&Value> {
@@ -115,10 +121,6 @@ fn collect_visible_patches(current_adjustments: &Value) -> Vec<&Value> {
                 .is_some_and(|s| !s.is_empty())
         })
         .collect()
-}
-
-fn has_visible_ai_patches(current_adjustments: &Value) -> bool {
-    !collect_visible_patches(current_adjustments).is_empty()
 }
 
 fn has_visible_eye_patches(current_adjustments: &Value) -> bool {

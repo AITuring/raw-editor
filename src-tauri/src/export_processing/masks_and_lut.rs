@@ -152,6 +152,7 @@ pub(super) fn export_masks_for_image(
 
             save_image_with_metadata(
                 &with_options,
+                None,
                 &mask_image_path,
                 source_path_str,
                 export_settings,

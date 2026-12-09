@@ -333,8 +333,13 @@ export function useAiMasking() {
   );
 
   const handleGenerateAiMask = async (subMaskId: string, startPoint: Coord, endPoint: Coord) => {
-    const { selectedImage, adjustments, patchesSentToBackend } = useEditorStore.getState();
-    if (!selectedImage?.path) return;
+    const { selectedImage, adjustments, imageLoadRevision, isGeneratingAiMask, patchesSentToBackend } =
+      useEditorStore.getState();
+    if (!selectedImage?.isReady || isGeneratingAiMask) return;
+    const isCurrentImage = () => {
+      const current = useEditorStore.getState();
+      return current.selectedImage?.path === selectedImage.path && current.imageLoadRevision === imageLoadRevision;
+    };
     setEditor({ isGeneratingAiMask: true });
 
     try {
@@ -350,14 +355,24 @@ export function useAiMasking() {
         startPoint: [startPoint.x, startPoint.y],
       });
 
-      const subMask = adjustments.aiPatches
-        ?.flatMap((p: AiPatch) => p.subMasks)
-        .find((sm: SubMask) => sm.id === subMaskId);
-      const mergedParameters = { ...(subMask?.parameters || {}), ...newParameters };
+      if (!isCurrentImage()) return;
+      const currentAdjustments = useEditorStore.getState().adjustments;
+      const subMask = [...currentAdjustments.masks, ...currentAdjustments.aiPatches]
+        .flatMap((container) => container.subMasks)
+        .find((mask) => mask.id === subMaskId);
+      if (!subMask) return;
+      const mergedParameters = {
+        ...subMask.parameters,
+        startX: startPoint.x,
+        startY: startPoint.y,
+        endX: endPoint.x,
+        endY: endPoint.y,
+        ...newParameters,
+      };
       patchesSentToBackend.delete(subMaskId);
       updateSubMask(subMaskId, { parameters: mergedParameters });
     } catch (error) {
-      message.error(`AI Mask Failed: ${error}`);
+      if (isCurrentImage()) message.error(`AI Mask Failed: ${error}`);
     } finally {
       setEditor({ isGeneratingAiMask: false });
     }

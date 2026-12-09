@@ -1,9 +1,186 @@
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
+use std::io::Read;
+use std::path::Path;
+use tauri::Manager;
 use uuid::Uuid;
 
 use crate::file_management::Preset;
+
+#[tauri::command]
+pub fn read_camera_raw_sidecar(
+    file_path: String,
+    app_handle: tauri::AppHandle,
+) -> Result<Value, String> {
+    const MAX_XMP_SIZE: u64 = 4 * 1024 * 1024;
+    let path = Path::new(&file_path)
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    if !app_handle.asset_protocol_scope().is_allowed(&path)
+        || !path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("xmp"))
+    {
+        return Err("Select an XMP file with the application file picker.".to_owned());
+    }
+    let metadata = path.metadata().map_err(|error| error.to_string())?;
+    if !metadata.is_file() || metadata.len() > MAX_XMP_SIZE {
+        return Err("XMP must be a regular file of at most 4 MiB.".to_owned());
+    }
+    let mut xmp = String::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_XMP_SIZE + 1).read_to_string(&mut xmp))
+        .map_err(|error| error.to_string())?;
+    if xmp.len() as u64 > MAX_XMP_SIZE {
+        return Err("XMP must be a regular file of at most 4 MiB.".to_owned());
+    }
+    parse_camera_raw_sidecar(&xmp)
+}
+
+fn parse_camera_raw_sidecar(xmp: &str) -> Result<Value, String> {
+    let attributes = Regex::new(r#"\bcrs:([A-Za-z0-9]+)\s*=\s*["']([^"']*)["']"#)
+        .expect("constant Camera Raw attribute expression");
+    let elements = Regex::new(r"<crs:([A-Za-z0-9]+)>\s*([^<]+)\s*</crs:([A-Za-z0-9]+)>")
+        .expect("constant Camera Raw element expression");
+    let mut values = HashMap::new();
+    for capture in attributes.captures_iter(xmp) {
+        values.insert(capture[1].to_owned(), capture[2].trim().to_owned());
+    }
+    for capture in elements.captures_iter(xmp) {
+        if capture[1] == capture[3] {
+            values
+                .entry(capture[1].to_owned())
+                .or_insert_with(|| capture[2].trim().to_owned());
+        }
+    }
+
+    let mut adjustments = Map::new();
+    for (source, target, limit) in [
+        ("Exposure2012", "exposure", 5.0),
+        ("Contrast2012", "contrast", 100.0),
+        ("Highlights2012", "highlights", 100.0),
+        ("Shadows2012", "shadows", 100.0),
+        ("Whites2012", "whites", 100.0),
+        ("Blacks2012", "blacks", 100.0),
+    ] {
+        if let Some(value) = finite_xmp_number(&values, source) {
+            adjustments.insert(target.to_owned(), json!(value.clamp(-limit, limit)));
+        }
+    }
+
+    let mut curves = Map::new();
+    for (source, target) in [
+        ("ToneCurvePV2012", "luma"),
+        ("ToneCurvePV2012Red", "red"),
+        ("ToneCurvePV2012Green", "green"),
+        ("ToneCurvePV2012Blue", "blue"),
+    ] {
+        if let Some(points) = extract_tone_curve_points(xmp, source, false) {
+            curves.insert(target.to_owned(), Value::Array(points));
+        }
+    }
+    if !curves.is_empty() {
+        adjustments.insert("pointCurves".to_owned(), Value::Object(curves));
+        adjustments.insert("curveMode".to_owned(), json!("point"));
+    }
+
+    let mut has_as_shot_wb = false;
+    let mut kelvin = None;
+    let mut tint = None;
+    match values.get("WhiteBalance").map(String::as_str) {
+        Some("As Shot") => has_as_shot_wb = true,
+        _ => {
+            kelvin = finite_xmp_number(&values, "Temperature")
+                .filter(|value| (1500.0..=50_000.0).contains(value));
+            tint =
+                finite_xmp_number(&values, "Tint").filter(|value| (-150.0..=150.0).contains(value));
+        }
+    }
+
+    let crop = if values
+        .get("HasCrop")
+        .is_some_and(|value| value.eq_ignore_ascii_case("true"))
+        && finite_xmp_number(&values, "CropAngle").unwrap_or(0.0).abs() < 1e-6
+    {
+        match ["CropLeft", "CropTop", "CropRight", "CropBottom"]
+            .map(|key| finite_xmp_number(&values, key))
+        {
+            [Some(left), Some(top), Some(right), Some(bottom)]
+                if 0.0 <= left
+                    && left < right
+                    && right <= 1.0
+                    && 0.0 <= top
+                    && top < bottom
+                    && bottom <= 1.0 =>
+            {
+                Some(json!({
+                    "unit": "%", "x": left * 100.0, "y": top * 100.0,
+                    "width": (right - left) * 100.0, "height": (bottom - top) * 100.0,
+                }))
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+
+    if adjustments.is_empty()
+        && !has_as_shot_wb
+        && kelvin.is_none()
+        && tint.is_none()
+        && crop.is_none()
+    {
+        return Err("The XMP file does not contain any supported Camera Raw settings.".to_owned());
+    }
+    Ok(
+        json!({ "adjustments": adjustments, "asShotWhiteBalance": has_as_shot_wb, "kelvin": kelvin, "tint": tint, "crop": crop }),
+    )
+}
+
+fn finite_xmp_number(values: &HashMap<String, String>, key: &str) -> Option<f64> {
+    get_attr_as_f64(values, key).filter(|value| value.is_finite())
+}
+
+#[cfg(test)]
+mod camera_raw_sidecar_tests {
+    use super::*;
+
+    #[test]
+    fn imports_image_settings_from_attributes_and_elements() {
+        let parsed = parse_camera_raw_sidecar(r#"
+            <rdf:Description crs:Exposure2012="+1.25" crs:HasCrop="True"
+                crs:CropLeft="0.125" crs:CropTop="0.25"
+                crs:CropRight="0.875" crs:CropBottom="0.75">
+              <crs:Temperature>4200</crs:Temperature>
+              <crs:Tint>12</crs:Tint>
+              <crs:ToneCurvePV2012><rdf:Seq><rdf:li>16, 48</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012>
+            </rdf:Description>"#).unwrap();
+        assert_eq!(parsed["adjustments"]["exposure"], 1.25);
+        assert_eq!(parsed["adjustments"]["pointCurves"]["luma"][0]["y"], 48);
+        assert_eq!(parsed["kelvin"], 4200.0);
+        assert_eq!(
+            parsed["crop"],
+            json!({"unit": "%", "x": 12.5, "y": 25.0, "width": 75.0, "height": 50.0})
+        );
+    }
+
+    #[test]
+    fn does_not_import_rotated_crops_or_nonfinite_values() {
+        let parsed = parse_camera_raw_sidecar(
+            r#"
+            <rdf:Description crs:WhiteBalance="As Shot" crs:Exposure2012="NaN"
+                crs:HasCrop="True" crs:CropAngle="90" crs:CropLeft="0.125"
+                crs:CropTop="0.25" crs:CropRight="0.875" crs:CropBottom="0.75"/>"#,
+        )
+        .unwrap();
+        assert_eq!(parsed["asShotWhiteBalance"], true);
+        assert!(parsed["adjustments"]["exposure"].is_null());
+        assert!(parsed["crop"].is_null());
+        assert!(parse_camera_raw_sidecar(r#"<rdf:Description xmp:Rating="4"/>"#).is_err());
+    }
+}
 
 #[derive(Copy, Clone, Debug)]
 enum Num {
@@ -42,7 +219,11 @@ fn extract_xmp_name(xmp_content: &str) -> Option<String> {
         .and_then(|c| c.get(1).map(|m| m.as_str().trim().to_string()))
 }
 
-fn extract_tone_curve_points(xmp_str: &str, curve_name: &str) -> Option<Vec<Value>> {
+fn extract_tone_curve_points(
+    xmp_str: &str,
+    curve_name: &str,
+    adjust_shadows: bool,
+) -> Option<Vec<Value>> {
     let pattern = format!(
         r"(?s)<crs:{}>\s*<rdf:Seq>(.*?)</rdf:Seq>\s*</crs:{}>",
         curve_name, curve_name
@@ -57,9 +238,12 @@ fn extract_tone_curve_points(xmp_str: &str, curve_name: &str) -> Option<Vec<Valu
     for point_cap in point_re.captures_iter(seq_content) {
         let x: u32 = point_cap.get(1)?.as_str().parse().ok()?;
         let y: u32 = point_cap.get(2)?.as_str().parse().ok()?;
+        if x > 255 || y > 255 {
+            return None;
+        }
 
         let mut final_y = y;
-        if curve_name == "ToneCurvePV2012" {
+        if adjust_shadows && curve_name == "ToneCurvePV2012" {
             const SHADOW_RANGE_END: f64 = 64.0;
             const SHADOW_DAMPEN_START: f64 = 0.8;
             const SHADOW_DAMPEN_END: f64 = 1.0;
@@ -329,7 +513,7 @@ pub fn convert_xmp_to_preset(xmp_content: &str) -> Result<Preset, String> {
         ("ToneCurvePV2012Blue", "blue"),
     ];
     for (xmp_curve, rr_curve) in curve_mappings {
-        if let Some(points) = extract_tone_curve_points(xmp_content, xmp_curve) {
+        if let Some(points) = extract_tone_curve_points(xmp_content, xmp_curve, true) {
             curves_map.insert(rr_curve.to_string(), Value::Array(points));
         }
     }

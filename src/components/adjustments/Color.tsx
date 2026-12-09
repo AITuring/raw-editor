@@ -837,11 +837,12 @@ export default function ColorPanel({
               onChange={(event) =>
                 setAdjustments((prev: Partial<Adjustments>) => ({
                   ...prev,
-                  processVersion: Number(event.target.value) === 1 ? 1 : 2,
+                  processVersion: Number(event.target.value) as Adjustments['processVersion'],
                 }))
               }
               value={adjustments.processVersion ?? 2}
             >
+              <option value={3}>{t('adjustments.color.processVersionV3')}</option>
               <option value={2}>{t('adjustments.color.processVersionV2')}</option>
               <option value={1}>{t('adjustments.color.processVersionV1')}</option>
             </select>

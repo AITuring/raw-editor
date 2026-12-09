@@ -27,6 +27,8 @@ use image::ImageDecoder;
 use image::ImageReader;
 use image::codecs::tiff::TiffDecoder;
 use rawler::Orientation;
+use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::panic;
 use std::path::Path;
@@ -34,6 +36,28 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
+
+pub(crate) fn raw_profile_choice(adjustments: &Value) -> Option<&str> {
+    adjustments["dcpProfilePath"].as_str().filter(|path| {
+        path.is_empty()
+            || Path::new(path)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("dcp"))
+    })
+}
+
+pub(super) fn settings_with_raw_profile<'a>(
+    settings: &'a AppSettings,
+    choice: Option<&str>,
+) -> Cow<'a, AppSettings> {
+    let Some(path) = choice else {
+        return Cow::Borrowed(settings);
+    };
+    let mut settings = settings.clone();
+    settings.dcp_profile_path = (!path.is_empty()).then(|| path.to_owned());
+    Cow::Owned(settings)
+}
 
 pub fn load_base_image_from_bytes(
     bytes: &[u8],

@@ -148,7 +148,8 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
       // A ready flag belongs to the currently displayed native texture, not to
       // the next selected path. Keep the target thumbnail/cached JPEG visible;
       // full mode may replace it only after WGPU confirms that exact image.
-      setEditor({ hasRenderedFirstFrame: false });
+      const requestedRevision = useEditorStore.getState().imageLoadRevision + 1;
+      setEditor({ hasRenderedFirstFrame: false, imageLoadRevision: requestedRevision });
 
       selectedImagePathRef.current = path;
 
@@ -202,13 +203,19 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
 
         invoke(Invokes.LoadImage, { path })
           .then((_result: any) => {
-            if (selectedImagePathRef.current !== path) return;
+            if (selectedImagePathRef.current !== path || useEditorStore.getState().imageLoadRevision !== requestedRevision) return;
             isBackendReadyRef.current = true;
             currentResRef.current = 0;
-            setEditor({ originalSize: { width: _result.width, height: _result.height } });
+            setEditor((state) => ({
+              originalSize: { width: _result.width, height: _result.height },
+              selectedImage: state.selectedImage && {
+                ...state.selectedImage,
+                loadedDcpProfilePath: _result.dcp_profile_path,
+              },
+            }));
           })
           .catch((err: any) => {
-            if (String(err).includes('cancelled')) return;
+            if (String(err).includes('cancelled') || useEditorStore.getState().imageLoadRevision !== requestedRevision) return;
             console.error('Background load_image failed on cache hit:', err);
             isBackendReadyRef.current = true;
             currentResRef.current = 0;
@@ -216,7 +223,7 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
 
         invoke(Invokes.LoadMetadata, { path })
           .then((metadata: any) => {
-            if (selectedImagePathRef.current !== path) return;
+            if (selectedImagePathRef.current !== path || useEditorStore.getState().imageLoadRevision !== requestedRevision) return;
             let freshAdjustments: any;
             if (metadata.adjustments && !metadata.adjustments.is_null) {
               freshAdjustments = normalizeLoadedAdjustments(metadata.adjustments);

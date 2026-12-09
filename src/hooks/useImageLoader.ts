@@ -1,13 +1,14 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { message } from '../components/ui/messageApi';
 import { useEditorStore } from '../store/useEditorStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { Invokes } from '../components/ui/AppProperties';
-import { INITIAL_ADJUSTMENTS, normalizeLoadedAdjustments } from '../utils/adjustments';
+import { normalizeLoadedAdjustments } from '../utils/adjustments';
 import { createImageObjectUrl, revokeImageObjectUrlLater } from '../utils/imageObjectUrl';
 import { BASIC_MODE } from '../basic/runtime';
+import { debouncedSave } from './useEditorActions';
 
 export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
   const selectedImage = useEditorStore((s) => s.selectedImage);
@@ -20,6 +21,7 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
   const previewSize = useEditorStore((s) => s.previewSize);
   const hasRenderedFirstFrame = useEditorStore((s) => s.hasRenderedFirstFrame);
   const imageLoadRevision = useEditorStore((s) => s.imageLoadRevision);
+  const pendingProfileReload = useRef<string | null>(null);
 
   const setEditor = useEditorStore((s) => s.setEditor);
   const resetHistory = useEditorStore((s) => s.resetHistory);
@@ -29,32 +31,27 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
   const isWgpuActive =
     !BASIC_MODE && appSettings?.useWgpuRenderer !== false && selectedImage?.isReady && hasRenderedFirstFrame;
 
+  useLayoutEffect(() => {
+    if (pendingProfileReload.current !== selectedImage?.path) pendingProfileReload.current = null;
+    if (!selectedImage?.isReady || !selectedImage.isRaw) return;
+    if ((selectedImage.loadedDcpProfilePath ?? null) === (adjustments.dcpProfilePath ?? null)) return;
+    pendingProfileReload.current = selectedImage.path;
+    debouncedSave(selectedImage.path, adjustments);
+    setEditor({
+      selectedImage: { ...selectedImage, isReady: false, originalUrl: null },
+      transformedOriginalUrl: null,
+      uncroppedAdjustedPreviewUrl: null,
+      imageLoadRevision: imageLoadRevision + 1,
+    });
+  }, [adjustments, imageLoadRevision, selectedImage, setEditor]);
+
   useEffect(() => {
     if (selectedImage && !selectedImage.isReady && selectedImage.path) {
       let isEffectActive = true;
+      const isProfileReload = pendingProfileReload.current === selectedImage.path;
+      if (!isProfileReload) pendingProfileReload.current = null;
+      const dcpProfilePath = useEditorStore.getState().adjustments.dcpProfilePath ?? null;
       setEditor({ imageLoadError: null });
-
-      const loadMetadataEarly = async () => {
-        try {
-          useEditorStore.getState().patchesSentToBackend.clear();
-          await invoke('clear_session_caches').catch((e) => console.warn('Cache clear failed:', e));
-
-          const metadata: any = await invoke(Invokes.LoadMetadata, { path: selectedImage.path });
-          if (!isEffectActive) return;
-
-          let initialAdjusts;
-          if (metadata.adjustments && !metadata.adjustments.is_null) {
-            initialAdjusts = normalizeLoadedAdjustments(metadata.adjustments);
-          } else {
-            initialAdjusts = { ...INITIAL_ADJUSTMENTS };
-          }
-
-          setEditor({ adjustments: initialAdjusts });
-          resetHistory(initialAdjusts);
-        } catch (err) {
-          console.error('Failed to load metadata early:', err);
-        }
-      };
 
       let provisionalPreviewUrl: string | null = null;
       const loadProvisionalPreview = async () => {
@@ -82,13 +79,15 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
 
       const loadFullImageData = async () => {
         try {
-          void loadProvisionalPreview();
           let loadImageResult: any;
           let lastError: unknown = null;
 
           for (let attempt = 0; attempt < 2; attempt += 1) {
             try {
-              loadImageResult = await invoke(Invokes.LoadImage, { path: selectedImage.path });
+              loadImageResult = await invoke(Invokes.LoadImage, {
+                path: selectedImage.path,
+                rawProfileOverride: isProfileReload ? { dcpProfilePath } : null,
+              });
               lastError = null;
               break;
             } catch (error) {
@@ -101,6 +100,12 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
           if (lastError || !loadImageResult) throw lastError || new Error('Image data was not returned.');
           if (!isEffectActive) return;
 
+          pendingProfileReload.current = null;
+          if (!isProfileReload) {
+            const loaded = normalizeLoadedAdjustments(loadImageResult.metadata?.adjustments || {});
+            setEditor({ adjustments: loaded });
+            resetHistory(loaded);
+          }
           const { width, height } = loadImageResult;
           setEditor({ originalSize: { width, height } });
 
@@ -130,6 +135,7 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
                   height: loadImageResult.height,
                   isRaw: loadImageResult.is_raw,
                   isReady: true,
+                  loadedDcpProfilePath: loadImageResult.dcp_profile_path,
                   metadata: loadImageResult.metadata,
                   originalUrl: null,
                   width: loadImageResult.width,
@@ -151,7 +157,7 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
 
           const list = useLibraryStore.getState().imageList;
           const currentIndex = list.findIndex((item) => item.path === selectedImage.path);
-          if (currentIndex >= 0) {
+          if (currentIndex >= 0 && !isProfileReload) {
             const neighborPaths = [currentIndex + 1, currentIndex + 2, currentIndex - 1]
               .filter((idx) => idx >= 0 && idx < list.length)
               .map((idx) => list[idx].path)
@@ -175,18 +181,13 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
         }
       };
 
-      const loadAll = async () => {
-        await loadMetadataEarly();
-        if (isEffectActive) {
-          await loadFullImageData();
-        }
-      };
-
-      loadAll();
+      useEditorStore.getState().patchesSentToBackend.clear();
+      if (!isProfileReload) void loadProvisionalPreview();
+      void loadFullImageData();
 
       return () => {
         isEffectActive = false;
-        if (provisionalPreviewUrl) {
+        if (provisionalPreviewUrl && useEditorStore.getState().finalPreviewUrl !== provisionalPreviewUrl) {
           revokeImageObjectUrlLater(provisionalPreviewUrl);
           provisionalPreviewUrl = null;
         }

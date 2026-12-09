@@ -664,6 +664,7 @@ pub fn run() {
             image_loader::load_fast_embedded_preview,
             image_loader::is_image_cached,
             dcp_profile::inspect_dcp_profile,
+            preset_converter::read_camera_raw_sidecar,
             catalog_db::catalog_query_assets,
             catalog_db::catalog_record_revision,
             catalog_db::catalog_list_revisions,

@@ -98,6 +98,7 @@ export enum Invokes {
   PreviewGeometryTransform = 'preview_geometry_transform',
   PreviewBatchGeometryCorrection = 'preview_batch_geometry_correction',
   ReadExifForPaths = 'read_exif_for_paths',
+  ReadCameraRawSidecar = 'read_camera_raw_sidecar',
   RemoveTagForPaths = 'remove_tag_for_paths',
   RenameFiles = 'rename_files',
   RenameFolder = 'rename_folder',
@@ -341,6 +342,7 @@ export interface Progress {
 }
 
 export interface SelectedImage {
+  loadedDcpProfilePath?: string | null;
   exif: any;
   group_id?: string | null;
   height: number;

@@ -2,7 +2,7 @@
 //!
 //! Produces standard uncompressed 16-bit Linear DNG files readable by Adobe
 //! Camera Raw, Lightroom, and standard TIFF-EP parsers without external C++
-//! SDK dependencies, as well as ISO 21496-1 / UltraHDR Gain Map JPEGs.
+//! SDK dependencies, as well as Ultra HDR Gain Map JPEGs.
 
 use crate::color_management::{srgb_to_linear_channel, srgb_v4_profile};
 use image::DynamicImage;
@@ -10,7 +10,6 @@ use image::GenericImageView;
 use image::GrayImage;
 use image::ImageEncoder;
 use image::codecs::jpeg::JpegEncoder;
-use std::io::Cursor;
 
 struct IfdEntry {
     tag: u16,
@@ -314,100 +313,131 @@ pub(super) fn encode_linear_dng(image: &DynamicImage) -> Result<Vec<u8>, String>
     Ok(out)
 }
 
-/// Encodes an UltraHDR / ISO 21496-1 Gain Map JPEG:
-/// SDR base JPEG + APP1 XMP (`hdrgm:Version="1.0"`) + appended grayscale Gain Map JPEG.
+/// Encode the SDR rendition and its log-gain map as a two-image Ultra HDR JPEG.
 pub(super) fn encode_hdr_gain_map_jpeg(
     image: &DynamicImage,
+    gain: &GrayImage,
     jpeg_quality: u8,
     embed_color_profile: bool,
+    exif: Option<&[u8]>,
 ) -> Result<Vec<u8>, String> {
-    let (width, height) = image.dimensions();
-    if width == 0 || height == 0 {
-        return Err("Cannot encode empty image as HDR Gain Map JPEG".to_string());
+    if image.width() == 0 || image.height() == 0 || gain.width() == 0 || gain.height() == 0 {
+        return Err("Cannot encode an empty HDR rendition or gain map".to_string());
     }
 
-    // 1. Encode SDR base JPEG
-    let rgb8 = image.to_rgb8();
     let mut base_jpeg = Vec::new();
-    {
-        let mut cursor = Cursor::new(&mut base_jpeg);
-        let mut encoder = JpegEncoder::new_with_quality(&mut cursor, jpeg_quality);
-        if embed_color_profile {
-            encoder
-                .set_icc_profile(srgb_v4_profile().to_vec())
-                .map_err(|e| e.to_string())?;
-        }
+    let mut encoder = JpegEncoder::new_with_quality(&mut base_jpeg, jpeg_quality);
+    if embed_color_profile {
         encoder
-            .encode(&rgb8, width, height, image::ExtendedColorType::Rgb8)
-            .map_err(|e| e.to_string())?;
+            .set_icc_profile(srgb_v4_profile().to_vec())
+            .map_err(|error| error.to_string())?;
     }
-
-    // 2. Build half-resolution grayscale Gain Map capturing highlight headroom
-    let gw = (width / 2).max(1);
-    let gh = (height / 2).max(1);
-    let mut gain_img = GrayImage::new(gw, gh);
-    for gy in 0..gh {
-        let sy = ((gy * height) / gh).min(height - 1);
-        for gx in 0..gw {
-            let sx = ((gx * width) / gw).min(width - 1);
-            let px = rgb8.get_pixel(sx, sy).0;
-            let r = srgb_to_linear_channel(f32::from(px[0]) / 255.0);
-            let g = srgb_to_linear_channel(f32::from(px[1]) / 255.0);
-            let b = srgb_to_linear_channel(f32::from(px[2]) / 255.0);
-            let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-            // Smooth highlight gain curve for speculars above 0.55 linear
-            let excess = ((luma - 0.55) / 0.45).clamp(0.0, 1.0);
-            let gain_u8 = (excess.powf(0.8) * 255.0).round() as u8;
-            gain_img.put_pixel(gx, gy, image::Luma([gain_u8]));
-        }
+    if let Some(exif) = exif {
+        encoder
+            .set_exif_metadata(exif.to_vec())
+            .map_err(|error| error.to_string())?;
     }
+    encoder
+        .encode_image(&image.to_rgb8())
+        .map_err(|error| error.to_string())?;
 
     let mut gain_jpeg = Vec::new();
-    {
-        let mut cursor = Cursor::new(&mut gain_jpeg);
-        let mut encoder = JpegEncoder::new_with_quality(&mut cursor, 85);
-        encoder
-            .encode(&gain_img, gw, gh, image::ExtendedColorType::L8)
-            .map_err(|e| e.to_string())?;
-    }
+    JpegEncoder::new_with_quality(&mut gain_jpeg, 90)
+        .encode(
+            gain.as_raw(),
+            gain.width(),
+            gain.height(),
+            image::ExtendedColorType::L8,
+        )
+        .map_err(|error| error.to_string())?;
 
-    // 3. Inject UltraHDR XMP APP1 segment immediately after SOI (0xFF, 0xD8)
-    if base_jpeg.len() < 2 || base_jpeg[0] != 0xFF || base_jpeg[1] != 0xD8 {
-        return Err("Invalid base JPEG SOI header".to_string());
-    }
+    // The shader stores four stops in [0, 255] with equal 1/64 offsets on both renditions.
+    let gain_xmp = concat!(
+        "http://ns.adobe.com/xap/1.0/\0",
+        "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">",
+        "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">",
+        "<rdf:Description rdf:about=\"\" xmlns:hdrgm=\"http://ns.adobe.com/hdr-gain-map/1.0/\" ",
+        "hdrgm:Version=\"1.0\" hdrgm:GainMapMin=\"0\" hdrgm:GainMapMax=\"4\" hdrgm:Gamma=\"1\" ",
+        "hdrgm:OffsetSDR=\"0.015625\" hdrgm:OffsetHDR=\"0.015625\" ",
+        "hdrgm:HDRCapacityMin=\"0\" hdrgm:HDRCapacityMax=\"4\" hdrgm:BaseRenditionIsHDR=\"False\"/>",
+        "</rdf:RDF></x:xmpmeta>",
+    );
+    let mut gain_container = Vec::with_capacity(gain_jpeg.len() + gain_xmp.len() + 4);
+    gain_container.extend_from_slice(&gain_jpeg[..2]);
+    append_jpeg_segment(&mut gain_container, 0xE1, gain_xmp.as_bytes())?;
+    gain_container.extend_from_slice(&gain_jpeg[2..]);
 
-    let xmp_xml = format!(
+    let base_xmp = format!(
         concat!(
             "http://ns.adobe.com/xap/1.0/\0",
             "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">",
             "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">",
             "<rdf:Description rdf:about=\"\" ",
             "xmlns:hdrgm=\"http://ns.adobe.com/hdr-gain-map/1.0/\" ",
-            "xmlns:GContainer=\"http://ns.google.com/photos/1.0/container/\" ",
-            "xmlns:Item=\"http://ns.google.com/photos/1.0/container/item/\" ",
-            "hdrgm:Version=\"1.0\" hdrgm:GainMapMax=\"2.0\" hdrgm:HDRCapacityMax=\"2.0\">",
-            "<GContainer:Directory><rdf:Seq>",
-            "<rdf:li rdf:parseType=\"Resource\"><GContainer:Item Item:Semantic=\"Primary\" Item:Mime=\"image/jpeg\"/></rdf:li>",
-            "<rdf:li rdf:parseType=\"Resource\"><GContainer:Item Item:Semantic=\"GainMap\" Item:Mime=\"image/jpeg\" Item:Length=\"{}\"/></rdf:li>",
-            "</rdf:Seq></GContainer:Directory>",
+            "xmlns:Container=\"http://ns.google.com/photos/1.0/container/\" ",
+            "xmlns:Item=\"http://ns.google.com/photos/1.0/container/item/\" hdrgm:Version=\"1.0\">",
+            "<Container:Directory><rdf:Seq>",
+            "<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Semantic=\"Primary\" Item:Mime=\"image/jpeg\"/></rdf:li>",
+            "<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Semantic=\"GainMap\" Item:Mime=\"image/jpeg\" Item:Length=\"{}\"/></rdf:li>",
+            "</rdf:Seq></Container:Directory>",
             "</rdf:Description></rdf:RDF></x:xmpmeta>"
         ),
-        gain_jpeg.len()
+        gain_container.len()
     );
-    let xmp_bytes = xmp_xml.as_bytes();
-    let app1_len = u16::try_from(xmp_bytes.len() + 2)
-        .map_err(|_| "UltraHDR XMP payload exceeds APP1 limit".to_string())?;
 
-    let mut out = Vec::with_capacity(base_jpeg.len() + 4 + xmp_bytes.len() + gain_jpeg.len());
+    let mut out = Vec::with_capacity(base_jpeg.len() + base_xmp.len() + 94 + gain_container.len());
     out.extend_from_slice(&base_jpeg[..2]);
-    out.push(0xFF);
-    out.push(0xE1);
-    out.extend_from_slice(&app1_len.to_be_bytes());
-    out.extend_from_slice(xmp_bytes);
+    append_jpeg_segment(&mut out, 0xE1, base_xmp.as_bytes())?;
+    let index = gain_map_mpf_index(out.len(), base_jpeg.len() - 2, gain_container.len())?;
+    append_jpeg_segment(&mut out, 0xE2, &index)?;
     out.extend_from_slice(&base_jpeg[2..]);
-    out.extend_from_slice(&gain_jpeg);
-
+    out.extend_from_slice(&gain_container);
     Ok(out)
+}
+
+fn append_jpeg_segment(out: &mut Vec<u8>, marker: u8, payload: &[u8]) -> Result<(), String> {
+    let length = u16::try_from(payload.len() + 2)
+        .map_err(|_| "Ultra HDR JPEG segment exceeds the marker limit".to_owned())?;
+    out.extend_from_slice(&[0xff, marker]);
+    out.extend_from_slice(&length.to_be_bytes());
+    out.extend_from_slice(payload);
+    Ok(())
+}
+
+fn gain_map_mpf_index(
+    marker_start: usize,
+    base_remaining: usize,
+    secondary_size: usize,
+) -> Result<Vec<u8>, String> {
+    const MP_ENTRIES_OFFSET: u32 = 50;
+    const INDEX_PAYLOAD_SIZE: usize = 4 + MP_ENTRIES_OFFSET as usize + 32;
+    let primary_size = marker_start + 4 + INDEX_PAYLOAD_SIZE + base_remaining;
+    let tiff_start = marker_start + 8;
+    let write_u32 = |out: &mut Vec<u8>, value: usize| {
+        let value =
+            u32::try_from(value).map_err(|_| "Ultra HDR JPEG exceeds MPF limits".to_owned())?;
+        out.extend_from_slice(&value.to_be_bytes());
+        Ok::<_, String>(())
+    };
+
+    let mut index = Vec::with_capacity(INDEX_PAYLOAD_SIZE);
+    index.extend_from_slice(b"MPF\0MM\0\x2a\0\0\0\x08");
+    index.extend_from_slice(&3u16.to_be_bytes());
+    // MPF Version (UNDEFINED), Number of Images (LONG), MP Entry array (UNDEFINED).
+    index.extend_from_slice(b"\xb0\0\0\x07\0\0\0\x040100");
+    index.extend_from_slice(b"\xb0\x01\0\x04\0\0\0\x01\0\0\0\x02");
+    index.extend_from_slice(b"\xb0\x02\0\x07\0\0\0\x20");
+    index.extend_from_slice(&MP_ENTRIES_OFFSET.to_be_bytes());
+    index.extend_from_slice(&0u32.to_be_bytes());
+    index.extend_from_slice(&0x2003_0000u32.to_be_bytes());
+    write_u32(&mut index, primary_size)?;
+    index.extend_from_slice(&[0; 8]);
+    index.extend_from_slice(&0u32.to_be_bytes());
+    write_u32(&mut index, secondary_size)?;
+    write_u32(&mut index, primary_size - tiff_start)?;
+    index.extend_from_slice(&[0; 4]);
+    debug_assert_eq!(index.len(), INDEX_PAYLOAD_SIZE);
+    Ok(index)
 }
 
 #[cfg(test)]
@@ -436,8 +466,33 @@ mod tests {
             let v = if x >= 4 { 250 } else { 40 };
             image::Rgb([v, v, v])
         }));
-        let bytes = encode_hdr_gain_map_jpeg(&img, 90, true).expect("hdr jpeg should succeed");
+        let gain = GrayImage::from_fn(4, 4, |x, _| image::Luma([if x < 2 { 0 } else { 220 }]));
+        let bytes =
+            encode_hdr_gain_map_jpeg(&img, &gain, 90, true, None).expect("hdr jpeg should succeed");
         assert_eq!(&bytes[0..2], &[0xFF, 0xD8]);
-        assert!(bytes.windows(12).any(|w| w == b"hdrgm:Versio"));
+        let mpf_offset = bytes.windows(4).position(|part| part == b"MPF\0").unwrap() + 4;
+        let mp_entries = mpf_offset + 50;
+        let read_u32 =
+            |offset| u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
+        let base_size = read_u32(mp_entries + 4);
+        let gain_size = read_u32(mp_entries + 20);
+        let gain_offset = mpf_offset + read_u32(mp_entries + 24);
+        assert_eq!(base_size, gain_offset);
+        assert_eq!(gain_offset + gain_size, bytes.len());
+        let primary = &bytes[..base_size];
+        let secondary = &bytes[gain_offset..];
+        assert_eq!(
+            image::load_from_memory(primary).unwrap().dimensions(),
+            (8, 8)
+        );
+        assert!(
+            secondary
+                .windows(b"hdrgm:Gamma=\"1\"".len())
+                .any(|part| part == b"hdrgm:Gamma=\"1\"")
+        );
+        let recovered_gain = image::load_from_memory(secondary).unwrap().into_luma8();
+        assert_eq!(recovered_gain.dimensions(), (4, 4));
+        assert!(recovered_gain.get_pixel(0, 0).0[0] < 8);
+        assert!(recovered_gain.get_pixel(3, 0).0[0] > 210);
     }
 }

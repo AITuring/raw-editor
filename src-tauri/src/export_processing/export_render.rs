@@ -28,8 +28,8 @@ use crate::mask_generation::PreparedMaskLayer;
 use crate::mask_generation::RangeMaskSource;
 use crate::mask_generation::prepare_range_mask_sampler;
 use crate::render_strategy::RenderTier;
-use image::DynamicImage;
 use image::GenericImageView;
+use image::{DynamicImage, GrayImage};
 use little_exif::metadata::Metadata as ExifMetadata;
 use serde_json::Value;
 use std::borrow::Cow;
@@ -236,6 +236,9 @@ fn prepare_export_render<'a>(
     let tm_override = resolve_tonemapper_override_from_handle(app_handle, is_raw);
     let mut all_adjustments = get_all_adjustments_from_json(js_adjustments, is_raw, tm_override);
     all_adjustments.global.show_clipping = 0;
+    all_adjustments.global.point_color_preview_index = -1;
+    all_adjustments.global.hdr_visualize_ranges = 0;
+    all_adjustments.global.hdr_sdr_preview = all_adjustments.global.hdr_mode;
 
     let lut = resolve_lut_for_adjustments(state, js_adjustments);
 
@@ -257,41 +260,55 @@ fn prepare_export_render<'a>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn process_image_for_export_pipeline(
-    path: &str,
-    base_image: &DynamicImage,
-    js_adjustments: &Value,
+fn render_gain_map(
+    prepared: &PreparedExportRender<'_>,
     context: &GpuContext,
     state: &tauri::State<AppState>,
-    is_raw: bool,
-    debug_tag: &str,
-    app_handle: &tauri::AppHandle,
-) -> Result<DynamicImage, String> {
-    let prepared = prepare_export_render(
-        path,
-        base_image,
-        js_adjustments,
-        state,
-        is_raw,
-        debug_tag,
-        app_handle,
-    );
+    cancellation_token: &AtomicBool,
+) -> Result<GrayImage, String> {
     let on_demand_masks = prepared.prepare_on_demand_mask_layers();
+    let mut adjustments = prepared.adjustments;
+    adjustments.global.hdr_mode = 2;
+    let (width, height) = prepared.source.dimensions();
+    let mut gain = GrayImage::new(width.div_ceil(2), height.div_ceil(2));
+    let gain_width = gain.width() as usize;
+    let mut row_index = 0u32;
 
-    process_and_get_dynamic_image(
+    process_and_stream_rgba_rows(
         context,
         state,
         prepared.source.gpu_input(),
         prepared.unique_hash,
         RenderRequest {
-            adjustments: prepared.adjustments,
+            adjustments,
             mask_layers: MaskLayerProvider::OnDemandTiled(&on_demand_masks),
             lut: prepared.lut.clone(),
             roi: None,
         },
-        debug_tag,
-    )
+        "render_gain_map",
+        &mut |row| {
+            ensure_export_not_cancelled(cancellation_token)?;
+            super::validate_streamed_rgba_row(row, width, height, row_index)?;
+            let start = (row_index / 2) as usize * gain_width;
+            let output = &mut gain.as_mut()[start..start + gain_width];
+            for (pixel_pair, sample) in row.chunks(8).zip(output) {
+                let average = pixel_pair
+                    .get(4)
+                    .map_or(pixel_pair[0], |second| u8::midpoint(pixel_pair[0], *second));
+                *sample = if row_index.is_multiple_of(2) {
+                    average
+                } else {
+                    u8::midpoint(*sample, average)
+                };
+            }
+            row_index += 1;
+            Ok(())
+        },
+    )?;
+    if row_index != height {
+        return Err("Unexpected number of rows in HDR gain map".to_owned());
+    }
+    Ok(gain)
 }
 
 #[derive(Clone, Copy)]
@@ -558,17 +575,60 @@ pub(super) fn process_image_for_export(
     state: &tauri::State<AppState>,
     is_raw: bool,
     app_handle: &tauri::AppHandle,
-) -> Result<DynamicImage, String> {
-    let processed_image = process_image_for_export_pipeline(
+    cancellation_token: &AtomicBool,
+) -> Result<(DynamicImage, Option<GrayImage>), String> {
+    const CALLER: &str = "process_image_for_export";
+    let mut prepared = prepare_export_render(
         path,
         base_image,
         js_adjustments,
-        context,
         state,
         is_raw,
-        "process_image_for_export",
+        CALLER,
         app_handle,
+    );
+    if export_settings.hdr_output {
+        prepared.adjustments.global.hdr_mode = 1;
+        prepared.adjustments.global.hdr_sdr_preview = 1;
+    }
+    let on_demand_masks = prepared.prepare_on_demand_mask_layers();
+    let processed_image = process_and_get_dynamic_image(
+        context,
+        state,
+        prepared.source.gpu_input(),
+        prepared.unique_hash,
+        RenderRequest {
+            adjustments: prepared.adjustments,
+            mask_layers: MaskLayerProvider::OnDemandTiled(&on_demand_masks),
+            lut: prepared.lut.clone(),
+            roi: None,
+        },
+        CALLER,
     )?;
+    drop(on_demand_masks);
+    ensure_export_not_cancelled(cancellation_token)?;
+    let image = apply_export_resize_and_watermark(processed_image, export_settings)?;
+    let gain = if export_settings.hdr_output {
+        let original_gain = render_gain_map(&prepared, context, state, cancellation_token)?;
+        let gain_width = image.width().div_ceil(2);
+        let gain_height = image.height().div_ceil(2);
+        let mut gain = if original_gain.dimensions() == (gain_width, gain_height) {
+            original_gain
+        } else {
+            image::imageops::resize(
+                &original_gain,
+                gain_width,
+                gain_height,
+                image::imageops::FilterType::Triangle,
+            )
+        };
+        if let Some(watermark) = &export_settings.watermark {
+            super::watermark::attenuate_gain_under_watermark(&mut gain, &image, watermark)?;
+        }
+        Some(gain)
+    } else {
+        None
+    };
 
-    apply_export_resize_and_watermark(processed_image, export_settings)
+    Ok((image, gain))
 }

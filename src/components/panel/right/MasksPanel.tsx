@@ -928,24 +928,7 @@ export default function MasksPanel() {
                               onSelectMask(rangeMask.id);
                               setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
                             } else if (maskType.id === 'ai-object') {
-                              const subjMask = createMaskLogic(Mask.AiSubject);
-                              subjMask.name = t('masks.types.objectSelect');
-                              const refineBrush = createMaskLogic(Mask.Brush, SubMaskMode.Intersect);
-                              const count = (adjustments.masks?.length || 0) + 1;
-                              const newContainer = {
-                                ...INITIAL_MASK_CONTAINER,
-                                id: uuidv4(),
-                                name: `${t('masks.types.objectSelect')} ${count}`,
-                                subMasks: [subjMask, refineBrush],
-                              };
-                              setAdjustments((prev: Adjustments) => ({
-                                ...prev,
-                                masks: [...(prev.masks || []), newContainer],
-                              }));
-                              onSelectContainer(newContainer.id);
-                              onSelectMask(refineBrush.id);
-                              setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
-                              selectBrushToolForNewMask();
+                              handleAddMaskContainer(Mask.AiSubject, false, t('masks.types.objectSelect'));
                             } else {
                               handleGridClick(maskType.type);
                             }

@@ -75,8 +75,13 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
   const { t } = useTranslation();
   const { showContextMenu } = useContextMenu();
 
-  const { handleAutoAdjustments, handleResetAdjustments, handleCopyAdjustments, handlePasteAdjustments } =
-    useEditorActions();
+  const {
+    handleAutoAdjustments,
+    handleResetAdjustments,
+    handleCopyAdjustments,
+    handlePasteAdjustments,
+    handleImportCameraRawSettings,
+  } = useEditorActions();
   const { handleRate, handleSetColorLabel, handleTagsChanged } = useLibraryActions();
 
   const albumIcons = useMemo(
@@ -196,6 +201,12 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
           disabled: copiedAdjustments === null,
         },
         {
+          label: t('contextMenus.editor.importCameraRawSettings'),
+          icon: FileInput,
+          onClick: handleImportCameraRawSettings,
+          disabled: !selectedImage.isReady,
+        },
+        {
           label: t('contextMenus.editor.productivity'),
           icon: Gauge,
           submenu: [
@@ -313,6 +324,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       getCommonTags,
       handleCopyAdjustments,
       handlePasteAdjustments,
+      handleImportCameraRawSettings,
       handleAutoAdjustments,
       handleRate,
       handleSetColorLabel,

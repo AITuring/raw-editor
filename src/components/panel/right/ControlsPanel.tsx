@@ -1,4 +1,6 @@
 import React, { useCallback } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
 import { RotateCcw, Copy, ClipboardPaste, Camera, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import CameraRawBasic from '../../adjustments/CameraRawBasic';
@@ -13,7 +15,8 @@ import Button from '../../ui/Button';
 import Slider from '../../ui/Slider';
 import { Adjustments, INITIAL_ADJUSTMENTS, CAMERA_RAW_ADJUSTMENT_SECTIONS } from '../../../utils/adjustments';
 import { useContextMenu } from '../../../context/ContextMenuContext';
-import { OPTION_SEPARATOR } from '../../ui/AppProperties';
+import { Invokes, OPTION_SEPARATOR } from '../../ui/AppProperties';
+import { message } from '../../ui/messageApi';
 import Text from '../../ui/Text';
 import { TextVariants, TextColors, TextWeights } from '../../../types/typography';
 import { useShallow } from 'zustand/react/shallow';
@@ -23,6 +26,7 @@ import { useUIStore } from '../../../store/useUIStore';
 import { useEditorActions } from '../../../hooks/useEditorActions';
 import { useAiMasking } from '../../../hooks/useAiMasking';
 import { useAutoLensProfile } from '../../../hooks/useAutoLensProfile';
+import { Mask } from './Masks';
 
 const CAMERA_RAW_SECTIONS = [
   { name: 'basic', titleKey: 'adjustments.basic.light' },
@@ -100,18 +104,30 @@ export default function Controls() {
   );
 
   const handleRefreshAllAiEdits = useCallback(async () => {
+    const { selectedImage, imageLoadRevision } = useEditorStore.getState();
+    if (!selectedImage?.isReady) return;
     const masks = adjustments.masks ?? [];
     for (const mask of masks) {
       for (const sm of mask.subMasks) {
-        const typeStr = String(sm.type);
-        if (typeStr === 'ai-foreground' || typeStr === 'ai-background') {
+        const current = useEditorStore.getState();
+        if (current.imageLoadRevision !== imageLoadRevision || current.selectedImage?.path !== selectedImage.path) return;
+        if (sm.type === Mask.AiForeground) {
           await handleGenerateAiForegroundMask(sm.id);
-        } else if (typeStr === 'ai-sky') {
+        } else if (sm.type === Mask.AiSky) {
           await handleGenerateAiSkyMask(sm.id);
-        } else if (typeStr === 'ai-depth') {
+        } else if (sm.type === Mask.AiDepth) {
           await handleGenerateAiDepthMask(sm.id, sm.parameters);
-        } else if (typeStr === 'ai-object' && sm.parameters?.startPoint && sm.parameters?.endPoint) {
-          await handleGenerateAiMask(sm.id, sm.parameters.startPoint, sm.parameters.endPoint);
+        } else if (sm.type === Mask.AiSubject) {
+          const { startX, startY, endX, endY, rotation, orientationSteps, flipHorizontal, flipVertical } = sm.parameters;
+          if (
+            [startX, startY, endX, endY].every(Number.isFinite) &&
+            (rotation ?? 0) === (current.adjustments.rotation ?? 0) &&
+            (orientationSteps ?? 0) === (current.adjustments.orientationSteps ?? 0) &&
+            Boolean(flipHorizontal) === Boolean(current.adjustments.flipHorizontal) &&
+            Boolean(flipVertical) === Boolean(current.adjustments.flipVertical)
+          ) {
+            await handleGenerateAiMask(sm.id, { x: startX, y: startY }, { x: endX, y: endY });
+          }
         }
       }
     }
@@ -311,6 +327,25 @@ export default function Controls() {
     }
   };
 
+  const handleSourceProfileChange = async (value: string) => {
+    const path = selectedImage?.path;
+    if (!path) return;
+    let profilePath: string | null = value === 'builtin' ? '' : null;
+    if (value === 'pick') {
+      try {
+        const selected = await open({ multiple: false, filters: [{ name: 'DCP', extensions: ['dcp'] }] });
+        if (typeof selected !== 'string') return;
+        await invoke(Invokes.InspectDcpProfile, { path: selected });
+        profilePath = selected;
+      } catch (error) {
+        message.error(String(error));
+        return;
+      }
+    }
+    if (useEditorStore.getState().selectedImage?.path !== path) return;
+    setAdjustments({ dcpProfilePath: profilePath });
+  };
+
   return (
     <div className="ui-panel-root develop-controls-panel">
       <div className="ui-panel-header">
@@ -430,6 +465,24 @@ export default function Controls() {
 
       {selectedImage && (
         <div className="px-3 pb-1.5 flex flex-col gap-1.5">
+          {selectedImage.isRaw && (
+            <label className="develop-profile-strip !mx-0 !mb-0">
+              <span>{t('adjustments.basic.rawSourceProfile')}</span>
+              <select
+                className="camera-raw-select ui-native-select"
+                disabled={!selectedImage.isReady}
+                onChange={(event) => void handleSourceProfileChange(event.target.value)}
+                value={adjustments.dcpProfilePath === '' ? 'builtin' : adjustments.dcpProfilePath ? 'custom' : 'default'}
+              >
+                <option value="default">{t('adjustments.basic.rawSourceProfileDefault')}</option>
+                <option value="builtin">{t('adjustments.basic.rawSourceProfileBuiltIn')}</option>
+                {adjustments.dcpProfilePath && (
+                  <option value="custom">{adjustments.dcpProfilePath.split(/[\\/]/).pop()}</option>
+                )}
+                <option value="pick">{t('settings.processing.preprocessing.chooseDcpProfile')}</option>
+              </select>
+            </label>
+          )}
           <label className="develop-profile-strip !mx-0 !mb-0">
             <span>{t('adjustments.basic.cameraProfile')}</span>
             <select

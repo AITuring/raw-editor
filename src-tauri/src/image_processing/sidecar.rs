@@ -49,6 +49,10 @@ pub fn is_image_edited(
         return false;
     }
 
+    if is_raw && crate::image_loader::raw_profile_choice(adj).is_some() {
+        return true;
+    }
+
     if let Some(patches) = adj.get("aiPatches").and_then(|v| v.as_array())
         && !patches.is_empty()
     {

@@ -166,9 +166,7 @@ fn direct_float_upload_removes_60mp_rgba32f_cpu_staging() {
     assert_eq!(RGBA32F_BYTES + RGBA16F_BYTES - RGBA16F_BYTES, RGBA32F_BYTES);
 }
 
-#[test]
-#[ignore = "manual local-GPU mask tile pixel regression"]
-fn tiled_mask_gpu_sampling_matches_source_pixels_across_tile_boundary() {
+fn local_test_gpu() -> GpuContext {
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -176,23 +174,112 @@ fn tiled_mask_gpu_sampling_matches_source_pixels_across_tile_boundary() {
         compatible_surface: None,
         ..Default::default()
     }))
-    .expect("local GPU adapter for mask tile regression");
+    .expect("local GPU adapter");
     let limits = adapter.limits();
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("Mask Tile Regression Device"),
+        label: Some("RAW Editor GPU Test Device"),
         required_features: wgpu::Features::empty(),
         required_limits: limits.clone(),
         experimental_features: wgpu::ExperimentalFeatures::default(),
         memory_hints: wgpu::MemoryHints::MemoryUsage,
         trace: wgpu::Trace::Off,
     }))
-    .expect("request local GPU device for mask tile regression");
-    let context = GpuContext {
+    .expect("request local GPU device");
+    GpuContext {
         device: Arc::new(device),
         queue: Arc::new(queue),
         limits,
         display: Arc::new(Mutex::new(None)),
+    }
+}
+
+#[test]
+#[ignore = "manual local-GPU HDR and Process Version pixel regression"]
+fn hdr_gain_uses_linear_headroom_and_v3_keeps_legacy_rendering_opt_in() {
+    let context = local_test_gpu();
+    let (width, height) = (12, 4);
+    let source = DynamicImage::ImageRgb32F(Rgb32FImage::from_fn(width, height, |x, _| {
+        let value = match x {
+            0..=2 => 0.18,
+            3..=5 => 0.95,
+            6..=8 => 1.5,
+            _ => 4.0,
+        };
+        image::Rgb([value; 3])
+    }));
+    let texture = context.device.create_texture_with_data(
+        &context.queue,
+        &wgpu::TextureDescriptor {
+            label: Some("Linear highlight test input"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        },
+        TextureDataOrder::MipMajor,
+        bytemuck::cast_slice(&to_rgba_f16(&source)),
+    );
+    let view = texture.create_view(&Default::default());
+    let processor = GpuProcessor::new(context, width, height, false).unwrap();
+    let render = |version, exposure, hdr_mode| {
+        let mut adjustments = crate::image_processing::get_all_adjustments_from_json(
+            &serde_json::json!({"processVersion": version, "exposure": exposure}),
+            true,
+            None,
+        );
+        adjustments.global.hdr_mode = hdr_mode;
+        processor
+            .run(
+                &view,
+                width,
+                height,
+                RenderRequest {
+                    adjustments,
+                    mask_layers: MaskLayerProvider::empty(),
+                    lut: None,
+                    roi: None,
+                },
+                GpuRenderOutput::CpuImage,
+            )
+            .unwrap()
+            .0
     };
+
+    let legacy = render(2, 0.0, 0);
+    assert_eq!(legacy, render(1, 0.0, 0));
+    let revised = render(3, 0.0, 0);
+    assert_eq!(&legacy[0..4], &revised[0..4]);
+    assert!(
+        revised[16] < legacy[16] && revised[16] < revised[44] && revised[44] < legacy[44],
+        "V3 should preserve distinct highlights below clipping: {:?} -> {:?}",
+        [legacy[16], legacy[44]],
+        [revised[16], revised[44]]
+    );
+    let gain = render(2, 0.0, 2);
+    assert_eq!(gain[0], 0, "diffuse SDR pixel should have no HDR gain");
+    assert!(
+        gain[28] > 0 && gain[44] > gain[28],
+        "expected increasing HDR gain, got {:?}",
+        [gain[0], gain[28], gain[44]]
+    );
+    assert_eq!(
+        render(2, -4.0, 2)[44],
+        0,
+        "exposure must change the gain map"
+    );
+}
+
+#[test]
+#[ignore = "manual local-GPU mask tile pixel regression"]
+fn tiled_mask_gpu_sampling_matches_source_pixels_across_tile_boundary() {
+    let context = local_test_gpu();
 
     for (width, height) in [(2_305_u32, 8_u32), (8, 2_050)] {
         let processor = GpuProcessor::new(context.clone(), width, height, false)

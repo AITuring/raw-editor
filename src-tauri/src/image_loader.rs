@@ -8,6 +8,7 @@ use crate::image_processing::ImageMetadata;
 use crate::psd_loader::load_psd_image;
 use anyhow::Result;
 use image::{DynamicImage, GenericImageView};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
@@ -19,14 +20,17 @@ pub struct LoadImageResult {
     pub metadata: ImageMetadata,
     pub exif: HashMap<String, String>,
     pub is_raw: bool,
+    pub dcp_profile_path: Option<String>,
 }
 
 mod source_decode;
 
+pub(crate) use source_decode::raw_profile_choice;
 #[cfg(test)]
 use source_decode::read_embedded_icc;
 use source_decode::{
     extract_fast_embedded_preview, load_base_image_from_bytes_with_exif_persistence,
+    settings_with_raw_profile,
 };
 pub use source_decode::{
     load_base_image_from_bytes, load_base_image_from_bytes_without_exif_persistence,
@@ -39,21 +43,37 @@ pub use patch_compositing::{
     composite_patches_on_image, composite_patches_on_image_cow, load_and_composite,
 };
 
+fn decoded_cache_key(source: &str, raw_profile: Option<&str>) -> String {
+    match raw_profile {
+        Some(profile) => format!("{source}\0{profile}"),
+        None => source.to_owned(),
+    }
+}
+
+fn saved_raw_profile(sidecar_path: &Path) -> Option<String> {
+    raw_profile_choice(&exif_processing::load_sidecar(sidecar_path).adjustments).map(str::to_owned)
+}
+
 #[tauri::command]
 pub fn is_image_cached(path: String, state: tauri::State<'_, AppState>) -> bool {
-    let (source_path, _) = parse_virtual_path(&path);
+    let (source_path, sidecar_path) = parse_virtual_path(&path);
     let source_path_str = source_path.to_string_lossy().to_string();
+    let cache_key = decoded_cache_key(
+        &source_path_str,
+        saved_raw_profile(&sidecar_path).as_deref(),
+    );
     state
         .decoded_image_cache
         .lock()
         .unwrap()
-        .get(&source_path_str)
+        .get(&cache_key)
         .is_some()
 }
 
 #[tauri::command]
 pub async fn load_image(
     path: String,
+    raw_profile_override: Option<Value>,
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<LoadImageResult, String> {
@@ -85,17 +105,35 @@ pub async fn load_image(
     let (source_path, sidecar_path) = parse_virtual_path(&path);
     let source_path_str = source_path.to_string_lossy().to_string();
 
-    let metadata: ImageMetadata = crate::exif_processing::load_sidecar(&sidecar_path);
+    let app_settings = get_cached_settings(&app_handle);
+    let mut metadata = exif_processing::load_sidecar(&sidecar_path);
+    if app_settings.enable_xmp_sync.unwrap_or(false)
+        && crate::file_management::sync_metadata_from_xmp(&source_path, &mut metadata)
+    {
+        let _ = exif_processing::save_sidecar(&sidecar_path, &metadata);
+    }
 
-    let settings = get_cached_settings(&app_handle);
+    let is_raw = is_raw_file(&source_path_str);
+    let raw_profile = is_raw
+        .then(|| {
+            raw_profile_choice(
+                raw_profile_override
+                    .as_ref()
+                    .unwrap_or(&metadata.adjustments),
+            )
+        })
+        .flatten()
+        .map(str::to_owned);
+    let settings = if raw_profile.is_some() {
+        settings_with_raw_profile(&app_settings, raw_profile.as_deref()).into_owned()
+    } else {
+        app_settings
+    };
+    let cache_key = decoded_cache_key(&source_path_str, raw_profile.as_deref());
 
     let path_clone = source_path_str.clone();
 
-    let cached_data = state
-        .decoded_image_cache
-        .lock()
-        .unwrap()
-        .get(&source_path_str);
+    let cached_data = state.decoded_image_cache.lock().unwrap().get(&cache_key);
 
     let (pristine_arc, exif_data) = if let Some((cached_img, cached_exif)) = cached_data {
         (cached_img, cached_exif)
@@ -163,8 +201,11 @@ pub async fn load_image(
 
         let arc_img = Arc::new(pristine_img);
 
+        if state.load_image_generation.load(Ordering::SeqCst) != my_generation {
+            return Err("Load cancelled".to_string());
+        }
         state.decoded_image_cache.lock().unwrap().insert(
-            source_path_str.clone(),
+            cache_key,
             arc_img.clone(),
             exif_data_loaded.clone(),
         );
@@ -176,18 +217,16 @@ pub async fn load_image(
         return Err("Load cancelled".to_string());
     }
 
-    let is_raw = is_raw_file(&source_path_str);
-
+    let (orig_width, orig_height) = pristine_arc.dimensions();
+    let mut original_image = state.original_image.lock().unwrap();
     if state.load_image_generation.load(Ordering::SeqCst) != my_generation {
         return Err("Load cancelled".to_string());
     }
-
-    let (orig_width, orig_height) = pristine_arc.dimensions();
-
-    *state.original_image.lock().unwrap() = Some(LoadedImage {
+    *original_image = Some(LoadedImage {
         path,
         image: pristine_arc,
         is_raw,
+        raw_profile_choice: raw_profile.clone(),
     });
 
     Ok(LoadImageResult {
@@ -196,6 +235,7 @@ pub async fn load_image(
         metadata,
         exif: exif_data,
         is_raw,
+        dcp_profile_path: raw_profile,
     })
 }
 
@@ -206,7 +246,7 @@ pub async fn load_fast_embedded_preview(
     path: String,
     state: tauri::State<'_, AppState>,
 ) -> Result<tauri::ipc::Response, String> {
-    let (source_path, _) = parse_virtual_path(&path);
+    let (source_path, sidecar_path) = parse_virtual_path(&path);
     let source_path_str = source_path.to_string_lossy().to_string();
 
     if !is_raw_file(&source_path_str) || crate::file_management::is_cloud_placeholder(&source_path)
@@ -214,11 +254,15 @@ pub async fn load_fast_embedded_preview(
         return Ok(tauri::ipc::Response::new(Vec::new()));
     }
 
+    let cache_key = decoded_cache_key(
+        &source_path_str,
+        saved_raw_profile(&sidecar_path).as_deref(),
+    );
     let already_cached = state
         .decoded_image_cache
         .lock()
         .unwrap()
-        .get(&source_path_str)
+        .get(&cache_key)
         .is_some();
     if already_cached {
         return Ok(tauri::ipc::Response::new(Vec::new()));
@@ -275,15 +319,19 @@ pub fn prefetch_neighbor_images(
 
     let mut unique_sources = Vec::with_capacity(MAX_NEIGHBOR_PREFETCH_COUNT);
     for raw_path in paths {
-        let (source_path, _) = parse_virtual_path(&raw_path);
+        let (source_path, sidecar_path) = parse_virtual_path(&raw_path);
         let source_str = source_path.to_string_lossy().to_string();
-        if source_str.is_empty() || unique_sources.contains(&source_str) {
+        if source_str.is_empty()
+            || unique_sources
+                .iter()
+                .any(|(path, sidecar)| path == &source_str && sidecar == &sidecar_path)
+        {
             continue;
         }
         if crate::file_management::is_cloud_placeholder(&source_path) {
             continue;
         }
-        unique_sources.push(source_str);
+        unique_sources.push((source_str, sidecar_path));
         if unique_sources.len() >= MAX_NEIGHBOR_PREFETCH_COUNT {
             break;
         }
@@ -296,7 +344,7 @@ pub fn prefetch_neighbor_images(
     tokio::task::spawn_blocking(move || {
         use tauri::Manager;
 
-        for source_path_str in unique_sources {
+        for (source_path_str, sidecar_path) in unique_sources {
             if prefetch_tracker.load(Ordering::SeqCst) != my_prefetch_gen
                 || load_tracker.load(Ordering::SeqCst) != load_gen_snapshot
             {
@@ -304,11 +352,18 @@ pub fn prefetch_neighbor_images(
             }
 
             let app_state = app_handle.state::<AppState>();
+            let raw_profile = if is_raw_file(&source_path_str) {
+                saved_raw_profile(&sidecar_path)
+            } else {
+                None
+            };
+            let cache_key = decoded_cache_key(&source_path_str, raw_profile.as_deref());
+            let image_settings = settings_with_raw_profile(&settings, raw_profile.as_deref());
             let already_cached = app_state
                 .decoded_image_cache
                 .lock()
                 .unwrap()
-                .get(&source_path_str)
+                .get(&cache_key)
                 .is_some();
             if already_cached {
                 continue;
@@ -320,7 +375,7 @@ pub fn prefetch_neighbor_images(
                     &mmap,
                     &source_path_str,
                     false,
-                    &settings,
+                    &image_settings,
                     cancel_token,
                 )
                 .ok()
@@ -333,7 +388,7 @@ pub fn prefetch_neighbor_images(
                         &bytes,
                         &source_path_str,
                         false,
-                        &settings,
+                        &image_settings,
                         cancel_token,
                     )
                     .ok()
@@ -352,7 +407,7 @@ pub fn prefetch_neighbor_images(
 
             if let Some((img, exif)) = decoded {
                 app_state.decoded_image_cache.lock().unwrap().insert(
-                    source_path_str,
+                    cache_key,
                     Arc::new(img),
                     exif,
                 );
@@ -363,3 +418,46 @@ pub fn prefetch_neighbor_images(
 
 #[cfg(test)]
 mod color_profile_tests;
+
+#[cfg(test)]
+mod raw_profile_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn raw_profile_selection_distinguishes_global_default_builtin_and_custom() {
+        let settings = crate::app_settings::AppSettings {
+            dcp_profile_path: Some("/profiles/global.dcp".to_owned()),
+            ..Default::default()
+        };
+        let missing = raw_profile_choice(&Value::Null);
+        let builtin_value = json!({"dcpProfilePath": ""});
+        let custom_value = json!({"dcpProfilePath": "/profiles/per-photo.DCP"});
+        let builtin = raw_profile_choice(&builtin_value);
+        let custom = raw_profile_choice(&custom_value);
+        assert_eq!(
+            settings_with_raw_profile(&settings, missing).dcp_profile_path,
+            settings.dcp_profile_path
+        );
+        assert!(
+            settings_with_raw_profile(&settings, builtin)
+                .dcp_profile_path
+                .is_none()
+        );
+        assert_eq!(
+            settings_with_raw_profile(&settings, custom)
+                .dcp_profile_path
+                .as_deref(),
+            custom
+        );
+        assert_ne!(
+            decoded_cache_key("image.ARW", missing),
+            decoded_cache_key("image.ARW", builtin)
+        );
+        assert_ne!(
+            decoded_cache_key("image.ARW", builtin),
+            decoded_cache_key("image.ARW", custom)
+        );
+        assert!(raw_profile_choice(&json!({"dcpProfilePath": "notes.txt"})).is_none());
+    }
+}

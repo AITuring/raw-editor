@@ -6,28 +6,14 @@
 use super::*;
 
 #[test]
-fn export_adjustment_mode_normalizes_virtual_copy_paths() {
+fn active_export_settings_apply_to_the_selected_virtual_copy_only() {
     let mode = ExportAdjustmentsMode::UseSidecars {
         active_path: Some("/photos/source.jpg?vc=3".to_string()),
         active_adjustments: Some(serde_json::json!({ "exposure": 1.0 })),
-    }
-    .normalize_active_path();
-
-    match mode {
-        ExportAdjustmentsMode::UseSidecars {
-            active_path,
-            active_adjustments,
-        } => {
-            assert_eq!(active_path.as_deref(), Some("/photos/source.jpg"));
-            assert_eq!(
-                active_adjustments,
-                Some(serde_json::json!({ "exposure": 1.0 }))
-            );
-        }
-        ExportAdjustmentsMode::GlobalOverride(_) | ExportAdjustmentsMode::PerPathOverrides(_) => {
-            panic!("unexpected override")
-        }
-    }
+    };
+    assert!(mode.is_active_edit("/photos/source.jpg?vc=3"));
+    assert!(!mode.is_active_edit("/photos/source.jpg?vc=4"));
+    assert!(!mode.is_active_edit("/photos/source.jpg"));
 }
 
 #[test]

@@ -4,7 +4,7 @@
 //! preserved permissions of an existing output.
 
 use crate::exif_processing;
-use image::DynamicImage;
+use image::{DynamicImage, GrayImage};
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -28,6 +28,7 @@ pub(super) fn set_timestamps_from_exif(src: &Path, dst: &Path) {
 
 pub(super) fn save_image_with_metadata(
     image: &DynamicImage,
+    gain_map: Option<&GrayImage>,
     output_path: &std::path::Path,
     source_path_str: &str,
     export_settings: &ExportSettings,
@@ -52,11 +53,20 @@ pub(super) fn save_image_with_metadata(
 
     let mut image_bytes = if extension == "dng" {
         super::dng_writer::encode_linear_dng(image)?
-    } else if export_settings.hdr_output && matches!(extension.as_str(), "jpg" | "jpeg") {
+    } else if let Some(gain_map) = gain_map {
+        let exif = exif_processing::export_metadata_tiff_payload(
+            source_path_str,
+            &extension,
+            export_settings.keep_metadata,
+            export_settings.strip_gps,
+            export_settings.metadata_overrides.as_ref(),
+        )?;
         super::dng_writer::encode_hdr_gain_map_jpeg(
             image,
+            gain_map,
             export_settings.jpeg_quality,
             export_settings.embed_color_profile,
+            exif.as_deref(),
         )?
     } else {
         encode_image_to_bytes_with_profile(
@@ -69,9 +79,7 @@ pub(super) fn save_image_with_metadata(
     };
     ensure_export_not_cancelled(cancellation_token)?;
 
-    if extension != "dng"
-        && !(export_settings.hdr_output && matches!(extension.as_str(), "jpg" | "jpeg"))
-    {
+    if extension != "dng" && gain_map.is_none() {
         exif_processing::write_image_with_metadata(
             &mut image_bytes,
             source_path_str,
@@ -97,7 +105,22 @@ pub(super) fn save_image_with_metadata(
     }
 
     #[cfg(not(target_os = "android"))]
-    fs::write(output_path, image_bytes).map_err(|e| e.to_string())?;
+    if gain_map.is_some() {
+        use std::io::Write;
+
+        let mut temporary = create_temporary_export(output_path)?;
+        temporary
+            .write_all(&image_bytes)
+            .and_then(|_| temporary.as_file().sync_all())
+            .map_err(|error| error.to_string())?;
+        ensure_export_not_cancelled(cancellation_token)?;
+        preserve_existing_export_permissions(&temporary, output_path)?;
+        temporary
+            .persist(output_path)
+            .map_err(|error| error.error.to_string())?;
+    } else {
+        fs::write(output_path, image_bytes).map_err(|e| e.to_string())?;
+    }
 
     Ok(())
 }

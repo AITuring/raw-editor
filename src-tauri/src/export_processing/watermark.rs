@@ -252,6 +252,32 @@ pub(super) fn prepare_watermark(
     }))
 }
 
+pub(super) fn attenuate_gain_under_watermark(
+    gain: &mut image::GrayImage,
+    base: &DynamicImage,
+    settings: &WatermarkSettings,
+) -> Result<(), String> {
+    let Some(watermark) = prepare_watermark(base.width(), base.height(), settings)? else {
+        return Ok(());
+    };
+    let (width, height) = gain.dimensions();
+    for (x, y, sample) in gain.enumerate_pixels_mut() {
+        let base_x = u64::from(x) * u64::from(base.width()) / u64::from(width);
+        let base_y = u64::from(y) * u64::from(base.height()) / u64::from(height);
+        let wx = base_x as i64 - watermark.x;
+        let wy = base_y as i64 - watermark.y;
+        if wx >= 0
+            && wy >= 0
+            && wx < i64::from(watermark.image.width())
+            && wy < i64::from(watermark.image.height())
+        {
+            let alpha = u16::from(watermark.image.get_pixel(wx as u32, wy as u32).0[3]);
+            sample.0[0] = ((u16::from(sample.0[0]) * (255 - alpha) + 127) / 255) as u8;
+        }
+    }
+    Ok(())
+}
+
 fn apply_watermark(
     base_image: &mut DynamicImage,
     watermark_settings: &WatermarkSettings,

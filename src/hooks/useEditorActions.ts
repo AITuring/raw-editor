@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
 import i18n from '../i18n';
 import debounce from 'lodash.debounce';
 import { message } from '../components/ui/messageApi';
@@ -18,6 +19,8 @@ import {
 import { calculateCenteredCrop, rotateCropQuarterTurn } from '../utils/cropUtils';
 import { Invokes } from '../components/ui/AppProperties';
 import { globalImageCache } from '../utils/ImageLRUCache';
+import { getExifExposureValue } from '../utils/exifFormatting';
+import { cameraRawTintToRelative, inferAsShotKelvin, kelvinToRelativeTemperature } from '../utils/whiteBalance';
 import { LEGACY_DEFAULT_IMAGE_STATE, legacyStateToAdjustments } from '../basic/legacyAdjustmentAdapter';
 
 export const debouncedSetHistory = debounce((newAdj: Adjustments) => {
@@ -339,59 +342,104 @@ export function useEditorActions() {
   const handleMatchExposureToSelected = useCallback(async () => {
     const { selectedImage, adjustments } = useEditorStore.getState();
     const { multiSelectedPaths, imageList } = useLibraryStore.getState();
-    if (!selectedImage) return;
+    if (!selectedImage?.isReady) return;
     const targetPaths = multiSelectedPaths.filter((path) => path !== selectedImage.path);
     if (targetPaths.length === 0) return;
 
-    const parseNumeric = (val: unknown): number | null => {
-      if (typeof val === 'number' && Number.isFinite(val) && val > 0) return val;
-      if (typeof val !== 'string') return null;
-      const trimmed = val.trim();
-      const frac = trimmed.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
-      if (frac) {
-        const num = parseFloat(frac[1]);
-        const den = parseFloat(frac[2]);
-        return den > 0 ? num / den : null;
-      }
-      const m = trimmed.match(/(\d+(?:\.\d+)?)/);
-      return m ? parseFloat(m[1]) : null;
-    };
+    const paths = [selectedImage.path, ...targetPaths];
+    const imageMap = new Map(imageList.map((image) => [image.path, image]));
+    const exposureValues = new Map(paths.map((path) => [path, getExifExposureValue(imageMap.get(path)?.exif)]));
+    const selectedEv = getExifExposureValue(selectedImage.exif);
+    if (selectedEv !== null) exposureValues.set(selectedImage.path, selectedEv);
 
-    const computeEv = (exif?: Record<string, any> | null): number | null => {
-      if (!exif) return null;
-      const fNum = parseNumeric(exif.FNumber ?? exif.ApertureValue);
-      const expTime = parseNumeric(exif.ExposureTime);
-      const iso = parseNumeric(exif.PhotographicSensitivity ?? exif.ISOSpeed ?? exif.ISO);
-      if (!fNum || !expTime || !iso) return null;
-      return Math.log2((fNum * fNum) / expTime) - Math.log2(iso / 100);
-    };
-
-    const refEv = computeEv(selectedImage.exif);
-    const refExposure = adjustments.exposure ?? 0;
-    const imageMap = new Map(imageList.map((img) => [img.path, img]));
-
-    let updatedCount = 0;
     try {
-      for (const path of targetPaths) {
-        const targetImg = imageMap.get(path);
-        const targetEv = computeEv((targetImg as any)?.exif);
-        const matchedExposure =
-          refEv !== null && targetEv !== null
-            ? Math.max(-5, Math.min(5, Number((refExposure + (targetEv - refEv)).toFixed(2))))
-            : refExposure;
-        globalImageCache.delete(path);
-        await invoke(Invokes.ApplyAdjustmentsToPaths, {
-          paths: [path],
-          adjustments: { exposure: matchedExposure },
+      const missingPaths = paths.filter((path) => exposureValues.get(path) == null);
+      if (missingPaths.length > 0) {
+        const metadata = await invoke<Record<string, Record<string, string>>>(Invokes.ReadExifForPaths, {
+          paths: missingPaths,
         });
-        updatedCount += 1;
+        for (const path of missingPaths) exposureValues.set(path, getExifExposureValue(metadata[path]));
       }
-      message.success(i18n.t('ui.bottomBar.matchExposureSuccess', { total: updatedCount }));
+      const refEv = exposureValues.get(selectedImage.path);
+      if (refEv == null) {
+        message.error(i18n.t('ui.bottomBar.matchExposureMissingReference'));
+        return;
+      }
+
+      const pathsByExposure = new Map<number, string[]>();
+      let skipped = 0;
+      for (const path of targetPaths) {
+        const targetEv = exposureValues.get(path);
+        if (targetEv == null) {
+          skipped += 1;
+          continue;
+        }
+        const exposure = Math.max(-5, Math.min(5, Number(((adjustments.exposure ?? 0) + targetEv - refEv).toFixed(2))));
+        const group = pathsByExposure.get(exposure) ?? [];
+        group.push(path);
+        pathsByExposure.set(exposure, group);
+      }
+      for (const [exposure, group] of pathsByExposure) {
+        group.forEach((path) => globalImageCache.delete(path));
+        await invoke(Invokes.ApplyAdjustmentsToPaths, { paths: group, adjustments: { exposure } });
+      }
+      const total = targetPaths.length - skipped;
+      if (skipped > 0) {
+        message.info(i18n.t('ui.bottomBar.matchExposureSkipped', { total, skipped }));
+      } else {
+        message.success(i18n.t('ui.bottomBar.matchExposureSuccess', { total }));
+      }
     } catch (error) {
       console.error('Match exposure failed:', error);
       message.error(i18n.t('ui.bottomBar.matchExposureFailed'));
     }
   }, []);
+
+  const handleImportCameraRawSettings = useCallback(async () => {
+    const { selectedImage } = useEditorStore.getState();
+    if (!selectedImage?.isReady) return;
+
+    try {
+      const filePath = await open({ multiple: false, filters: [{ name: 'XMP', extensions: ['xmp'] }] });
+      if (typeof filePath !== 'string') return;
+      const imported = await invoke<{
+        adjustments: Partial<Adjustments>;
+        asShotWhiteBalance: boolean;
+        kelvin: number | null;
+        tint: number | null;
+        crop: Adjustments['crop'];
+      }>(Invokes.ReadCameraRawSidecar, { filePath });
+      if (useEditorStore.getState().selectedImage?.path !== selectedImage.path) return;
+
+      const next = { ...imported.adjustments };
+      if (imported.asShotWhiteBalance) {
+        Object.assign(next, { whiteBalanceMode: 'asShot', temperature: 0, tint: 0 });
+      } else if (imported.kelvin !== null || imported.tint !== null) {
+        next.whiteBalanceMode = 'custom';
+        if (imported.kelvin !== null) {
+          next.temperature = kelvinToRelativeTemperature(imported.kelvin, inferAsShotKelvin(selectedImage.exif));
+        }
+        if (imported.tint !== null) next.tint = cameraRawTintToRelative(imported.tint);
+      }
+      const crop = imported.crop && {
+        unit: 'px' as const,
+        x: imported.crop.x * (selectedImage.width / 100),
+        y: imported.crop.y * (selectedImage.height / 100),
+        width: imported.crop.width * (selectedImage.width / 100),
+        height: imported.crop.height * (selectedImage.height / 100),
+      };
+      setAdjustments((previous) => ({
+        ...previous,
+        ...next,
+        pointCurves: next.pointCurves ? { ...(previous.pointCurves ?? previous.curves), ...next.pointCurves } : previous.pointCurves,
+        ...(crop && !previous.orientationSteps && !previous.rotation && !previous.flipHorizontal && !previous.flipVertical
+          ? { crop, aspectRatio: null }
+          : {}),
+      }));
+    } catch (error) {
+      message.error(String(error));
+    }
+  }, [setAdjustments]);
 
   const handleZoomChange = useCallback((zoomValue: number, fitToWindow: boolean = false) => {
     const { originalSize, baseRenderSize, adjustments } = useEditorStore.getState();
@@ -454,6 +502,7 @@ export function useEditorActions() {
     handlePasteAdjustments,
     handleSyncAdjustmentsToSelected,
     handleMatchExposureToSelected,
+    handleImportCameraRawSettings,
     handleZoomChange,
   };
 }

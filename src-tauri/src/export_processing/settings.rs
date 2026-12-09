@@ -107,22 +107,8 @@ pub(crate) enum ExportAdjustmentsMode {
 }
 
 impl ExportAdjustmentsMode {
-    pub(super) fn normalize_active_path(self) -> Self {
-        match self {
-            Self::UseSidecars {
-                active_path,
-                active_adjustments,
-            } => Self::UseSidecars {
-                active_path: active_path.map(|path| {
-                    path.rsplit_once("?vc=")
-                        .map(|(physical_path, _)| physical_path.to_string())
-                        .unwrap_or(path)
-                }),
-                active_adjustments,
-            },
-            Self::GlobalOverride(adjustments) => Self::GlobalOverride(adjustments),
-            Self::PerPathOverrides(overrides) => Self::PerPathOverrides(overrides),
-        }
+    pub(super) fn is_active_edit(&self, path: &str) -> bool {
+        matches!(self, Self::UseSidecars { active_path: Some(active), .. } if active == path)
     }
 }
 

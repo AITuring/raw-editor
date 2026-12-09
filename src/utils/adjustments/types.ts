@@ -150,7 +150,7 @@ export interface Adjustments {
   whiteBalanceMode: WhiteBalanceMode;
   toneMapper: 'agx' | 'basic';
   blackAndWhite?: boolean;
-  processVersion?: 1 | 2;
+  processVersion?: 1 | 2 | 3;
   hdrMode?: boolean;
   hdrSdrPreview?: boolean;
   hdrVisualizeRanges?: boolean;
@@ -164,6 +164,7 @@ export interface Adjustments {
   rawDetails?: boolean;
   cameraProfile?: 'standard' | 'neutral' | 'vivid' | 'landscape' | 'portrait' | 'monochrome';
   cameraProfileAmount?: number;
+  dcpProfilePath?: string | null;
   defringePurpleHueLo?: number;
   defringePurpleHueHi?: number;
   defringeGreenHueLo?: number;

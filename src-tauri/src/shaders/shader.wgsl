@@ -2054,17 +2054,30 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     var base_srgb: vec3<f32>;
+    var tone_input = composite_rgb_linear;
+    if (adjustments.global.tonemapper_mode == 0u
+        && (adjustments.global.hdr_mode != 0u || (adjustments.global.process_version == 3u && is_raw == 1u))) {
+        let peak = max(tone_input.r, max(tone_input.g, tone_input.b));
+        const SHOULDER_START: f32 = 0.75;
+        if (peak > SHOULDER_START) {
+            let excess = peak - SHOULDER_START;
+            // The asymptote stays below SDR white after the Basic tone curve,
+            // so bright detail survives quantization into an 8-bit preview.
+            let mapped_peak = SHOULDER_START + excess / (1.0 + 5.0 * excess);
+            tone_input *= mapped_peak / peak;
+        }
+    }
     if (adjustments.global.tonemapper_mode == 1u) {
-        base_srgb = agx_full_transform(composite_rgb_linear);
+        base_srgb = agx_full_transform(tone_input);
     } else if (is_raw == 1u) {
-        var srgb_emulated = linear_to_srgb(composite_rgb_linear);
+        var srgb_emulated = linear_to_srgb(tone_input);
         const BRIGHTNESS_GAMMA: f32 = 1.1;
         srgb_emulated = pow(srgb_emulated, vec3<f32>(1.0 / BRIGHTNESS_GAMMA));
         const CONTRAST_MIX: f32 = 0.75;
         let contrast_curve = srgb_emulated * srgb_emulated * (3.0 - 2.0 * srgb_emulated);
         base_srgb = mix(srgb_emulated, contrast_curve, CONTRAST_MIX);
     } else {
-        base_srgb = linear_to_srgb(composite_rgb_linear);
+        base_srgb = linear_to_srgb(tone_input);
     }
 
     var final_rgb = apply_all_curves(base_srgb,
@@ -2120,25 +2133,33 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
-    if (adjustments.global.hdr_mode == 1u) {
-        let hdr_luma = max(final_rgb.r, max(final_rgb.g, final_rgb.b));
-        if (adjustments.global.hdr_visualize_ranges == 1u) {
-            if (hdr_luma > 0.985) {
-                final_rgb = vec3<f32>(0.92, 0.16, 0.78);
-            } else if (hdr_luma > 0.94) {
-                final_rgb = vec3<f32>(1.0, 0.45, 0.08);
-            } else if (hdr_luma > 0.87) {
-                final_rgb = vec3<f32>(0.98, 0.85, 0.12);
-            } else if (hdr_luma > 0.78) {
-                final_rgb = vec3<f32>(0.12, 0.82, 0.96);
-            }
-        } else if (adjustments.global.hdr_sdr_preview == 1u) {
+    if (adjustments.global.hdr_mode != 0u) {
+        let scene_luma = get_luma(max(composite_rgb_linear, vec3<f32>(0.0)));
+        if (adjustments.global.hdr_sdr_preview == 1u || adjustments.global.hdr_mode == 2u) {
             let gain = exp2(clamp(adjustments.global.hdr_sdr_rendition_gain, -2.0, 2.0) * 0.5);
             let mapped = final_rgb * gain;
             final_rgb = mapped / (vec3<f32>(1.0) + max(mapped - vec3<f32>(0.82), vec3<f32>(0.0)) * 0.65);
-        } else {
-            let hl_mask = smoothstep(0.68, 1.0, hdr_luma);
-            final_rgb = final_rgb * (1.0 + 0.14 * hl_mask);
+        }
+        if (adjustments.global.hdr_mode == 2u) {
+            // Export-only pass. Encode the linear-light HDR/SDR luminance ratio
+            // in four stops, using the same SDR rendition as the base JPEG.
+            let sdr_luma = get_luma(srgb_to_linear(clamp(final_rgb, vec3<f32>(0.0), vec3<f32>(1.0))));
+            let hdr_luma = sdr_luma + max(scene_luma - 1.0, 0.0);
+            let stops = log2((hdr_luma + 0.015625) / (sdr_luma + 0.015625));
+            let gain_value = clamp(stops / 4.0, 0.0, 1.0);
+            textureStore(output_texture, id.xy, vec4<f32>(vec3<f32>(gain_value), 1.0));
+            return;
+        }
+        if (adjustments.global.hdr_visualize_ranges == 1u) {
+            if (scene_luma > 8.0) {
+                final_rgb = vec3<f32>(0.92, 0.16, 0.78);
+            } else if (scene_luma > 4.0) {
+                final_rgb = vec3<f32>(1.0, 0.45, 0.08);
+            } else if (scene_luma > 2.0) {
+                final_rgb = vec3<f32>(0.98, 0.85, 0.12);
+            } else if (scene_luma > 1.0) {
+                final_rgb = vec3<f32>(0.12, 0.82, 0.96);
+            }
         }
     }
 

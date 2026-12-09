@@ -1221,21 +1221,20 @@ const ImageCanvas = memo(
           endPoint = { x: startPoint.x, y: startPoint.y };
         }
 
-        if (activeId) {
-          updateSubMask(activeId, {
-            parameters: {
-              ...activeSubMask?.parameters,
-              startX: startPoint.x,
-              startY: startPoint.y,
-              endX: endPoint.x,
-              endY: endPoint.y,
-            },
-          });
-        }
-
         if (activeSubMask?.type === Mask.QuickEraser && onQuickErase) {
+          if (activeId) {
+            updateSubMask(activeId, {
+              parameters: {
+                ...activeSubMask.parameters,
+                startX: startPoint.x,
+                startY: startPoint.y,
+                endX: endPoint.x,
+                endY: endPoint.y,
+              },
+            });
+          }
           onQuickErase(activeId, startPoint, endPoint);
-        } else if (activeSubMask?.type === Mask.AiSubject && onGenerateAiMask) {
+        } else if (activeId && activeSubMask?.type === Mask.AiSubject && onGenerateAiMask) {
           onGenerateAiMask(activeId, startPoint, endPoint);
         }
         return;

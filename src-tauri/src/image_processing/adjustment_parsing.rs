@@ -578,7 +578,8 @@ pub(super) fn get_global_adjustments_from_json(
         black_and_white: u32::from(js_adjustments["blackAndWhite"].as_bool().unwrap_or(false)),
         process_version: js_adjustments["processVersion"]
             .as_u64()
-            .map(|v| v.clamp(1, 2) as u32)
+            .filter(|version| (1..=3).contains(version))
+            .map(|version| version as u32)
             .unwrap_or(2),
 
         sharpening_radius: (js_adjustments["sharpeningRadius"].as_f64().unwrap_or(1.0) as f32)

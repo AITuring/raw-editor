@@ -158,6 +158,11 @@ export const normalizeLoadedAdjustments = (loadedAdjustments: Adjustments): any 
   return {
     ...INITIAL_ADJUSTMENTS,
     ...loadedAdjustments,
+    dcpProfilePath:
+      loadedAdjustments.dcpProfilePath === '' ||
+      (typeof loadedAdjustments.dcpProfilePath === 'string' && /\.dcp$/i.test(loadedAdjustments.dcpProfilePath))
+        ? loadedAdjustments.dcpProfilePath
+        : null,
     whiteBalanceMode: normalizedWhiteBalanceMode,
     flareAmount: loadedAdjustments.flareAmount ?? INITIAL_ADJUSTMENTS.flareAmount,
     glowAmount: loadedAdjustments.glowAmount ?? INITIAL_ADJUSTMENTS.glowAmount,

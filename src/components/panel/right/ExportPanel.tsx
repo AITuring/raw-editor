@@ -142,6 +142,7 @@ export default function ExportPanel({
     handleApplyPreset,
     currentSettingsObject,
   } = useExportSettings();
+  const useHdrJpeg = fileFormat === FileFormats.Jpeg && hdrOutput;
 
   const adjustmentsRef = useRef(useEditorStore.getState().adjustments);
 
@@ -308,7 +309,7 @@ export default function ExportPanel({
 
     const exportSettings: ExportSettings = {
       bitDepth,
-      colorSpace,
+      colorSpace: useHdrJpeg ? 'srgb' : colorSpace,
       filenameTemplate,
       jpegQuality,
       keepMetadata,
@@ -317,7 +318,7 @@ export default function ExportPanel({
       dpi,
       outputSharpening: outputSharpening === 'none' ? undefined : outputSharpening,
       outputSharpeningAmount: outputSharpening === 'none' ? undefined : outputSharpeningAmount,
-      hdrOutput: fileFormat === FileFormats.Jpeg ? hdrOutput : false,
+      hdrOutput: useHdrJpeg,
       resize: enableResize ? { mode: resizeMode, value: resizeValue, dontEnlarge } : null,
       stripGps,
       exportMasks: !isLibraryContext ? exportMasks : undefined,
@@ -348,6 +349,8 @@ export default function ExportPanel({
     selectedImage?.path,
     fileFormat,
     bitDepth,
+    colorSpace,
+    useHdrJpeg,
     jpegQuality,
     enableResize,
     resizeMode,
@@ -393,6 +396,7 @@ export default function ExportPanel({
 
     const exportSettings: ExportSettings = {
       bitDepth,
+      colorSpace: useHdrJpeg ? 'srgb' : colorSpace,
       filenameTemplate: finalFilenameTemplate,
       jpegQuality,
       keepMetadata,
@@ -401,7 +405,7 @@ export default function ExportPanel({
       dpi,
       outputSharpening: outputSharpening === 'none' ? undefined : outputSharpening,
       outputSharpeningAmount: outputSharpening === 'none' ? undefined : outputSharpeningAmount,
-      hdrOutput: fileFormat === FileFormats.Jpeg ? hdrOutput : false,
+      hdrOutput: useHdrJpeg,
       resize: enableResize ? { mode: resizeMode, value: resizeValue, dontEnlarge } : null,
       stripGps,
       exportMasks: !isLibraryContext ? exportMasks : undefined,
@@ -602,13 +606,13 @@ export default function ExportPanel({
                     ] as const
                   ).map((space) => (
                     <button
-                      aria-checked={colorSpace === space.id}
+                      aria-checked={(useHdrJpeg ? 'srgb' : colorSpace) === space.id}
                       className={`rounded-md px-2 py-1.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                        colorSpace === space.id
+                        (useHdrJpeg ? 'srgb' : colorSpace) === space.id
                           ? 'bg-accent text-text-primary'
                           : 'bg-surface text-text-secondary hover:bg-card-active'
                       }`}
-                      disabled={isExporting}
+                      disabled={isExporting || useHdrJpeg}
                       key={space.id}
                       onClick={() => setColorSpace(space.id)}
                       role="radio"
