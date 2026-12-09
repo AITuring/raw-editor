@@ -63,7 +63,7 @@ pub fn hydrate_adjustments(state: &tauri::State<AppState>, adjustments: &mut ser
                     masks.iter().any(|mask| {
                         matches!(
                             mask.get("type").and_then(|kind| kind.as_str()),
-                            Some("remove-line" | "reduce-reflection")
+                            Some("remove-line" | "reduce-reflection" | "red-eye" | "pet-eye")
                         )
                     })
                 });

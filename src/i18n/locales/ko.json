@@ -537,8 +537,10 @@
       "manualCleanupTitle": "수동 정리",
       "noImageSelected": "선택된 이미지가 없습니다.",
       "params": {
+        "eyeDarken": "어둡게",
         "feather": "페더",
         "grow": "확장",
+        "pupilSize": "동공 크기",
         "reflectionStrength": "강도"
       },
       "patches": {
@@ -583,6 +585,7 @@
       "aiCleanup": "AI Cleanup",
       "aiMasks": "AI Masks",
       "lensBlurDepth": "Lens Blur Depth",
+      "refreshAll": "모두 새로고침",
       "title": "AI Edit Status",
       "upToDate": "Up to date"
     },
@@ -1403,9 +1406,11 @@
       "objectSelect": "Objects",
       "others": "기타",
       "peopleSkin": "People (Skin)",
+      "petEye": "반려동물 눈",
       "quickErase": "빠른 지우기",
       "quickEraser": "빠른 지우개",
       "radial": "원형",
+      "redEye": "적목",
       "reduceReflection": "반사 줄이기",
       "removeLine": "선 제거",
       "sky": "하늘",
@@ -1648,8 +1653,17 @@
       "titleSingle": "이미지 노이즈 제거"
     },
     "hdr": {
+      "autoAlign": "자동 정렬",
+      "autoTone": "자동 톤",
       "cancel": "취소",
       "close": "닫기",
+      "deghostAmount": "고스트 제거량",
+      "deghostLevels": {
+        "high": "높음",
+        "low": "낮음",
+        "medium": "중간",
+        "none": "없음"
+      },
       "description": "브래킷 노출을 단일 HDR(High Dynamic Range) 이미지로 결합합니다.",
       "descriptionWithCount": "브래킷 노출 {{count}}개를 단일 HDR(High Dynamic Range) 이미지로 결합합니다.",
       "descriptionWithCount_one": "브래킷 노출 {{count}}개를 단일 HDR(High Dynamic Range) 이미지로 결합합니다.",
@@ -1913,6 +1927,8 @@
       "zoomOutTooltip": "축소"
     },
     "panorama": {
+      "autoCrop": "자동 자르기",
+      "boundaryWarp": "경계 뒤틀기",
       "cancel": "취소",
       "close": "닫기",
       "descCount": "겹치는 이미지 {{count}}개를 매끄러운 파노라마로 결합합니다.",
@@ -1920,8 +1936,15 @@
       "descCount_other": "겹치는 이미지 {{count}}개를 매끄러운 파노라마로 결합합니다.",
       "descGeneric": "겹치는 이미지를 매끄러운 파노라마로 결합합니다.",
       "failed": "파노라마 실패",
+      "fillEdges": "가장자리 채우기",
       "initializing": "초기화 중...",
       "openInEditor": "편집기에서 열기",
+      "projection": "투영",
+      "projections": {
+        "cylindrical": "원통형",
+        "perspective": "원근",
+        "spherical": "구형"
+      },
       "retry": "다시 시도",
       "save": "저장",
       "savedSuccess": "파노라마가 성공적으로 저장되었습니다!",
@@ -1954,6 +1977,7 @@
     },
     "transform": {
       "amount": "양",
+      "anamorphicDesqueeze": "아나모픽 디스퀴즈",
       "apply": "적용",
       "aspect": "종횡비",
       "cancel": "취소",

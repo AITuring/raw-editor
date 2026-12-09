@@ -21,6 +21,7 @@ import { useEditorStore } from '../../../store/useEditorStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useUIStore } from '../../../store/useUIStore';
 import { useEditorActions } from '../../../hooks/useEditorActions';
+import { useAiMasking } from '../../../hooks/useAiMasking';
 import { useAutoLensProfile } from '../../../hooks/useAutoLensProfile';
 
 const CAMERA_RAW_SECTIONS = [
@@ -43,6 +44,12 @@ export default function Controls() {
   const { t } = useTranslation();
   const { showContextMenu } = useContextMenu();
   const { setAdjustments, handleAutoAdjustments, handleLutSelect, setLutPreviewOverride } = useEditorActions();
+  const {
+    handleGenerateAiForegroundMask,
+    handleGenerateAiSkyMask,
+    handleGenerateAiDepthMask,
+    handleGenerateAiMask,
+  } = useAiMasking();
 
   const { appSettings, theme } = useSettingsStore(
     useShallow((state) => ({
@@ -72,6 +79,7 @@ export default function Controls() {
     deleteSnapshot,
     openedAdjustments,
     previousImageAdjustments,
+    isGeneratingAiMask,
   } = useEditorStore(
     useShallow((state) => ({
       adjustments: state.adjustments,
@@ -87,8 +95,33 @@ export default function Controls() {
       deleteSnapshot: state.deleteSnapshot,
       openedAdjustments: state.openedAdjustments,
       previousImageAdjustments: state.previousImageAdjustments,
+      isGeneratingAiMask: state.isGeneratingAiMask,
     })),
   );
+
+  const handleRefreshAllAiEdits = useCallback(async () => {
+    const masks = adjustments.masks ?? [];
+    for (const mask of masks) {
+      for (const sm of mask.subMasks) {
+        const typeStr = String(sm.type);
+        if (typeStr === 'ai-foreground' || typeStr === 'ai-background') {
+          await handleGenerateAiForegroundMask(sm.id);
+        } else if (typeStr === 'ai-sky') {
+          await handleGenerateAiSkyMask(sm.id);
+        } else if (typeStr === 'ai-depth') {
+          await handleGenerateAiDepthMask(sm.id, sm.parameters);
+        } else if (typeStr === 'ai-object' && sm.parameters?.startPoint && sm.parameters?.endPoint) {
+          await handleGenerateAiMask(sm.id, sm.parameters.startPoint, sm.parameters.endPoint);
+        }
+      }
+    }
+  }, [
+    adjustments.masks,
+    handleGenerateAiForegroundMask,
+    handleGenerateAiSkyMask,
+    handleGenerateAiDepthMask,
+    handleGenerateAiMask,
+  ]);
 
   const setCopiedSectionAdjustments = useCallback(
     (val: any) => setEditor({ copiedSectionAdjustments: val }),
@@ -470,9 +503,23 @@ export default function Controls() {
               <span className="text-xs font-medium text-text-secondary">
                 {t('editor.aiStatus.title')}
               </span>
-              <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
-                {t('editor.aiStatus.upToDate')}
-              </span>
+              <div className="flex items-center gap-1.5">
+                {adjustments.masks?.some((m) =>
+                  m.subMasks.some((sm) => String(sm.type).startsWith('ai-')),
+                ) && (
+                  <button
+                    type="button"
+                    disabled={isGeneratingAiMask}
+                    onClick={() => void handleRefreshAllAiEdits()}
+                    className="rounded bg-bg-tertiary px-1.5 py-0.5 text-[10px] font-medium text-text-primary hover:bg-bg-primary transition-colors disabled:opacity-50"
+                  >
+                    {t('editor.aiStatus.refreshAll')}
+                  </button>
+                )}
+                <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                  {t('editor.aiStatus.upToDate')}
+                </span>
+              </div>
             </div>
             <div className="flex flex-wrap gap-1 text-[10px] text-text-secondary">
               {adjustments.masks?.some((m) =>

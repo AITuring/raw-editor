@@ -569,8 +569,10 @@
       "manualCleanupTitle": "Ручная очистка",
       "noImageSelected": "Изображение не выбрано.",
       "params": {
+        "eyeDarken": "Darken",
         "feather": "Растушевка",
         "grow": "Расширение",
+        "pupilSize": "Pupil Size",
         "reflectionStrength": "Интенсивность"
       },
       "patches": {
@@ -625,6 +627,7 @@
       "aiCleanup": "AI Cleanup",
       "aiMasks": "AI Masks",
       "lensBlurDepth": "Lens Blur Depth",
+      "refreshAll": "Refresh All",
       "title": "AI Edit Status",
       "upToDate": "Up to date"
     },
@@ -1453,9 +1456,11 @@
       "objectSelect": "Objects",
       "others": "Другие",
       "peopleSkin": "People (Skin)",
+      "petEye": "Pet Eye",
       "quickErase": "Быстрое стирание",
       "quickEraser": "Быстрый ластик",
       "radial": "Радиальный градиент",
+      "redEye": "Red Eye",
       "reduceReflection": "Ослабить отражение",
       "removeLine": "Удалить линию",
       "sky": "Небо",
@@ -1702,8 +1707,17 @@
       "titleSingle": "Шумоподавление кадра"
     },
     "hdr": {
+      "autoAlign": "Auto Align",
+      "autoTone": "Auto Tone",
       "cancel": "Отмена",
       "close": "Закрыть",
+      "deghostAmount": "Deghost Amount",
+      "deghostLevels": {
+        "high": "High",
+        "low": "Low",
+        "medium": "Medium",
+        "none": "None"
+      },
       "description": "Объедините серию снимков с брекетингом экспозиции в одно HDR-изображение с широким динамическим диапазоном.",
       "descriptionWithCount": "Объединить {{count}} кадров с брекетингом экспозиции в одно изображение HDR.",
       "descriptionWithCount_one": "Объединить {{count}} кадр с брекетингом экспозиции в одно изображение HDR.",
@@ -1986,6 +2000,8 @@
       "zoomOutTooltip": "Уменьшить"
     },
     "panorama": {
+      "autoCrop": "Auto Crop",
+      "boundaryWarp": "Boundary Warp",
       "cancel": "Отмена",
       "close": "Закрыть",
       "descCount": "Объедините {{count}} перекрывающихся кадров в бесшовную панораму.",
@@ -1995,8 +2011,15 @@
       "descCount_other": "Объедините {{count}} перекрывающихся кадров в бесшовную панораму.",
       "descGeneric": "Объедините перекрывающиеся кадры в бесшовную панораму.",
       "failed": "Создание панорамы не удалось",
+      "fillEdges": "Fill Edges",
       "initializing": "Инициализация...",
       "openInEditor": "Открыть в редакторе",
+      "projection": "Projection",
+      "projections": {
+        "cylindrical": "Cylindrical",
+        "perspective": "Perspective",
+        "spherical": "Spherical"
+      },
       "retry": "Повторить",
       "save": "Сохранить",
       "savedSuccess": "Панорама успешно сохранена!",
@@ -2031,6 +2054,7 @@
     },
     "transform": {
       "amount": "Величина",
+      "anamorphicDesqueeze": "Anamorphic Desqueeze",
       "apply": "Применить",
       "aspect": "Пропорции",
       "cancel": "Отмена",

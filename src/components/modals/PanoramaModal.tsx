@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { CheckCircle, XCircle, Loader2, Save, RefreshCw, Layers } from 'lucide-react';
 import { motion } from 'framer-motion';
 import Button from '../ui/Button';
+import Switch from '../ui/Switch';
+import Slider from '../ui/Slider';
 import TaskProgress from '../ui/TaskProgress';
 import Text from '../ui/Text';
 import { TextColors, TextVariants } from '../../types/typography';
@@ -40,6 +42,10 @@ export default function PanoramaModal({
   const [show, setShow] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [savedPath, setSavedPath] = useState<string | null>(null);
+  const [projection, setProjection] = useState<'spherical' | 'cylindrical' | 'perspective'>('spherical');
+  const [boundaryWarp, setBoundaryWarp] = useState(0);
+  const [fillEdges, setFillEdges] = useState(false);
+  const [autoCrop, setAutoCrop] = useState(true);
   const panoramaProgress = useMemo(() => getMessageTaskProgress(progressMessage, 'panorama'), [progressMessage]);
 
   const mouseDownTarget = useRef<EventTarget | null>(null);
@@ -185,9 +191,43 @@ export default function PanoramaModal({
         <Text variant={TextVariants.title} className="mb-3 text-center">
           {t('modals.panorama.title')}
         </Text>
-        <Text className="text-center max-w-md leading-relaxed text-text-secondary">
+        <Text className="text-center max-w-md leading-relaxed text-text-secondary mb-5">
           {imageCount ? t('modals.panorama.descCount', { count: imageCount }) : t('modals.panorama.descGeneric')}
         </Text>
+        <div className="w-full max-w-sm rounded-lg bg-bg-secondary/70 p-3.5 space-y-3">
+          <div className="space-y-1.5">
+            <span className="text-xs font-medium text-text-secondary">{t('modals.panorama.projection')}</span>
+            <div className="grid grid-cols-3 gap-1">
+              {(['spherical', 'cylindrical', 'perspective'] as const).map((proj) => (
+                <button
+                  aria-pressed={projection === proj}
+                  className={`rounded px-2 py-1 text-[11px] transition-colors ${
+                    projection === proj
+                      ? 'bg-accent text-button-text font-medium'
+                      : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
+                  }`}
+                  key={proj}
+                  onClick={() => setProjection(proj)}
+                  type="button"
+                >
+                  {t(`modals.panorama.projections.${proj}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Slider
+            defaultValue={0}
+            fillOrigin="min"
+            label={t('modals.panorama.boundaryWarp')}
+            max={100}
+            min={0}
+            onChange={(event) => setBoundaryWarp(Number(event.target.value))}
+            step={1}
+            value={boundaryWarp}
+          />
+          <Switch checked={fillEdges} label={t('modals.panorama.fillEdges')} onChange={setFillEdges} />
+          <Switch checked={autoCrop} label={t('modals.panorama.autoCrop')} onChange={setAutoCrop} />
+        </div>
       </div>
     );
   };

@@ -213,6 +213,42 @@ export function SettingsPanel({
                   />
                 </>
               )}
+              {(activeSubMask.type === Mask.RedEye || activeSubMask.type === Mask.PetEye) && (
+                <>
+                  <Slider
+                    label={t('editor.ai.params.pupilSize')}
+                    min={10}
+                    max={100}
+                    step={1}
+                    defaultValue={50}
+                    value={activeSubMask.parameters?.pupilSize ?? 50}
+                    fillOrigin="min"
+                    showPositiveSign={false}
+                    onDragStateChange={onDragStateChange}
+                    onChange={(event) =>
+                      updateSubMask(activeSubMask.id, {
+                        parameters: { ...activeSubMask.parameters, pupilSize: Number(event.target.value) },
+                      })
+                    }
+                  />
+                  <Slider
+                    label={t('editor.ai.params.eyeDarken')}
+                    min={0}
+                    max={100}
+                    step={1}
+                    defaultValue={50}
+                    value={activeSubMask.parameters?.darken ?? 50}
+                    fillOrigin="min"
+                    showPositiveSign={false}
+                    onDragStateChange={onDragStateChange}
+                    onChange={(event) =>
+                      updateSubMask(activeSubMask.id, {
+                        parameters: { ...activeSubMask.parameters, darken: Number(event.target.value) },
+                      })
+                    }
+                  />
+                </>
+              )}
               {subMaskConfig.showBrushTools && brushSettings && (
                 <BrushTools settings={brushSettings} onSettingsChange={setBrushSettings} />
               )}

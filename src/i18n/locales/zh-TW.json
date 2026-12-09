@@ -537,8 +537,10 @@
       "manualCleanupTitle": "手動清理",
       "noImageSelected": "未選擇影像。",
       "params": {
+        "eyeDarken": "暗化量",
         "feather": "羽化",
         "grow": "擴張",
+        "pupilSize": "瞳孔大小",
         "reflectionStrength": "強度"
       },
       "patches": {
@@ -583,6 +585,7 @@
       "aiCleanup": "AI 影像修復",
       "aiMasks": "AI 遮色片",
       "lensBlurDepth": "鏡頭模糊深度",
+      "refreshAll": "全部重新整理",
       "title": "AI 編輯狀態",
       "upToDate": "已同步"
     },
@@ -1414,9 +1417,11 @@
       "objectSelect": "物體選取",
       "others": "其他",
       "peopleSkin": "人物膚色",
+      "petEye": "寵物眼",
       "quickErase": "快速擦除",
       "quickEraser": "快速橡皮擦",
       "radial": "徑向",
+      "redEye": "紅眼",
       "reduceReflection": "減弱倒影",
       "removeLine": "去除線條",
       "sky": "天空",
@@ -1659,8 +1664,17 @@
       "titleSingle": "降噪影像"
     },
     "hdr": {
+      "autoAlign": "自動對齊",
+      "autoTone": "自動色調",
       "cancel": "取消",
       "close": "關閉",
+      "deghostAmount": "去重影程度",
+      "deghostLevels": {
+        "high": "高",
+        "low": "低",
+        "medium": "中",
+        "none": "無"
+      },
       "description": "將您的包圍曝光合併為一張高動態範圍影像。",
       "descriptionWithCount": "將 {{count}} 張包圍曝光合併為一張高動態範圍影像。",
       "descriptionWithCount_one": "將 {{count}} 張包圍曝光合併為一張高動態範圍影像。",
@@ -1924,6 +1938,8 @@
       "zoomOutTooltip": "縮小"
     },
     "panorama": {
+      "autoCrop": "自動裁切",
+      "boundaryWarp": "邊界變形",
       "cancel": "取消",
       "close": "關閉",
       "descCount": "將 {{count}} 張重疊影像合併為一張無縫全景圖。",
@@ -1931,8 +1947,15 @@
       "descCount_other": "將 {{count}} 張重疊影像合併為一張無縫全景圖。",
       "descGeneric": "將您的重疊影像合併為一張無縫全景圖。",
       "failed": "全景圖拼接失敗",
+      "fillEdges": "填滿邊緣",
       "initializing": "初始化中...",
       "openInEditor": "在編輯器中開啟",
+      "projection": "投影方式",
+      "projections": {
+        "cylindrical": "圓柱",
+        "perspective": "透視",
+        "spherical": "球面"
+      },
       "retry": "重試",
       "save": "儲存",
       "savedSuccess": "全景圖儲存成功！",
@@ -1965,6 +1988,7 @@
     },
     "transform": {
       "amount": "數量",
+      "anamorphicDesqueeze": "變形寬銀幕還原",
       "apply": "應用",
       "aspect": "縱橫比",
       "cancel": "取消",

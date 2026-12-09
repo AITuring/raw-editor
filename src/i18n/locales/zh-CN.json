@@ -537,8 +537,10 @@
       "manualCleanupTitle": "手动清理",
       "noImageSelected": "未选择图像。",
       "params": {
+        "eyeDarken": "暗化量",
         "feather": "羽化",
         "grow": "扩展",
+        "pupilSize": "瞳孔大小",
         "reflectionStrength": "强度"
       },
       "patches": {
@@ -583,6 +585,7 @@
       "aiCleanup": "AI 图像修复",
       "aiMasks": "AI 蒙版",
       "lensBlurDepth": "镜头模糊深度",
+      "refreshAll": "全部刷新",
       "title": "AI 编辑状态",
       "upToDate": "已同步"
     },
@@ -1414,9 +1417,11 @@
       "objectSelect": "物体选区",
       "others": "其他",
       "peopleSkin": "人物肤色",
+      "petEye": "宠物眼",
       "quickErase": "快速擦除",
       "quickEraser": "快速橡皮擦",
       "radial": "径向",
+      "redEye": "红眼",
       "reduceReflection": "减弱倒影",
       "removeLine": "去线条",
       "sky": "天空",
@@ -1659,8 +1664,17 @@
       "titleSingle": "降噪图像"
     },
     "hdr": {
+      "autoAlign": "自动对齐",
+      "autoTone": "自动色调",
       "cancel": "取消",
       "close": "关闭",
+      "deghostAmount": "去重影程度",
+      "deghostLevels": {
+        "high": "高",
+        "low": "低",
+        "medium": "中",
+        "none": "无"
+      },
       "description": "将您的包围曝光合并为一张高动态范围图像。",
       "descriptionWithCount": "将 {{count}} 张包围曝光合并为一张高动态范围图像。",
       "descriptionWithCount_one": "将 {{count}} 张包围曝光合并为一张高动态范围图像。",
@@ -1926,6 +1940,8 @@
       "zoomOutTooltip": "缩小"
     },
     "panorama": {
+      "autoCrop": "自动裁剪",
+      "boundaryWarp": "边界变形",
       "cancel": "取消",
       "close": "关闭",
       "descCount": "将 {{count}} 张重叠图像合并为一张无缝全景图。",
@@ -1933,8 +1949,15 @@
       "descCount_other": "将 {{count}} 张重叠图像合并为一张无缝全景图。",
       "descGeneric": "将您的重叠图像合并为一张无缝全景图。",
       "failed": "全景图拼接失败",
+      "fillEdges": "填充边缘",
       "initializing": "初始化中...",
       "openInEditor": "在编辑器中打开",
+      "projection": "投影方式",
+      "projections": {
+        "cylindrical": "圆柱",
+        "perspective": "透视",
+        "spherical": "球面"
+      },
       "retry": "重试",
       "save": "保存",
       "savedSuccess": "全景图保存成功！",
@@ -1967,6 +1990,7 @@
     },
     "transform": {
       "amount": "数量",
+      "anamorphicDesqueeze": "变形宽银幕还原",
       "apply": "应用",
       "aspect": "纵横比",
       "cancel": "取消",

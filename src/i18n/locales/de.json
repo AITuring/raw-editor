@@ -537,8 +537,10 @@
       "manualCleanupTitle": "Manuelle Bereinigung",
       "noImageSelected": "Kein Bild ausgewählt.",
       "params": {
+        "eyeDarken": "Darken",
         "feather": "Weiche Kante",
         "grow": "Erweitern",
+        "pupilSize": "Pupil Size",
         "reflectionStrength": "Intensität"
       },
       "patches": {
@@ -585,6 +587,7 @@
       "aiCleanup": "AI Cleanup",
       "aiMasks": "AI Masks",
       "lensBlurDepth": "Lens Blur Depth",
+      "refreshAll": "Refresh All",
       "title": "AI Edit Status",
       "upToDate": "Up to date"
     },
@@ -1405,9 +1408,11 @@
       "objectSelect": "Objects",
       "others": "Andere",
       "peopleSkin": "People (Skin)",
+      "petEye": "Pet Eye",
       "quickErase": "Schnelles Löschen",
       "quickEraser": "Schnell-Radierer",
       "radial": "Radial",
+      "redEye": "Red Eye",
       "reduceReflection": "Spiegelung abschwächen",
       "removeLine": "Linie entfernen",
       "sky": "Himmel",
@@ -1650,8 +1655,17 @@
       "titleSingle": "Bild entrauschen"
     },
     "hdr": {
+      "autoAlign": "Auto Align",
+      "autoTone": "Auto Tone",
       "cancel": "Abbrechen",
       "close": "Schließen",
+      "deghostAmount": "Deghost Amount",
+      "deghostLevels": {
+        "high": "High",
+        "low": "Low",
+        "medium": "Medium",
+        "none": "None"
+      },
       "description": "Kombinieren Sie Ihre Belichtungsreihen zu einem einzigen High Dynamic Range Bild.",
       "descriptionWithCount": "Kombinieren Sie {{count}} Belichtungen zu einem einzigen High Dynamic Range Bild.",
       "descriptionWithCount_one": "Kombinieren Sie {{count}} Belichtung zu einem einzigen High Dynamic Range Bild.",
@@ -1920,6 +1934,8 @@
       "zoomOutTooltip": "Verkleinern"
     },
     "panorama": {
+      "autoCrop": "Auto Crop",
+      "boundaryWarp": "Boundary Warp",
       "cancel": "Abbrechen",
       "close": "Schließen",
       "descCount": "Kombinieren Sie {{count}} überlappende Bilder zu einem nahtlosen Panorama.",
@@ -1927,8 +1943,15 @@
       "descCount_other": "Kombinieren Sie {{count}} überlappende Bilder zu einem nahtlosen Panorama.",
       "descGeneric": "Kombinieren Sie Ihre überlappenden Bilder zu einem nahtlosen Panorama.",
       "failed": "Panorama fehlgeschlagen",
+      "fillEdges": "Fill Edges",
       "initializing": "Wird initialisiert...",
       "openInEditor": "Im Editor öffnen",
+      "projection": "Projection",
+      "projections": {
+        "cylindrical": "Cylindrical",
+        "perspective": "Perspective",
+        "spherical": "Spherical"
+      },
       "retry": "Wiederholen",
       "save": "Speichern",
       "savedSuccess": "Panorama erfolgreich gespeichert!",
@@ -1961,6 +1984,7 @@
     },
     "transform": {
       "amount": "Betrag",
+      "anamorphicDesqueeze": "Anamorphic Desqueeze",
       "apply": "Anwenden",
       "aspect": "Seitenverhältnis",
       "cancel": "Abbrechen",

@@ -48,4 +48,6 @@ export const SUB_MASK_CONFIG: Record<Mask, any> = {
     ],
   },
   [Mask.QuickEraser]: { parameters: [] },
+  [Mask.RedEye]: { parameters: [] },
+  [Mask.PetEye]: { parameters: [] },
 };

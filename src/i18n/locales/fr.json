@@ -553,8 +553,10 @@
       "manualCleanupTitle": "Nettoyage manuel",
       "noImageSelected": "Aucune image sélectionnée.",
       "params": {
+        "eyeDarken": "Darken",
         "feather": "Contour progressif",
         "grow": "Agrandir",
+        "pupilSize": "Pupil Size",
         "reflectionStrength": "Intensité"
       },
       "patches": {
@@ -605,6 +607,7 @@
       "aiCleanup": "AI Cleanup",
       "aiMasks": "AI Masks",
       "lensBlurDepth": "Lens Blur Depth",
+      "refreshAll": "Refresh All",
       "title": "AI Edit Status",
       "upToDate": "Up to date"
     },
@@ -1430,9 +1433,11 @@
       "objectSelect": "Objects",
       "others": "Autres",
       "peopleSkin": "People (Skin)",
+      "petEye": "Pet Eye",
       "quickErase": "Gommage rapide",
       "quickEraser": "Gomme rapide",
       "radial": "Radial",
+      "redEye": "Red Eye",
       "reduceReflection": "Atténuer le reflet",
       "removeLine": "Supprimer la ligne",
       "sky": "Ciel",
@@ -1677,8 +1682,17 @@
       "titleSingle": "Débruiter l'image"
     },
     "hdr": {
+      "autoAlign": "Auto Align",
+      "autoTone": "Auto Tone",
       "cancel": "Annuler",
       "close": "Fermer",
+      "deghostAmount": "Deghost Amount",
+      "deghostLevels": {
+        "high": "High",
+        "low": "Low",
+        "medium": "Medium",
+        "none": "None"
+      },
       "description": "Combinez vos expositions bracketées en une seule image High Dynamic Range.",
       "descriptionWithCount": "Combinez {{count}} expositions bracketées en une seule image High Dynamic Range.",
       "descriptionWithCount_one": "Combinez {{count}} exposition bracketée en une seule image High Dynamic Range.",
@@ -1954,6 +1968,8 @@
       "zoomOutTooltip": "Zoom arrière"
     },
     "panorama": {
+      "autoCrop": "Auto Crop",
+      "boundaryWarp": "Boundary Warp",
       "cancel": "Annuler",
       "close": "Fermer",
       "descCount": "Combinez {{count}} images superposées en un panorama parfait.",
@@ -1962,8 +1978,15 @@
       "descCount_other": "Combinez {{count}} images superposées en un panorama parfait.",
       "descGeneric": "Combinez vos images superposées en un panorama parfait.",
       "failed": "Échec du panorama",
+      "fillEdges": "Fill Edges",
       "initializing": "Initialisation...",
       "openInEditor": "Ouvrir dans l'éditeur",
+      "projection": "Projection",
+      "projections": {
+        "cylindrical": "Cylindrical",
+        "perspective": "Perspective",
+        "spherical": "Spherical"
+      },
       "retry": "Réessayer",
       "save": "Enregistrer",
       "savedSuccess": "Panorama enregistré avec succès !",
@@ -1997,6 +2020,7 @@
     },
     "transform": {
       "amount": "Quantité",
+      "anamorphicDesqueeze": "Anamorphic Desqueeze",
       "apply": "Appliquer",
       "aspect": "Aspect",
       "cancel": "Annuler",

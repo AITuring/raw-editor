@@ -537,8 +537,10 @@
       "manualCleanupTitle": "手動クリーンアップ",
       "noImageSelected": "画像が選択されていません。",
       "params": {
+        "eyeDarken": "暗さ",
         "feather": "ぼかし",
         "grow": "拡張",
+        "pupilSize": "瞳の大きさ",
         "reflectionStrength": "適用度"
       },
       "patches": {
@@ -583,6 +585,7 @@
       "aiCleanup": "AI Cleanup",
       "aiMasks": "AI Masks",
       "lensBlurDepth": "Lens Blur Depth",
+      "refreshAll": "すべて更新",
       "title": "AI Edit Status",
       "upToDate": "Up to date"
     },
@@ -1403,9 +1406,11 @@
       "objectSelect": "Objects",
       "others": "その他",
       "peopleSkin": "People (Skin)",
+      "petEye": "ペットの目",
       "quickErase": "クイック消去",
       "quickEraser": "クイック消しゴム",
       "radial": "円形",
+      "redEye": "赤目",
       "reduceReflection": "映り込みを抑える",
       "removeLine": "線を除去",
       "sky": "空",
@@ -1648,8 +1653,17 @@
       "titleSingle": "画像のノイズ低減"
     },
     "hdr": {
+      "autoAlign": "自動位置合わせ",
+      "autoTone": "自動階調",
       "cancel": "キャンセル",
       "close": "閉じる",
+      "deghostAmount": "ゴースト除去量",
+      "deghostLevels": {
+        "high": "高",
+        "low": "低",
+        "medium": "中",
+        "none": "なし"
+      },
       "description": "ブラケット露出を1枚のHDR（ハイダイナミックレンジ）画像に統合します。",
       "descriptionWithCount": "{{count}} 枚のブラケット露出を1枚のHDR画像に統合します。",
       "descriptionWithCount_one": "{{count}} 枚のブラケット露出を1枚のHDR画像に統合します。",
@@ -1913,6 +1927,8 @@
       "zoomOutTooltip": "縮小"
     },
     "panorama": {
+      "autoCrop": "自動切り抜き",
+      "boundaryWarp": "境界ワープ",
       "cancel": "キャンセル",
       "close": "閉じる",
       "descCount": "{{count}} 枚の重複する画像をシームレスなパノラマに結合します。",
@@ -1920,8 +1936,15 @@
       "descCount_other": "{{count}} 枚の重複する画像をシームレスなパノラマに結合します。",
       "descGeneric": "重複する画像をシームレスなパノラマに結合します。",
       "failed": "パノラマ作成に失敗しました",
+      "fillEdges": "エッジを塗りつぶし",
       "initializing": "初期化中...",
       "openInEditor": "エディタで開く",
+      "projection": "投影法",
+      "projections": {
+        "cylindrical": "円筒法",
+        "perspective": "遠近法",
+        "spherical": "球面法"
+      },
       "retry": "再試行",
       "save": "保存",
       "savedSuccess": "パノラマを正常に保存しました！",
@@ -1954,6 +1977,7 @@
     },
     "transform": {
       "amount": "適用量",
+      "anamorphicDesqueeze": "アナモルフィック復元",
       "apply": "適用",
       "aspect": "アスペクト比",
       "cancel": "キャンセル",

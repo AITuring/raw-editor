@@ -37,6 +37,36 @@ export default function GeometryPanel({
   return (
     <div className={clsx(compact ? 'crop-geometry-controls' : 'space-y-4')}>
       <div className={clsx(compact ? 'crop-geometry-group' : 'p-2 bg-bg-tertiary rounded-md')}>
+        <Text variant={TextVariants.label} className="mb-1.5 text-text-secondary">
+          {t('modals.transform.anamorphicDesqueeze')}
+        </Text>
+        <div className="grid grid-cols-6 gap-1 mb-2">
+          {[
+            { label: '1.0×', aspect: 0 },
+            { label: '1.33×', aspect: -33 },
+            { label: '1.5×', aspect: -50 },
+            { label: '1.6×', aspect: -60 },
+            { label: '1.8×', aspect: -80 },
+            { label: '2.0×', aspect: -100 },
+          ].map((preset) => {
+            const isActive = Math.round(adjustments.transformAspect ?? 0) === preset.aspect;
+            return (
+              <button
+                aria-pressed={isActive}
+                className={`rounded px-1 py-1 text-[10px] font-mono transition-colors ${
+                  isActive
+                    ? 'bg-accent text-button-text font-medium'
+                    : 'bg-bg-secondary text-text-secondary hover:text-text-primary'
+                }`}
+                key={preset.label}
+                onClick={() => handleChange(TransformAdjustment.TransformAspect, preset.aspect)}
+                type="button"
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
         <Slider
           label={t('modals.transform.projection')}
           value={adjustments.transformProjection}

@@ -60,7 +60,8 @@ pub(super) fn generate_sub_mask_bitmap(
                 (0, 0),
             ))
         }
-        "brush" | "clone" | "heal" | "remove-line" | "reduce-reflection" => {
+        "brush" | "clone" | "heal" | "remove-line" | "reduce-reflection" | "red-eye"
+        | "pet-eye" => {
             let parameters =
                 serde_json::from_value(sub_mask.parameters.clone()).unwrap_or_default();
             Some(generate_brush_bitmap(
@@ -138,7 +139,8 @@ impl TiledSubMaskRasterizer {
             "linear" => Some(Self::Linear(
                 serde_json::from_value(sub_mask.parameters.clone()).unwrap_or_default(),
             )),
-            "brush" | "clone" | "heal" | "remove-line" | "reduce-reflection" => Some(Self::Brush(
+            "brush" | "clone" | "heal" | "remove-line" | "reduce-reflection" | "red-eye"
+            | "pet-eye" => Some(Self::Brush(
                 serde_json::from_value(sub_mask.parameters.clone()).unwrap_or_default(),
             )),
             "flow" => Some(Self::Flow(
@@ -338,10 +340,9 @@ pub(super) fn should_generate_sub_mask_in_tiles(
     }
     match sub_mask.mask_type.as_str() {
         // Brush and flow generators otherwise hold their full-frame result plus a stroke layer.
-        "brush" | "clone" | "heal" | "remove-line" | "reduce-reflection" => {
-            serde_json::from_value::<BrushMaskParameters>(sub_mask.parameters.clone())
-                .is_ok_and(|parameters| parameters.lines.iter().any(|line| !line.points.is_empty()))
-        }
+        "brush" | "clone" | "heal" | "remove-line" | "reduce-reflection" | "red-eye"
+        | "pet-eye" => serde_json::from_value::<BrushMaskParameters>(sub_mask.parameters.clone())
+            .is_ok_and(|parameters| parameters.lines.iter().any(|line| !line.points.is_empty())),
         "flow" => serde_json::from_value::<FlowMaskParameters>(sub_mask.parameters.clone())
             .is_ok_and(|parameters| parameters.lines.iter().any(|line| !line.points.is_empty())),
         // The first pointwise additive mask can become the output allocation directly. Later

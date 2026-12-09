@@ -14,6 +14,17 @@
 
 RAW Editor 已具备完整的基础曝光/色彩、曲线、HSL、局部蒙版、裁剪几何、镜头校正、预设、快照、多图管理和多格式导出的**入口**。追赶的关键不在继续增加同名滑杆，而在四处：① 相机配置文件、RAW 颜色与局部算法的真实样片结果；② ACR 19 的新工具完整参数和交互；③ AI/增强功能的语义及可复现工作流；④ 预览、sidecar、批量与全分辨率导出的一致性。现有 [`docs/tasks/general-raw-ux.md`](tasks/general-raw-ux.md) 已列出大量画质任务，但许多只完成代码接线，尚未通过真实素材和桌面端验收。
 
+## 2026-12-09 `v1` 分支 4 批次补齐进展（代码已接线，待实机与真实 RAW 验收）
+
+在基线 `b9bf30d5` 之后，`v1` 分支已完成 4 批次代码补齐（单测与静态契约通过，仍需实机与真实 RAW 样片验收才可升格为“已验收”）：
+
+1. **Batch 1（`36f5c4d`）**：6 套 Camera Profiles + Amount 强度滑杆、B&W 8 通道混色器、Process Version v1/v2、Alt/Option 裁切高光/阴影预警、Raw Details 开关、Sharpening Radius/Detail、NR Detail/Contrast/Smoothness、Defringe Hue Range、5 种 Glow 风格、Vignette Highlights + 3 种风格、Pentagon 焦外光斑、RGB/Lab + 9 点取色器、Revert to Opened / Apply Previous、EXIF Match Exposure、AI Background 蒙版、双向线性渐变 + Flip、导出 DPI + 输出锐化、`UX.7` 与 `ARCH.1`。
+2. **Batch 2（`c79351b`）**：Visualize Spots 污点可视化 + 阈值、蒙版叠加色（红/绿/蓝/白）与模式（Color / White on Black / Black on White）、3 层 Multi-LUT 链（GPU 33³ 组合 + 显隐/排序/强度）、Lens Blur 猫眼 + Bokeh Boost + 深度图叠加 + 画布点击对焦、Crop Trim、AI Edit Status 状态卡片。
+3. **Batch 3（`f1aac4a`）**：HDR 编辑模式 + HDR `+1..+4 EV` 直方图扩展条 + SDR 预览 + Visualize HDR Ranges + UltraHDR Gain Map JPEG 导出、纯 Rust Linear DNG 1.4 写入器（`dng_writer.rs`）、语义蒙版预设（People Skin、Landscape Vegetation/Water、Objects）。
+4. **Batch 4（本批收口）**：Red Eye / Pet Eye 真实像素级校正与 `Pupil Size` / `Darken` 控件、Anamorphic Desqueeze（`1.0×`–`2.0×` 变形宽银幕还原预设）、HDR Merge（`Auto Align` / `Auto Tone` / `Deghost Amount`）与 Panorama Merge（`Projection` / `Boundary Warp` / `Fill Edges` / `Auto Crop`）模态控件、AI Edit Status 一键 `Refresh All` 刷新。
+
+**明确不纳入本轮的范围**：ACR 宿主专属集成（Photoshop 智能对象/图层桥接）、Adobe 云端生成式 AI（Generative Expand / Reflection Removal 云模型）及真机 RAW 样片对比验收。
+
 ## 1. 打开、浏览、选择与界面控制
 
 ACR 依据 [界面总览][adobe-ui]、[多图处理][adobe-open]、[快捷键][adobe-keys]、[19.0 新功能][adobe-new]。RAW Editor 依据 [`MainLibrary.tsx`](../src/components/panel/MainLibrary.tsx)、[`LibraryHeader.tsx`](../src/components/panel/library/LibraryHeader.tsx)、[`Filmstrip.tsx`](../src/components/panel/Filmstrip.tsx)、[`BottomBar.tsx`](../src/components/panel/BottomBar.tsx)、[`EditorToolbar.tsx`](../src/components/panel/editor/EditorToolbar.tsx)、[`useAppContextMenus.ts`](../src/hooks/useAppContextMenus.ts)。

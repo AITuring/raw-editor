@@ -9,6 +9,8 @@ export const SUB_MASK_CONFIG: any = {
   [Mask.Heal]: { showBrushTools: true },
   [Mask.RemoveLine]: { showBrushTools: true },
   [Mask.ReduceReflection]: { showBrushTools: true },
+  [Mask.RedEye]: { showBrushTools: true },
+  [Mask.PetEye]: { showBrushTools: true },
   [Mask.Linear]: { parameters: [] },
   [Mask.AiSubject]: {
     parameters: [

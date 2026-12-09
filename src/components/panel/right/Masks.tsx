@@ -14,6 +14,7 @@ import {
   Sun,
   Stamp,
   Bandage,
+  Eye,
   Minus,
 } from 'lucide-react';
 import i18n from 'i18next';
@@ -35,6 +36,8 @@ export enum Mask {
   Heal = 'heal',
   RemoveLine = 'remove-line',
   ReduceReflection = 'reduce-reflection',
+  RedEye = 'red-eye',
+  PetEye = 'pet-eye',
 }
 
 export enum SubMaskMode {
@@ -103,6 +106,8 @@ export function formatMaskTypeName(type: string) {
   if (type === Mask.Heal) return i18n.t('masks.types.heal');
   if (type === Mask.RemoveLine) return i18n.t('masks.types.removeLine');
   if (type === Mask.ReduceReflection) return i18n.t('masks.types.reduceReflection');
+  if (type === Mask.RedEye) return i18n.t('masks.types.redEye');
+  if (type === Mask.PetEye) return i18n.t('masks.types.petEye');
   return type.charAt(0).toUpperCase() + type.slice(1);
 }
 
@@ -140,6 +145,8 @@ export const MASK_ICON_MAP: Record<Mask, any> = {
   [Mask.Heal]: Bandage,
   [Mask.RemoveLine]: Minus,
   [Mask.ReduceReflection]: Sun,
+  [Mask.RedEye]: Eye,
+  [Mask.PetEye]: Eye,
 };
 
 export const MASK_PANEL_CREATION_TYPES: Array<MaskType> = [
@@ -241,6 +248,18 @@ export const AI_MANUAL_CLEANUP_TYPES: Array<MaskType> = [
     icon: Sun,
     name: 'Reduce Reflection',
     type: Mask.ReduceReflection,
+  },
+  {
+    disabled: false,
+    icon: Eye,
+    name: 'Red Eye',
+    type: Mask.RedEye,
+  },
+  {
+    disabled: false,
+    icon: Eye,
+    name: 'Pet Eye',
+    type: Mask.PetEye,
   },
 ];
 

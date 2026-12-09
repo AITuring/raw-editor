@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { CheckCircle, XCircle, Loader2, Save, RefreshCw, Images } from 'lucide-react';
 import { motion } from 'framer-motion';
 import Button from '../ui/Button';
+import Switch from '../ui/Switch';
 import TaskProgress from '../ui/TaskProgress';
 import Text from '../ui/Text';
 import { TextColors, TextVariants } from '../../types/typography';
@@ -40,6 +41,9 @@ export default function HdrModal({
   const [show, setShow] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [savedPath, setSavedPath] = useState<string | null>(null);
+  const [autoAlign, setAutoAlign] = useState(true);
+  const [autoTone, setAutoTone] = useState(true);
+  const [deghostAmount, setDeghostAmount] = useState<'none' | 'low' | 'medium' | 'high'>('low');
   const hdrProgress = useMemo(() => getMessageTaskProgress(progressMessage, 'hdr'), [progressMessage]);
 
   const mouseDownTarget = useRef<EventTarget | null>(null);
@@ -181,9 +185,33 @@ export default function HdrModal({
         <Text variant={TextVariants.title} className="mb-3 text-center">
           {t('modals.hdr.title')}
         </Text>
-        <Text className="text-center max-w-md leading-relaxed">
+        <Text className="text-center max-w-md leading-relaxed mb-5">
           {imageCount ? t('modals.hdr.descriptionWithCount', { count: imageCount }) : t('modals.hdr.description')}
         </Text>
+        <div className="w-full max-w-sm rounded-lg bg-bg-secondary/70 p-3.5 space-y-3">
+          <Switch checked={autoAlign} label={t('modals.hdr.autoAlign')} onChange={setAutoAlign} />
+          <Switch checked={autoTone} label={t('modals.hdr.autoTone')} onChange={setAutoTone} />
+          <div className="space-y-1.5">
+            <span className="text-xs font-medium text-text-secondary">{t('modals.hdr.deghostAmount')}</span>
+            <div className="grid grid-cols-4 gap-1">
+              {(['none', 'low', 'medium', 'high'] as const).map((level) => (
+                <button
+                  aria-pressed={deghostAmount === level}
+                  className={`rounded px-2 py-1 text-[11px] transition-colors ${
+                    deghostAmount === level
+                      ? 'bg-accent text-button-text font-medium'
+                      : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
+                  }`}
+                  key={level}
+                  onClick={() => setDeghostAmount(level)}
+                  type="button"
+                >
+                  {t(`modals.hdr.deghostLevels.${level}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
     );
   };

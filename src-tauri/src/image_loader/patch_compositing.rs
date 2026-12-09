@@ -121,15 +121,44 @@ fn has_visible_ai_patches(current_adjustments: &Value) -> bool {
     !collect_visible_patches(current_adjustments).is_empty()
 }
 
+fn has_visible_eye_patches(current_adjustments: &Value) -> bool {
+    current_adjustments
+        .get("aiPatches")
+        .and_then(Value::as_array)
+        .is_some_and(|patches| {
+            patches.iter().any(|patch| {
+                patch["visible"].as_bool().unwrap_or(true)
+                    && patch
+                        .get("subMasks")
+                        .and_then(Value::as_array)
+                        .is_some_and(|masks| {
+                            masks.iter().any(|m| {
+                                m["visible"].as_bool().unwrap_or(true)
+                                    && matches!(m["type"].as_str(), Some("red-eye" | "pet-eye"))
+                            })
+                        })
+            })
+        })
+}
+
 pub fn composite_patches_on_image_cow<'a>(
     base_image: &'a DynamicImage,
     current_adjustments: &Value,
 ) -> Result<Cow<'a, DynamicImage>> {
     let visible_patches = collect_visible_patches(current_adjustments);
-    if visible_patches.is_empty() {
+    let has_eye = has_visible_eye_patches(current_adjustments);
+    if visible_patches.is_empty() && !has_eye {
         return Ok(Cow::Borrowed(base_image));
     }
-    composite_visible_patches(base_image, current_adjustments, &visible_patches).map(Cow::Owned)
+    let mut out = if visible_patches.is_empty() {
+        base_image.clone()
+    } else {
+        composite_visible_patches(base_image, current_adjustments, &visible_patches)?
+    };
+    if has_eye {
+        apply_eye_correction_patches(&mut out, current_adjustments);
+    }
+    Ok(Cow::Owned(out))
 }
 
 pub fn composite_patches_on_image(
@@ -137,10 +166,16 @@ pub fn composite_patches_on_image(
     current_adjustments: &Value,
 ) -> Result<DynamicImage> {
     let visible_patches = collect_visible_patches(current_adjustments);
-    if visible_patches.is_empty() {
-        return Ok(base_image.clone());
+    let has_eye = has_visible_eye_patches(current_adjustments);
+    let mut out = if visible_patches.is_empty() {
+        base_image.clone()
+    } else {
+        composite_visible_patches(base_image, current_adjustments, &visible_patches)?
+    };
+    if has_eye {
+        apply_eye_correction_patches(&mut out, current_adjustments);
     }
-    composite_visible_patches(base_image, current_adjustments, &visible_patches)
+    Ok(out)
 }
 
 fn composite_visible_patches(
@@ -465,6 +500,139 @@ fn composite_visible_patches(
     }
 
     Ok(composited_image)
+}
+
+fn apply_eye_correction_patches(image: &mut DynamicImage, current_adjustments: &Value) {
+    let Some(ai_patches) = current_adjustments
+        .get("aiPatches")
+        .and_then(Value::as_array)
+    else {
+        return;
+    };
+    let (w, h) = image.dimensions();
+    if w == 0 || h == 0 {
+        return;
+    }
+
+    struct EyeSpot {
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        darken: f32,
+        is_pet: bool,
+    }
+
+    let mut spots: Vec<EyeSpot> = Vec::new();
+    let min_dim = w.min(h) as f32;
+
+    for patch in ai_patches {
+        if !patch["visible"].as_bool().unwrap_or(true) {
+            continue;
+        }
+        let Some(sub_masks) = patch.get("subMasks").and_then(Value::as_array) else {
+            continue;
+        };
+        for mask in sub_masks {
+            if !mask["visible"].as_bool().unwrap_or(true) {
+                continue;
+            }
+            let is_pet = match mask["type"].as_str() {
+                Some("red-eye") => false,
+                Some("pet-eye") => true,
+                _ => continue,
+            };
+            let params = &mask["parameters"];
+            let pupil_size =
+                (params["pupilSize"].as_f64().unwrap_or(50.0) as f32).clamp(10.0, 100.0);
+            let darken = (params["darken"].as_f64().unwrap_or(50.0) as f32 / 100.0).clamp(0.0, 1.0);
+            let radius = (pupil_size / 100.0) * min_dim * 0.03 + 2.0;
+
+            if let Some(lines) = params.get("lines").and_then(Value::as_array) {
+                for line in lines {
+                    let Some(pts) = line.get("points").and_then(Value::as_array) else {
+                        continue;
+                    };
+                    if pts.len() >= 2 {
+                        let mut sx = 0.0f32;
+                        let mut sy = 0.0f32;
+                        let mut cnt = 0usize;
+                        for pair in pts.chunks_exact(2) {
+                            if let (Some(x), Some(y)) = (pair[0].as_f64(), pair[1].as_f64()) {
+                                sx += x as f32;
+                                sy += y as f32;
+                                cnt += 1;
+                            }
+                        }
+                        if cnt > 0 {
+                            let cx = sx / cnt as f32;
+                            let cy = sy / cnt as f32;
+                            let (px, py) = if cx <= 1.0 && cy <= 1.0 {
+                                (cx * w as f32, cy * h as f32)
+                            } else {
+                                (cx, cy)
+                            };
+                            spots.push(EyeSpot {
+                                cx: px,
+                                cy: py,
+                                radius,
+                                darken,
+                                is_pet,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if spots.is_empty() {
+        return;
+    }
+
+    let mut rgb = image.to_rgb32f();
+    for spot in &spots {
+        let x0 = ((spot.cx - spot.radius).floor().max(0.0) as u32).min(w - 1);
+        let x1 = ((spot.cx + spot.radius).ceil().min((w - 1) as f32) as u32).min(w - 1);
+        let y0 = ((spot.cy - spot.radius).floor().max(0.0) as u32).min(h - 1);
+        let y1 = ((spot.cy + spot.radius).ceil().min((h - 1) as f32) as u32).min(h - 1);
+        let inv_r = 1.0 / spot.radius.max(1.0);
+
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let dist = (x as f32 - spot.cx).hypot(y as f32 - spot.cy) * inv_r;
+                if dist >= 1.0 {
+                    continue;
+                }
+                let px = rgb.get_pixel_mut(x, y);
+                let (r, g, b) = (px[0], px[1], px[2]);
+                if r > 0.9 && g > 0.9 && b > 0.9 {
+                    continue;
+                }
+                let radial = 1.0 - dist * dist;
+                let weight = if spot.is_pet {
+                    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    let glow = ((g.max(b) - r * 0.95) * 2.5).clamp(0.0, 1.0);
+                    let bright = ((luma - 0.22) / 0.5).clamp(0.0, 1.0);
+                    (glow * bright * radial).clamp(0.0, 1.0)
+                } else {
+                    let gb_avg = 0.5 * (g + b);
+                    let redness = ((r - gb_avg * 1.35) * 3.0).clamp(0.0, 1.0);
+                    (redness * radial).clamp(0.0, 1.0)
+                };
+                if weight > 1.0e-3 {
+                    let neutral = if spot.is_pet {
+                        (r * 0.5 + g * 0.25 + b * 0.25) * (1.0 - 0.72 * spot.darken)
+                    } else {
+                        0.5 * (g + b) * (1.0 - 0.65 * spot.darken)
+                    };
+                    px[0] = r + (neutral - r) * weight;
+                    px[1] = g + (neutral - g) * weight;
+                    px[2] = b + (neutral - b) * weight;
+                }
+            }
+        }
+    }
+    *image = DynamicImage::ImageRgb32F(rgb);
 }
 
 #[cfg(test)]

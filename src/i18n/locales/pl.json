@@ -569,8 +569,10 @@
       "manualCleanupTitle": "Ręczne czyszczenie",
       "noImageSelected": "Brak zaznaczonego obrazu.",
       "params": {
+        "eyeDarken": "Darken",
         "feather": "Wtapianie",
         "grow": "Rozszerzanie",
+        "pupilSize": "Pupil Size",
         "reflectionStrength": "Intensywność"
       },
       "patches": {
@@ -625,6 +627,7 @@
       "aiCleanup": "AI Cleanup",
       "aiMasks": "AI Masks",
       "lensBlurDepth": "Lens Blur Depth",
+      "refreshAll": "Refresh All",
       "title": "AI Edit Status",
       "upToDate": "Up to date"
     },
@@ -1453,9 +1456,11 @@
       "objectSelect": "Objects",
       "others": "Inne",
       "peopleSkin": "People (Skin)",
+      "petEye": "Pet Eye",
       "quickErase": "Szybkie wymazanie",
       "quickEraser": "Szybka gumka",
       "radial": "Radialny",
+      "redEye": "Red Eye",
       "reduceReflection": "Osłab odbicie",
       "removeLine": "Usuń linię",
       "sky": "Niebo",
@@ -1702,8 +1707,17 @@
       "titleSingle": "Odszum obraz"
     },
     "hdr": {
+      "autoAlign": "Auto Align",
+      "autoTone": "Auto Tone",
       "cancel": "Anuluj",
       "close": "Zamknij",
+      "deghostAmount": "Deghost Amount",
+      "deghostLevels": {
+        "high": "High",
+        "low": "Low",
+        "medium": "Medium",
+        "none": "None"
+      },
       "description": "Połącz swoje zdjęcia w bracketingu w jeden obraz HDR.",
       "descriptionWithCount": "Połącz {{count}} ujęć z bracketingu w jeden obraz High Dynamic Range.",
       "descriptionWithCount_one": "Połącz {{count}} ujęcie z bracketingu w jeden obraz High Dynamic Range.",
@@ -1986,6 +2000,8 @@
       "zoomOutTooltip": "Oddal"
     },
     "panorama": {
+      "autoCrop": "Auto Crop",
+      "boundaryWarp": "Boundary Warp",
       "cancel": "Anuluj",
       "close": "Zamknij",
       "descCount": "Połącz {{count}} nakładających się obrazów w płynną panoramę.",
@@ -1995,8 +2011,15 @@
       "descCount_other": "Połącz {{count}} nakładających się obrazów w płynną panoramę.",
       "descGeneric": "Połącz swoje nakładające się obrazy w płynną panoramę.",
       "failed": "Składanie panoramy nie powiodło się",
+      "fillEdges": "Fill Edges",
       "initializing": "Inicjowanie...",
       "openInEditor": "Otwórz w edytorze",
+      "projection": "Projection",
+      "projections": {
+        "cylindrical": "Cylindrical",
+        "perspective": "Perspective",
+        "spherical": "Spherical"
+      },
       "retry": "Spróbuj ponownie",
       "save": "Zapisz",
       "savedSuccess": "Panorama zapisana pomyślnie!",
@@ -2031,6 +2054,7 @@
     },
     "transform": {
       "amount": "Ilość",
+      "anamorphicDesqueeze": "Anamorphic Desqueeze",
       "apply": "Zastosuj",
       "aspect": "Proporcja",
       "cancel": "Anuluj",
