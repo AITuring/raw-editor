@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "task": "2B.23 xiagui D4 -> D5 (cross-version rule)",
+  "date": "2026-12-09",
+  "dataset": "xiagui",
+  "inputs": "48 NEF, full, scale=1",
+  "inputs_sha256": "246f50171bbf4d94f74433f56709117e161ffa46f1878f45e8196aece6ee3971",
+  "binary": [
+    {
+      "label": "2B20-median-quadrants-r1",
+      "sha256": "ef2ffdeb1f98b5c72e92411f6bfec1bae648eebed3af89b8541ff4da08bc106a",
+      "commit": "bb75fbf2"
+    },
+    {
+      "label": "2B26-cross-magnification-r1",
+      "sha256": "7f508907947dc44be21cbc104a7e806dacf70cf44e6c34d49c47e0e97b15ea05",
+      "commit": "b3b1f62a",
+      "note": "stack code of v1 after 2B.26 (728a483c); later v1 lint commits are behavior-equivalent"
+    }
+  ],
+  "d3": "quality_accepted: QG pass, closure converged 1.93 px, tone max 0.318",
+  "d4": {
+    "review_batch": "R20261206-3",
+    "package": "output/acceptance/2B.21/xiagui-xiagui-s1-weekend-r1/review-d4/",
+    "user_reply": "这三套可以",
+    "date": "2026-12-06",
+    "accepted_known_defect": "mosaic-like blocks in the left-edge glass reflection band (y~4060-4450, x~2040-2790), outside the painting"
+  },
+  "d5": {
+    "rule": "user-approved 2026-12-07 (\"算！\"): a D4-passed output reproduced byte-for-byte by a newer build counts as D5 for that build; the 2B.20 same-binary r2 was cancelled in favor of the v1 run",
+    "runs": [
+      {
+        "run": "output/acceptance/2B.21/xiagui-xiagui-s1-weekend-r1",
+        "binary": "2B20-median-quadrants-r1",
+        "sha256": "32d5bc127df7440acdbab68d96fa60c2f4f21b1fc8ce68d4e20c2007b2690f13",
+        "peak_rss_bytes": 11219927040,
+        "wall_minutes": 234
+      },
+      {
+        "run": "output/acceptance/2B.29/xiagui-xiagui-s1-v1-r1",
+        "binary": "2B26-cross-magnification-r1",
+        "sha256": "32d5bc127df7440acdbab68d96fa60c2f4f21b1fc8ce68d4e20c2007b2690f13",
+        "peak_rss_bytes": 11398201344,
+        "wall_minutes": 230
+      }
+    ],
+    "independent_sha_check": "shasum -a 256 on both TIFFs, 2026-12-09",
+    "memory_gate": "peak 10.62 GiB < 24 GiB"
+  },
+  "level": "D5",
+  "covers_v1": "yes",
+  "not_covered": "No second run of the same frozen binary; byte equality across two different builds is the evidence under the user's rule."
+}

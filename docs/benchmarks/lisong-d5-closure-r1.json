@@ -39,6 +39,6 @@
     "regression_protection": "frozen binary 2B20-median-quadrants-r1; medium tier 5/5 with unchanged TIFFs; quick tier failed only on cargo fmt/check of the main checkout (third-party uncommitted edits)"
   },
   "level": "D5",
-  "covers_v1": "pending: v1 now includes 2B.26 (728a483c). Under the user's 2026-12-07 rule, one v1 run (lisong-s1-v1-r1, queued) whose TIFF equals d6ea9761... extends this D5 to v1.",
-  "not_covered": "D5 applies to this frozen binary and these inputs until the v1 run matches."
+  "covers_v1": "yes: v1 run output/acceptance/2B.28/lisong-lisong-s1-v1-r1 (2B26-cross-magnification-r1) TIFF d6ea97615baec43e26fac784a1f14f07e3d3e1efcc09062003d7f20a5d3dc32d, independent shasum 2026-12-09",
+  "not_covered": "D5 applies to these inputs and to both builds listed."
 }
