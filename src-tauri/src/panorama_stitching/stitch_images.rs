@@ -612,11 +612,8 @@ fn stitch_images_attempt<R: Runtime>(
             .and_then(|value| value.trim().parse::<u64>().ok());
         #[cfg(not(test))]
         let configured_threshold: Option<u64> = None;
-        let threshold = resources::resolve_memory_threshold(
-            physical_memory_bytes,
-            configured_threshold,
-            false,
-        );
+        let threshold =
+            resources::resolve_memory_threshold(physical_memory_bytes, configured_threshold, false);
         let pid = sysinfo::get_current_pid().ok();
         let sampler = resources::RssSampler::start(threshold.bytes, move || {
             let Some(pid) = pid else {
