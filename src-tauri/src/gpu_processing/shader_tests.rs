@@ -200,7 +200,8 @@ fn hdr_gain_uses_linear_headroom_and_v3_keeps_legacy_rendering_opt_in() {
     let (width, height) = (12, 4);
     let source = DynamicImage::ImageRgb32F(Rgb32FImage::from_fn(width, height, |x, _| {
         let value = match x {
-            0..=2 => 0.18,
+            0 => 0.0,
+            1..=2 => 0.18,
             3..=5 => 0.95,
             6..=8 => 1.5,
             _ => 4.0,
@@ -228,13 +229,14 @@ fn hdr_gain_uses_linear_headroom_and_v3_keeps_legacy_rendering_opt_in() {
     );
     let view = texture.create_view(&Default::default());
     let processor = GpuProcessor::new(context, width, height, false).unwrap();
-    let render = |version, exposure, hdr_mode| {
+    let render = |version, exposure, hdr_mode, clipping| {
         let mut adjustments = crate::image_processing::get_all_adjustments_from_json(
             &serde_json::json!({"processVersion": version, "exposure": exposure}),
             true,
             None,
         );
         adjustments.global.hdr_mode = hdr_mode;
+        adjustments.global.show_clipping = clipping;
         processor
             .run(
                 &view,
@@ -252,9 +254,9 @@ fn hdr_gain_uses_linear_headroom_and_v3_keeps_legacy_rendering_opt_in() {
             .0
     };
 
-    let legacy = render(2, 0.0, 0);
-    assert_eq!(legacy, render(1, 0.0, 0));
-    let revised = render(3, 0.0, 0);
+    let legacy = render(2, 0.0, 0, 0);
+    assert_eq!(legacy, render(1, 0.0, 0, 0));
+    let revised = render(3, 0.0, 0, 0);
     assert_eq!(&legacy[0..4], &revised[0..4]);
     assert!(
         revised[16] < legacy[16] && revised[16] < revised[44] && revised[44] < legacy[44],
@@ -262,15 +264,22 @@ fn hdr_gain_uses_linear_headroom_and_v3_keeps_legacy_rendering_opt_in() {
         [legacy[16], legacy[44]],
         [revised[16], revised[44]]
     );
-    let gain = render(2, 0.0, 2);
-    assert_eq!(gain[0], 0, "diffuse SDR pixel should have no HDR gain");
+    let shadows = render(2, 0.0, 0, 1);
+    let highlights = render(2, 0.0, 0, 2);
+    assert!(shadows[2] >= 254 && shadows[0] <= 1 && shadows[1] <= 1);
+    assert_eq!(&shadows[44..48], &legacy[44..48]);
+    assert_eq!(&highlights[0..4], &legacy[0..4]);
+    assert!(highlights[44] >= 254 && highlights[45] <= 1 && highlights[46] <= 1);
+
+    let gain = render(2, 0.0, 2, 0);
+    assert_eq!(gain[4], 0, "diffuse SDR pixel should have no HDR gain");
     assert!(
         gain[28] > 0 && gain[44] > gain[28],
         "expected increasing HDR gain, got {:?}",
         [gain[0], gain[28], gain[44]]
     );
     assert_eq!(
-        render(2, -4.0, 2)[44],
+        render(2, -4.0, 2, 0)[44],
         0,
         "exposure must change the gain map"
     );

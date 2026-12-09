@@ -99,6 +99,7 @@
       "wbPickerTooltip": "White Balance Picker",
       "wbPickerWgpuDisabled": "WB Picker: Disable WGPU in Settings.",
       "whiteBalance": "White Balance",
+      "whiteBalanceAsShotHint": "Use the photo’s original white balance.",
       "whiteBalanceModes": {
         "asShot": "As Shot",
         "auto": "Auto",
@@ -460,6 +461,7 @@
         "revertToOpened": "Revert to Opened"
       },
       "basicMode": "Daily RAW · Basic non-AI mode",
+      "profileOptions": "Profile options",
       "sections": {
         "basic": "Basic",
         "calibration": "Calibration",
@@ -969,11 +971,13 @@
     },
     "toolbar": {
       "switchToVariant": "Switch to {{label}}",
+      "tools": "Editing tools",
       "tooltips": {
         "aperture": "Aperture",
         "backToLibrary": "Back to Library",
         "focalLength": "Focal Length",
         "fullscreen": "Toggle Fullscreen (F)",
+        "history": "Edit history",
         "iso": "ISO",
         "redo": "Redo (Ctrl+Y) or History (Right-click)",
         "showEdited": "Show Edited (B)",
@@ -2472,6 +2476,7 @@
   },
   "ui": {
     "bottomBar": {
+      "adjustmentSettings": "Adjustment Settings",
       "imagesSelected": "{{current}} of {{total}} images selected",
       "matchExposure": "Match Exposure",
       "matchExposureFailed": "Failed to match exposure",
@@ -2479,6 +2484,7 @@
       "matchExposureSkipped": "Matched {{total}} photo(s). Skipped {{skipped}} without exposure metadata.",
       "matchExposureSuccess": "Matched exposure on {{total}} photo(s)",
       "navigator": "Navigator",
+      "original": "Original",
       "syncSettings": "Sync",
       "syncSuccess": "Synced settings to {{total}} photos",
       "tooltips": {

@@ -1,3 +1,5 @@
+import type { Crop } from 'react-image-crop';
+import { cropToPixels, getOrientedDimensions } from '../../utils/cropUtils';
 import type {
   ExportBitDepth,
   ExportMetadataOverrides,
@@ -11,6 +13,7 @@ export interface ExportDialogSource {
   detailPreviewSrc?: string | null;
   fileName: string;
   height: number;
+  id?: string;
   previewSrc: string;
   width: number;
 }
@@ -52,6 +55,28 @@ export const EXPORT_DIALOG_FORMATS: ReadonlyArray<{
   { id: 'png', label: 'PNG', extensions: ['png'] },
   { id: 'tiff', label: 'TIFF', extensions: ['tif', 'tiff'] },
 ];
+
+export function getEditorExportDimensions(
+  imageWidth: number,
+  imageHeight: number,
+  orientationSteps: number,
+  crop?: Crop | null,
+): { width: number; height: number } {
+  const oriented = getOrientedDimensions(imageWidth, imageHeight, orientationSteps);
+  const full = {
+    width: Math.max(1, Math.round(oriented.width) || 1),
+    height: Math.max(1, Math.round(oriented.height) || 1),
+  };
+  if (!crop || ![crop.x, crop.y, crop.width, crop.height].every(Number.isFinite)) return full;
+
+  // The native encoder rounds the crop before clipping it to the rotated image.
+  const { x, y, width, height } = cropToPixels(crop, full.width, full.height);
+  const left = Math.max(0, Math.round(x));
+  const top = Math.max(0, Math.round(y));
+  const croppedWidth = Math.min(Math.round(width), full.width - left);
+  const croppedHeight = Math.min(Math.round(height), full.height - top);
+  return croppedWidth > 0 && croppedHeight > 0 ? { width: croppedWidth, height: croppedHeight } : full;
+}
 
 export const supports16BitExport = (format: ExportDialogFormat): boolean => format === 'png' || format === 'tiff';
 
@@ -227,7 +252,7 @@ export const buildBackendExportSettings = (
   };
 };
 
-const readMetadataText = (metadata: Record<string, unknown> | null | undefined, aliases: string[]): string => {
+const readMetadataText = (metadata: Record<string, unknown> | null | undefined, aliases: readonly string[]): string => {
   if (!metadata) return '';
   const entries = Object.entries(metadata);
   for (const alias of aliases) {
@@ -237,16 +262,20 @@ const readMetadataText = (metadata: Record<string, unknown> | null | undefined, 
   return '';
 };
 
+export const readExportMetadataFields = (metadata?: Record<string, unknown> | null) => ({
+  artist: readMetadataText(metadata, METADATA_FIELD_ALIASES.artist),
+  contact: readMetadataText(metadata, METADATA_FIELD_ALIASES.contact),
+  copyright: readMetadataText(metadata, METADATA_FIELD_ALIASES.copyright),
+  description: readMetadataText(metadata, METADATA_FIELD_ALIASES.description),
+});
+
 export const createInitialExportDialogSettings = (
   source: Pick<ExportDialogSource, 'height' | 'width'>,
   initialFormat: ExportDialogFormat,
   metadata?: Record<string, unknown> | null,
 ): ExportDialogSettings => ({
-  artist: readMetadataText(metadata, ['Artist', 'Creator', 'Author']),
+  ...readExportMetadataFields(metadata),
   bitDepth: initialFormat === 'jpeg' ? 8 : 16,
-  contact: readMetadataText(metadata, ['Contact', 'OwnerName']),
-  copyright: readMetadataText(metadata, ['Copyright']),
-  description: readMetadataText(metadata, ['ImageDescription', 'Description', 'Caption']),
   embedColorProfile: true,
   format: initialFormat,
   jpegQuality: 95,

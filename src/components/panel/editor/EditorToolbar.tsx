@@ -1,5 +1,5 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Columns2, Eye, EyeOff, Loader2, Maximize, Redo, Sun, Undo } from 'lucide-react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, History, Loader2, Maximize, Redo, Undo } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 
@@ -7,7 +7,6 @@ import { useLibraryStore } from '../../../store/useLibraryStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { findGroupVariants, getVariantLabel } from '../../../utils/imageGrouping';
 import { GroupingMode, SelectedImage } from '../../ui/AppProperties';
-import { useUIStore } from '../../../store/useUIStore';
 
 interface EditorToolbarProps {
   adjustmentsHistory: any[];
@@ -21,12 +20,8 @@ interface EditorToolbarProps {
   onImageSelect?(path: string, event?: any): void;
   onRedo(): void;
   onToggleFullScreen(): void;
-  onToggleShowOriginal(): void;
-  onToggleSplitCompare(): void;
   onUndo(): void;
   selectedImage: SelectedImage;
-  showOriginal: boolean;
-  splitCompare: boolean;
 }
 
 const EditorToolbar = memo(
@@ -42,16 +37,15 @@ const EditorToolbar = memo(
     onImageSelect,
     onRedo,
     onToggleFullScreen,
-    onToggleShowOriginal,
-    onToggleSplitCompare,
     onUndo,
     selectedImage,
-    showOriginal,
-    splitCompare,
   }: EditorToolbarProps) => {
     const { t } = useTranslation();
-    const [isHistoryVisible, setIsHistoryVisible] = useState(false);
+    const [historyPath, setHistoryPath] = useState<string | null>(null);
+    const isHistoryVisible = historyPath === selectedImage.path && adjustmentsHistory.length > 1;
     const historyContainerRef = useRef<HTMLDivElement>(null);
+    const historyButtonRef = useRef<HTMLButtonElement>(null);
+    const historyPopoverId = useId();
 
     const imageList = useLibraryStore((state) => state.imageList);
     const groupingMode: GroupingMode = useSettingsStore((state) => state.appSettings?.grouping) ?? 'off';
@@ -76,9 +70,13 @@ const EditorToolbar = memo(
     useEffect(() => {
       if (!isHistoryVisible) return;
 
+      const currentStep = historyContainerRef.current?.querySelector<HTMLButtonElement>('[aria-current="step"]');
+      currentStep?.focus({ preventScroll: true });
+      currentStep?.scrollIntoView({ block: 'nearest' });
+
       const handlePointerDown = (event: MouseEvent) => {
         if (!historyContainerRef.current?.contains(event.target as Node)) {
-          setIsHistoryVisible(false);
+          setHistoryPath(null);
         }
       };
 
@@ -89,7 +87,7 @@ const EditorToolbar = memo(
     const toggleHistory = (event: React.MouseEvent) => {
       event.preventDefault();
       if (adjustmentsHistory.length > 1) {
-        setIsHistoryVisible((visible) => !visible);
+        setHistoryPath((path) => (path === selectedImage.path ? null : selectedImage.path));
       }
     };
 
@@ -147,8 +145,18 @@ const EditorToolbar = memo(
           </div>
         )}
 
-        <div className="editor-command-group ml-auto" ref={historyContainerRef}>
-          <div className="relative flex items-center gap-0.5">
+        <div className="editor-command-group ml-auto">
+          <div
+            className="relative flex items-center gap-0.5"
+            onKeyDown={(event) => {
+              if (isHistoryVisible && event.key === 'Escape') {
+                event.stopPropagation();
+                setHistoryPath(null);
+                historyButtonRef.current?.focus();
+              }
+            }}
+            ref={historyContainerRef}
+          >
             <button
               aria-label={t('editor.toolbar.tooltips.undo')}
               className="editor-command-button"
@@ -173,8 +181,27 @@ const EditorToolbar = memo(
               <Redo aria-hidden="true" size={16} strokeWidth={1.8} />
             </button>
 
+            <button
+              aria-label={t('editor.toolbar.tooltips.history')}
+              aria-controls={isHistoryVisible ? historyPopoverId : undefined}
+              aria-expanded={isHistoryVisible}
+              className={clsx('editor-command-button', isHistoryVisible && 'is-active')}
+              data-tooltip={t('editor.toolbar.tooltips.history')}
+              disabled={adjustmentsHistory.length <= 1}
+              onClick={toggleHistory}
+              ref={historyButtonRef}
+              type="button"
+            >
+              <History aria-hidden="true" size={16} strokeWidth={1.8} />
+            </button>
+
             {isHistoryVisible && (
-              <div className="editor-history-popover" role="menu">
+              <div
+                aria-label={t('editor.toolbar.tooltips.history')}
+                className="editor-history-popover"
+                id={historyPopoverId}
+                role="group"
+              >
                 {adjustmentsHistory.map((_, index) => {
                   const isCurrent = index === adjustmentsHistoryIndex;
                   const isFuture = index > adjustmentsHistoryIndex;
@@ -185,9 +212,9 @@ const EditorToolbar = memo(
                       key={index}
                       onClick={() => {
                         goToAdjustmentsHistoryIndex(index);
-                        setIsHistoryVisible(false);
+                        setHistoryPath(null);
+                        historyButtonRef.current?.focus();
                       }}
-                      role="menuitem"
                       type="button"
                     >
                       <span>{t('editor.adjustments.title')}</span>
@@ -201,45 +228,6 @@ const EditorToolbar = memo(
 
           <span aria-hidden="true" className="editor-command-divider" />
 
-          <button
-            aria-label={
-              showOriginal ? t('editor.toolbar.tooltips.showEdited') : t('editor.toolbar.tooltips.showOriginal')
-            }
-            aria-pressed={showOriginal}
-            className={clsx('editor-command-button', showOriginal && 'is-active')}
-            data-tooltip={
-              showOriginal ? t('editor.toolbar.tooltips.showEdited') : t('editor.toolbar.tooltips.showOriginal')
-            }
-            onClick={onToggleShowOriginal}
-            type="button"
-          >
-            {showOriginal ? (
-              <EyeOff aria-hidden="true" size={17} strokeWidth={1.8} />
-            ) : (
-              <Eye aria-hidden="true" size={17} strokeWidth={1.8} />
-            )}
-          </button>
-          <button
-            aria-label={t('editor.toolbar.tooltips.splitCompare')}
-            aria-pressed={splitCompare}
-            className={clsx('editor-command-button', splitCompare && 'is-active')}
-            data-tooltip={t('editor.toolbar.tooltips.splitCompare')}
-            onClick={onToggleSplitCompare}
-            type="button"
-          >
-            <Columns2 aria-hidden="true" size={16} strokeWidth={1.8} />
-          </button>
-          {!isAndroid && (
-            <button
-              aria-label={t('brightnessTool.open', { defaultValue: '打开区域亮度工具' })}
-              className="editor-command-button"
-              data-tooltip={t('brightnessTool.open', { defaultValue: '打开区域亮度工具' })}
-              onClick={() => useUIStore.getState().setUI({ activeView: 'brightness-tool' })}
-              type="button"
-            >
-              <Sun aria-hidden="true" size={16} strokeWidth={1.8} />
-            </button>
-          )}
           <button
             aria-label={t('editor.toolbar.tooltips.fullscreen')}
             className="editor-command-button"

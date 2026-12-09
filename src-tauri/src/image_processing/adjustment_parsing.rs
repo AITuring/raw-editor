@@ -444,9 +444,12 @@ pub(super) fn get_global_adjustments_from_json(
             0.0
         },
         show_clipping: if js_adjustments["showClipping"].as_bool().unwrap_or(false) {
-            1
+            3
         } else {
-            0
+            let warnings = &js_adjustments["clippingWarnings"];
+            let shadows = u32::from(warnings["shadows"].as_bool() == Some(true));
+            let highlights = u32::from(warnings["highlights"].as_bool() == Some(true));
+            shadows | (highlights << 1)
         },
         is_raw_image: if is_raw { 1 } else { 0 },
         _pad_ca1: 0.0,
@@ -880,5 +883,35 @@ mod point_color_tests {
         assert!((swatch.sat_shift - 0.25).abs() < 1.0e-4);
         assert!((swatch.lum_shift + 0.15).abs() < 1.0e-4);
         assert!((swatch.enabled - 1.0).abs() < 1.0e-4);
+    }
+}
+
+#[cfg(test)]
+mod clipping_warning_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn clipping_warnings_support_legacy_both_and_independent_channels() {
+        for (payload, expected) in [
+            (json!({}), 0),
+            (json!({"showClipping": true}), 3),
+            (json!({"clippingWarnings": {"shadows": true}}), 1),
+            (json!({"clippingWarnings": {"highlights": true}}), 2),
+            (
+                json!({"showClipping": true, "clippingWarnings": {"shadows": false}}),
+                3,
+            ),
+        ] {
+            assert_eq!(
+                get_all_adjustments_from_json(&payload, true, None)
+                    .global
+                    .show_clipping,
+                expected
+            );
+            assert!(!crate::image_processing::is_image_edited(
+                &payload, true, None
+            ));
+        }
     }
 }

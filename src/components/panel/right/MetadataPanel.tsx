@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Check, ChevronDown, ChevronRight, Plus, Star, Tag, X, User } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Invokes } from '../../ui/AppProperties';
 import { COLOR_LABELS, Color } from '../../../utils/adjustments';
-import { formatExposureTime } from '../../../utils/exifFormatting';
+import { formatExifAperture, formatExifFocalLength, formatExposureTime } from '../../../utils/exifFormatting';
 import Text from '../../ui/Text';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
 import { IconAperture, IconShutter, IconIso, IconFocalLength, IconLens } from '../editor/ExifIcons';
@@ -94,8 +94,15 @@ function MetadataItem({ label, value }: MetaDataItemProps) {
       >
         {label}
       </Text>
-      <div
-        className="grid cursor-pointer text-right min-w-0 flex-1"
+      <button
+        aria-label={`${t('editor.metadata.copy')} · ${label}`}
+        className="grid min-w-0 flex-1 cursor-pointer rounded-sm text-right focus-visible:outline focus-visible:outline-accent"
+        type="button"
+        onFocus={() => setIsHovered(true)}
+        onBlur={() => {
+          setIsHovered(false);
+          setCopied(false);
+        }}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => {
           setIsHovered(false);
@@ -105,6 +112,7 @@ function MetadataItem({ label, value }: MetaDataItemProps) {
         data-tooltip={strValue.length > 500 ? strValue.slice(0, 500) + '...' : strValue}
       >
         <Text
+          as="span"
           variant={TextVariants.small}
           color={TextColors.primary}
           className={clsx(
@@ -123,7 +131,7 @@ function MetadataItem({ label, value }: MetaDataItemProps) {
         >
           {copied ? t('editor.metadata.copied') : t('editor.metadata.copy')}
         </span>
-      </div>
+      </button>
     </div>
   );
 }
@@ -138,14 +146,28 @@ function EditableMetadataItem({ label, value, onSave }: EditableMetadataItemProp
   const { t } = useTranslation();
   const [isEditing, setIsEditing] = useState(false);
   const [localValue, setLocalValue] = useState(value || '');
+  const cancelOnBlur = useRef(false);
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreEditFocus = useRef(false);
 
   useEffect(() => {
     setLocalValue(value || '');
     setIsEditing(false);
   }, [value]);
 
+  useEffect(() => {
+    if (!isEditing && restoreEditFocus.current) {
+      restoreEditFocus.current = false;
+      editButtonRef.current?.focus({ preventScroll: true });
+    }
+  }, [isEditing]);
+
   const handleSave = () => {
     setIsEditing(false);
+    if (cancelOnBlur.current) {
+      cancelOnBlur.current = false;
+      return;
+    }
     const trimmedLocal = localValue.trim();
     const trimmedProp = (value || '').trim();
     if (trimmedLocal !== trimmedProp) {
@@ -153,12 +175,14 @@ function EditableMetadataItem({ label, value, onSave }: EditableMetadataItemProp
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') handleSave();
-    if (e.key === 'Escape') {
-      setLocalValue(value || '');
-      setIsEditing(false);
-    }
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    restoreEditFocus.current = true;
+    cancelOnBlur.current = event.key === 'Escape';
+    if (cancelOnBlur.current) setLocalValue(value || '');
+    event.currentTarget.blur();
   };
 
   return (
@@ -175,6 +199,7 @@ function EditableMetadataItem({ label, value, onSave }: EditableMetadataItemProp
       <div className="w-[55%] shrink-0">
         {isEditing ? (
           <input
+            aria-label={label}
             autoFocus
             type="text"
             value={localValue}
@@ -184,13 +209,16 @@ function EditableMetadataItem({ label, value, onSave }: EditableMetadataItemProp
             className="bg-bg-secondary border border-accent rounded-sm px-2 py-0.5 text-xs text-text-primary text-right outline-hidden w-full shadow-sm focus:ring-1 focus:ring-accent/30"
           />
         ) : (
-          <div
+          <button
+            aria-label={value ? `${label} · ${value}` : label}
             onClick={() => setIsEditing(true)}
-            className="text-xs px-2 py-0.5 min-h-[24px] flex items-center justify-end rounded-sm cursor-text border transition-colors text-right truncate w-full text-text-primary bg-bg-secondary/40 border-surface/50 hover:bg-bg-secondary/80 hover:border-text-tertiary/40"
+            ref={editButtonRef}
+            className="min-h-6 w-full truncate rounded-sm bg-bg-secondary/40 px-2 py-0.5 text-right text-xs text-text-primary transition-colors hover:bg-bg-secondary/80 focus-visible:outline focus-visible:outline-accent"
             data-tooltip={value ? t('editor.metadata.clickToEdit') : t('editor.metadata.emptyClickToAdd')}
+            type="button"
           >
-            {value}
-          </div>
+            {value || '—'}
+          </button>
         )}
       </div>
     </div>
@@ -206,10 +234,7 @@ const EDITABLE_FIELDS = [
 
 const KEY_CAMERA_SETTINGS_MAP: CameraSettings = {
   FNumber: {
-    format: (value: unknown) => {
-      const fStr = String(value);
-      return fStr.toLowerCase().startsWith('f') ? fStr : `f/${fStr}`;
-    },
+    format: formatExifAperture,
     label: 'Aperture',
   },
   ExposureTime: {
@@ -221,7 +246,7 @@ const KEY_CAMERA_SETTINGS_MAP: CameraSettings = {
     label: 'ISO',
   },
   FocalLengthIn35mmFilm: {
-    format: (value: unknown) => (String(value).endsWith('mm') ? String(value) : `${value} mm`),
+    format: formatExifFocalLength,
     label: 'Focal Length',
   },
   LensModel: {
@@ -250,13 +275,19 @@ export default function MetadataPanel() {
   const liveThumbnailUrl = selectedImage ? thumbnails[selectedImage.path] : undefined;
 
   const targetPaths = multiSelectedPaths?.length > 0 ? multiSelectedPaths : selectedImage ? [selectedImage.path] : [];
+  const metadataSelectionKey = JSON.stringify([selectedImage?.path, ...[...targetPaths].sort()]);
 
   const { cameraGridSettings, lensSetting, gpsData, otherExifEntries } = useMemo(() => {
     const exif = selectedImage?.exif || {};
 
     const cameraGridKeys = ['ExposureTime', 'FNumber', 'PhotographicSensitivity', 'FocalLengthIn35mmFilm'];
     const cameraGridSettings = cameraGridKeys.map((key) => {
-      const value = exif[key];
+      const value =
+        key === 'PhotographicSensitivity'
+          ? exif.PhotographicSensitivity ?? exif.ISOSpeed
+          : key === 'FocalLengthIn35mmFilm'
+            ? exif.FocalLength ?? exif.FocalLengthIn35mmFilm
+            : exif[key];
       const hasValue = value !== undefined && value !== null && value !== '';
 
       const translatedLabel =
@@ -282,7 +313,7 @@ export default function MetadataPanel() {
       };
     });
 
-    const lensValue = exif['LensModel'];
+    const lensValue = exif.LensModel || exif.LensSpecification;
     const hasLensValue = lensValue !== undefined && lensValue !== null && lensValue !== '';
     const lensSetting = {
       key: 'LensModel',
@@ -532,12 +563,12 @@ export default function MetadataPanel() {
                     >
                       <div className="flex flex-col gap-0.5 border-t border-border-color px-2 pb-3 pt-2">
                         {EDITABLE_FIELDS.map((field) => {
-                          const rawValue = (selectedImage?.exif?.[field.key] as string) || '';
+                          const rawValue = String(selectedImage?.exif?.[field.key] ?? '');
                           const cleanValue = rawValue.replace(/^"|"$/g, '').trim();
                           const displayValue = cleanValue.toLowerCase() === 'default' ? '' : cleanValue;
                           return (
                             <EditableMetadataItem
-                              key={field.key}
+                              key={`${metadataSelectionKey}:${field.key}`}
                               label={t(`editor.metadata.fields.${field.label}` as never) as string}
                               value={displayValue}
                               onSave={(newVal) => {
@@ -597,9 +628,12 @@ export default function MetadataPanel() {
                           <div className="flex items-center gap-2">
                             {[1, 2, 3, 4, 5].map((star) => (
                               <button
+                                aria-label={t('ui.bottomBar.tooltips.rateStars', { count: star })}
+                                aria-pressed={rating === star}
                                 key={star}
-                                onClick={() => handleRate(star, targetPaths)}
-                                className="focus:outline-hidden transition-transform active:scale-95 hover:scale-110"
+                                onClick={() => handleRate(rating === star ? 0 : star, targetPaths)}
+                                className="rounded-sm transition-transform active:scale-95 hover:scale-110 focus-visible:outline focus-visible:outline-accent"
+                                type="button"
                               >
                                 <Star
                                   size={20}
@@ -625,7 +659,10 @@ export default function MetadataPanel() {
                           </Text>
                           <div className="flex flex-wrap gap-2">
                             <button
+                              aria-label={t('editor.metadata.organization.none')}
+                              aria-pressed={currentColor === null}
                               onClick={() => handleSetColorLabel(null, targetPaths)}
+                              type="button"
                               className={clsx(
                                 'flex h-5 w-5 items-center justify-center rounded-full transition-[box-shadow,opacity,transform] duration-150 hover:scale-110',
                                 currentColor === null
@@ -647,7 +684,10 @@ export default function MetadataPanel() {
                                     : 'hover:ring-2 hover:ring-white/20',
                                 )}
                                 style={{ backgroundColor: color.color }}
-                                data-tooltip={color.name}
+                                aria-label={t(`contextMenus.colors.${color.name}` as never)}
+                                aria-pressed={currentColor === color.name}
+                                data-tooltip={t(`contextMenus.colors.${color.name}` as never)}
+                                type="button"
                               >
                                 {currentColor === color.name && <Check size={12} className="text-black/50 mx-auto" />}
                               </button>
@@ -667,13 +707,15 @@ export default function MetadataPanel() {
                             <AnimatePresence>
                               {currentTags.length > 0 ? (
                                 currentTags.map((tagItem) => (
-                                  <motion.div
+                                  <motion.button
+                                    aria-label={t('contextMenus.tagging.removeTooltip', { tag: tagItem.tag })}
+                                    type="button"
                                     key={tagItem.tag}
                                     layout
                                     initial={{ opacity: 0, scale: 0.8 }}
                                     animate={{ opacity: 1, scale: 1 }}
                                     exit={{ opacity: 0, scale: 0.8 }}
-                                    className="group flex cursor-pointer items-center gap-1 rounded-md border border-border-color bg-bg-primary px-2 py-1 transition-colors hover:border-text-tertiary/50"
+                                    className="group flex max-w-full cursor-pointer items-center gap-1 rounded-md bg-bg-primary px-2 py-1 transition-colors hover:bg-card-active focus-visible:outline focus-visible:outline-accent"
                                     onClick={() => handleRemoveTag(tagItem)}
                                   >
                                     <Text
@@ -684,8 +726,8 @@ export default function MetadataPanel() {
                                     >
                                       {tagItem.tag}
                                     </Text>
-                                    <X size={10} className="opacity-50 group-hover:opacity-100" />
-                                  </motion.div>
+                                    <X aria-hidden="true" size={10} className="shrink-0 opacity-50 group-hover:opacity-100" />
+                                  </motion.button>
                                 ))
                               ) : (
                                 <Text variant={TextVariants.small} className="italic text-text-secondary">
@@ -702,6 +744,7 @@ export default function MetadataPanel() {
                             )}
                           >
                             <input
+                              aria-label={t('contextMenus.tagging.addTagTooltip')}
                               type="text"
                               value={tagInputValue}
                               onChange={(e) => setTagInputValue(e.target.value)}
@@ -712,8 +755,10 @@ export default function MetadataPanel() {
                               className="bg-transparent border-none outline-hidden text-xs w-full text-text-primary placeholder-text-tertiary"
                             />
                             <button
+                              aria-label={t('contextMenus.tagging.addTagTooltip')}
                               onClick={() => handleAddTag(tagInputValue)}
                               disabled={!tagInputValue.trim()}
+                              type="button"
                               className="text-text-secondary hover:text-accent disabled:opacity-30 transition-colors"
                             >
                               <Plus size={14} />

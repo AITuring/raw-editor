@@ -51,10 +51,10 @@ export function NewMaskDropZone({ isOver }: { isOver: boolean }) {
 
 export function DraggableGridItem({ maskType, onClick, onRightClick, isDraggable, activeMaskContainerId }: any) {
   const { t } = useTranslation();
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+  const { listeners, setNodeRef, isDragging } = useDraggable({
     id: `create-${maskType.id || maskType.type}`,
     data: { type: 'Creation', maskType: maskType.type },
-    disabled: !isDraggable,
+    disabled: !isDraggable || maskType.disabled,
   });
 
   const tooltip = maskType.disabled
@@ -66,10 +66,11 @@ export function DraggableGridItem({ maskType, onClick, onRightClick, isDraggable
         : t('editor.masks.tooltips.createNew', { name: getMaskTypeName(maskType) });
 
   return (
-    <motion.div
+    <motion.button
       ref={setNodeRef}
       {...listeners}
-      {...attributes}
+      type="button"
+      disabled={maskType.disabled}
       onClick={onClick}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -79,7 +80,7 @@ export function DraggableGridItem({ maskType, onClick, onRightClick, isDraggable
         if (event.button !== 2) return;
         onRightClick(event);
       }}
-      className={`bg-surface text-text-primary rounded-lg p-2 flex flex-col items-center justify-center gap-2 aspect-square transition-colors
+      className={`bg-surface text-text-primary rounded-lg p-2 flex flex-col items-center justify-center gap-2 aspect-square transition-colors focus-visible:outline focus-visible:outline-accent
                 ${maskType.disabled ? 'opacity-50 cursor-not-allowed' : 'hover:bg-card-active active:bg-accent/20'} ${isDragging ? 'opacity-50' : ''}`}
       data-tooltip={tooltip}
       whileTap={{ scale: 0.98 }}
@@ -89,6 +90,6 @@ export function DraggableGridItem({ maskType, onClick, onRightClick, isDraggable
       <Text as="span" variant={TextVariants.small} color={TextColors.primary}>
         {getMaskTypeName(maskType)}
       </Text>
-    </motion.div>
+    </motion.button>
   );
 }

@@ -53,6 +53,10 @@
     gap: 3px;
   }
 
+  .editor-command-group:last-child {
+    flex-shrink: 0;
+  }
+
   .editor-command-divider {
     display: block;
     width: 1px;
@@ -74,11 +78,9 @@
   }
 
   .editor-variant-switcher {
-    position: absolute;
-    left: 50%;
     display: flex;
     max-width: 38%;
-    transform: translateX(-50%);
+    min-width: 0;
     overflow: hidden;
     border: 0;
     border-radius: 3px;
@@ -138,6 +140,11 @@
 
   .editor-history-item:hover {
     background: var(--app-card-active);
+  }
+
+  .editor-history-item:focus-visible {
+    outline: 1px solid var(--app-accent);
+    outline-offset: -1px;
   }
 
   .editor-history-item.is-current {
@@ -362,6 +369,16 @@
     display: none;
   }
 
+  .editor-filmstrip-navigation {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--ui-space-1);
+    border-inline-end: 1px solid var(--ui-border-control);
+    padding-inline-end: var(--ui-space-1);
+  }
+
   .editor-status-bar {
     height: var(--ui-statusbar-height);
     align-items: center;
@@ -385,7 +402,7 @@
 
   .editor-status-bar.is-editor {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 12px;
   }
 
@@ -423,7 +440,7 @@
 
   .editor-rating-group,
   .editor-copy-actions,
-  .editor-quick-filter {
+  .editor-dock-popover-trigger {
     flex-shrink: 0;
   }
 
@@ -491,27 +508,107 @@
     white-space: nowrap;
   }
 
-  .editor-status-center {
+  .editor-status-center,
+  .editor-status-trailing,
+  .editor-zoom-control {
     min-width: 0;
+    gap: 5px;
+  }
+
+  .editor-status-center {
     justify-content: center;
   }
 
   .editor-status-trailing {
-    min-width: 28px;
     justify-content: flex-end;
   }
 
+  .editor-status-icon-button.editor-dock-labeled-action,
+  .editor-dock-export {
+    display: inline-flex;
+    width: auto;
+    min-width: var(--ui-size-icon-hit);
+    align-items: center;
+    justify-content: center;
+    gap: var(--ui-space-1);
+    padding-inline: var(--ui-space-2);
+  }
+
+  .editor-dock-action-label {
+    max-width: 108px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .editor-dock-rating-select {
+    display: none;
+    flex-shrink: 0;
+    height: var(--ui-size-icon-hit);
+    border: 1px solid var(--ui-border-control);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-surface-tool-rest);
+    padding-inline: var(--ui-space-1);
+    color: var(--app-text-primary);
+    font: inherit;
+  }
+
+  .editor-dock-rating-select:focus-visible,
+  .editor-dock-menu-item:focus-visible {
+    outline: 1px solid var(--app-accent);
+    outline-offset: -1px;
+  }
+
+  .editor-dock-rating-select:disabled,
+  .editor-dock-menu-item:disabled {
+    opacity: 0.4;
+  }
+
   .editor-zoom-control {
-    width: 190px;
-    min-width: 0;
-    gap: 6px;
+    border-inline-start: 1px solid var(--ui-border-control);
+    padding-inline-start: var(--ui-space-1);
+  }
+
+  .editor-status-icon-button.editor-zoom-actual-button {
+    width: auto;
+    padding-inline: var(--ui-space-1);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .editor-dock-menu-group {
+    display: grid;
+    gap: var(--ui-space-0-5);
+  }
+
+  .editor-dock-menu-group + .editor-dock-menu-group {
+    margin-top: var(--ui-space-1);
+    border-top: 1px solid var(--ui-border-control);
+    padding-top: var(--ui-space-1);
+  }
+
+  .editor-dock-menu-item {
+    display: flex;
+    width: 100%;
+    min-height: var(--ui-size-icon-hit);
+    align-items: center;
+    gap: var(--ui-space-2);
+    border-radius: var(--ui-radius-control);
+    padding: var(--ui-space-1) var(--ui-space-2);
+    text-align: start;
+  }
+
+  .editor-dock-menu-item > :first-child {
+    flex-shrink: 0;
+  }
+
+  .editor-dock-menu-item:hover:not(:disabled) {
+    background: var(--app-card-active);
   }
 
   .editor-zoom-slider {
     position: relative;
     height: 28px;
-    min-width: 42px;
-    flex: 1;
+    width: clamp(42px, 9cqi, 100px);
   }
 
   .editor-zoom-slider-track {
@@ -580,6 +677,10 @@
   .editor-filter-popover {
     position: fixed;
     z-index: var(--ui-popover-z-index);
+    --editor-dock-popover-width: min(
+      var(--ui-filter-popover-width),
+      calc(100vw - var(--ui-floating-viewport-inset) * 2)
+    );
     width: var(--ui-filter-popover-width);
     max-height: min(var(--ui-filter-popover-max-height), calc(100dvh - (var(--ui-floating-viewport-inset) * 2)));
     overflow: auto;
@@ -736,6 +837,11 @@
     color: var(--app-button-text);
   }
 
+  .editor-footer-button.editor-dock-export {
+    color: color-mix(in srgb, var(--app-accent) 10%, black);
+    font-weight: 650;
+  }
+
   .editor-footer-button.is-primary:hover {
     background: color-mix(in srgb, var(--app-accent) 88%, white);
     box-shadow: var(--ui-shadow-button-hover);
@@ -746,52 +852,118 @@
     opacity: 0.4;
   }
 
-  @container (max-width: 980px) {
-    .editor-status-selection,
-    .editor-library-action-label {
+  @container (min-width: 851px) {
+    .editor-status-bar.is-editor {
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    }
+  }
+
+  @container (max-width: 850px) {
+    .editor-status-bar.is-editor {
+      gap: var(--ui-space-2);
+    }
+
+    .is-editor .editor-dock-popover-trigger .editor-dock-action-label {
       display: none;
     }
 
-    .editor-status-bar.is-editor {
-      gap: 8px;
+    .is-editor .editor-dock-popover-trigger .editor-dock-labeled-action {
+      padding-inline: 0;
+    }
+  }
+
+  @container (max-width: 720px) {
+    .is-editor .editor-status-selection-label {
+      max-width: 130px;
     }
 
-    .editor-zoom-control {
-      width: 154px;
+    .is-editor .editor-zoom-slider {
+      display: none;
     }
   }
 
   @container (max-width: 680px) {
-    .editor-zoom-fit-button,
-    .editor-copy-actions > :last-child {
+    .is-editor .editor-rating-group,
+    .is-editor .is-after-filter {
       display: none;
     }
 
-    .editor-zoom-control {
-      width: 116px;
+    .is-editor .editor-dock-rating-select {
+      display: block;
+    }
+  }
+
+  @container (max-width: 590px) {
+    .is-editor .editor-status-center .editor-dock-action-label {
+      display: none;
+    }
+
+    .is-editor .editor-status-center .editor-dock-labeled-action {
+      padding-inline: 0;
+    }
+  }
+
+  @container (max-width: 480px) {
+    .is-editor .editor-status-selection,
+    .is-editor .editor-zoom-value,
+    .is-editor .editor-dock-export .editor-dock-action-label {
+      display: none;
+    }
+  }
+
+  @container (max-width: 410px) {
+    .editor-status-bar.is-editor {
+      height: auto;
+      min-height: var(--ui-statusbar-height);
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--ui-space-1);
+      padding-block: var(--ui-space-1);
+    }
+
+    .is-editor .editor-status-trailing {
+      grid-column: 1 / -1;
+    }
+
+    .is-editor .editor-dock-export .editor-dock-action-label {
+      display: inline;
+    }
+  }
+
+  @container (max-width: 330px) {
+    .is-editor .editor-status-primary,
+    .is-editor .editor-status-center {
+      grid-column: 1 / -1;
+    }
+
+    .is-editor .editor-status-center {
+      justify-content: flex-start;
+    }
+  }
+
+  @container (max-width: 980px) {
+    .is-library .editor-status-selection,
+    .editor-library-action-label {
+      display: none;
+    }
+  }
+
+  @container (max-width: 680px) {
+    .is-library .editor-copy-actions > :last-child {
+      display: none;
     }
   }
 
   @container (max-width: 540px) {
-    .editor-copy-actions,
-    .editor-status-divider.is-after-rating,
-    .editor-status-divider.is-before-filter {
+    .is-library .editor-copy-actions,
+    .is-library .editor-status-divider.is-after-rating,
+    .is-library .editor-status-divider.is-before-filter {
       display: none;
-    }
-
-    .editor-status-bar.is-editor {
-      grid-template-columns: minmax(0, 1fr) 108px 28px;
-      gap: 6px;
     }
   }
 
   @container (max-width: 400px) {
-    .editor-rating-group {
+    .is-library .editor-rating-group {
       display: none;
-    }
-
-    .editor-zoom-control {
-      width: 100px;
     }
   }
 }

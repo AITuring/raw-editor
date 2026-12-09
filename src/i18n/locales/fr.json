@@ -99,6 +99,7 @@
       "wbPickerTooltip": "Pipette de balance des blancs",
       "wbPickerWgpuDisabled": "Pipette BB : Désactivez WGPU dans les paramètres.",
       "whiteBalance": "Balance des blancs",
+      "whiteBalanceAsShotHint": "Utilise la balance des blancs d’origine de la photo.",
       "whiteBalanceModes": {
         "asShot": "Réglage de prise de vue",
         "auto": "Automatique",
@@ -476,6 +477,7 @@
         "revertToOpened": "Revert to Opened"
       },
       "basicMode": "Daily RAW · Basic non-AI mode",
+      "profileOptions": "Options de profil",
       "sections": {
         "basic": "Basique",
         "calibration": "Étalonnage",
@@ -979,11 +981,13 @@
     },
     "toolbar": {
       "switchToVariant": "Switch to {{label}}",
+      "tools": "Outils de retouche",
       "tooltips": {
         "aperture": "Ouverture",
         "backToLibrary": "Retour à la bibliothèque",
         "focalLength": "Longueur focale",
         "fullscreen": "Basculer en plein écran (F)",
+        "history": "Historique des modifications",
         "iso": "ISO",
         "redo": "Rétablir (Ctrl+Y) ou Historique (Clic-droit)",
         "showEdited": "Afficher l'image modifiée (B)",
@@ -2454,6 +2458,7 @@
   },
   "ui": {
     "bottomBar": {
+      "adjustmentSettings": "Paramètres de réglage",
       "imagesSelected": "{{current}} sur {{total}} images sélectionnées",
       "matchExposure": "Match Exposure",
       "matchExposureFailed": "Failed to match exposure",
@@ -2461,6 +2466,7 @@
       "matchExposureSkipped": "Exposition harmonisée sur {{total}} photos. {{skipped}} sans données d’exposition ont été ignorées.",
       "matchExposureSuccess": "Matched exposure on {{total}} photo(s)",
       "navigator": "Navigateur",
+      "original": "Original",
       "syncSettings": "Synchroniser",
       "syncSuccess": "Réglages synchronisés sur {{total}} photos",
       "tooltips": {

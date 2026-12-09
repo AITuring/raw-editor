@@ -99,6 +99,7 @@
       "wbPickerTooltip": "Weißabgleich-Pipette",
       "wbPickerWgpuDisabled": "WA-Pipette: WGPU in den Einstellungen deaktivieren.",
       "whiteBalance": "Weißabgleich",
+      "whiteBalanceAsShotHint": "Verwendet den ursprünglichen Weißabgleich des Fotos.",
       "whiteBalanceModes": {
         "asShot": "Wie Aufnahme",
         "auto": "Automatisch",
@@ -460,6 +461,7 @@
         "revertToOpened": "Revert to Opened"
       },
       "basicMode": "Daily RAW · Basic non-AI mode",
+      "profileOptions": "Profiloptionen",
       "sections": {
         "basic": "Basis",
         "calibration": "Kalibrierung",
@@ -958,11 +960,13 @@
     },
     "toolbar": {
       "switchToVariant": "Switch to {{label}}",
+      "tools": "Bearbeitungswerkzeuge",
       "tooltips": {
         "aperture": "Blende",
         "backToLibrary": "Zurück zur Bibliothek",
         "focalLength": "Brennweite",
         "fullscreen": "Vollbild umschalten (F)",
+        "history": "Bearbeitungsverlauf",
         "iso": "ISO",
         "redo": "Wiederholen (Strg+Y) oder Verlauf (Rechtsklick)",
         "showEdited": "Bearbeitet anzeigen (B)",
@@ -2415,6 +2419,7 @@
   },
   "ui": {
     "bottomBar": {
+      "adjustmentSettings": "Anpassungen verwalten",
       "imagesSelected": "{{current}} von {{total}} Bildern ausgewählt",
       "matchExposure": "Match Exposure",
       "matchExposureFailed": "Failed to match exposure",
@@ -2422,6 +2427,7 @@
       "matchExposureSkipped": "{{total}} Fotos abgeglichen. {{skipped}} ohne Belichtungsdaten übersprungen.",
       "matchExposureSuccess": "Matched exposure on {{total}} photo(s)",
       "navigator": "Navigator",
+      "original": "Original",
       "syncSettings": "Synchronisieren",
       "syncSuccess": "Einstellungen mit {{total}} Fotos synchronisiert",
       "tooltips": {

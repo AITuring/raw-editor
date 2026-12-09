@@ -64,18 +64,19 @@ function NewMaskDropZone({ isOver }: { isOver: boolean }) {
 
 export function DraggableGridItem({ maskType, isGenerating, onClick }: any) {
   const { t } = useTranslation();
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+  const { listeners, setNodeRef, isDragging } = useDraggable({
     id: `create-ai-${maskType.type}`,
     data: { type: 'Creation', maskType: maskType.type },
-    disabled: isGenerating,
+    disabled: maskType.disabled || isGenerating,
   });
   return (
-    <motion.div
+    <motion.button
       ref={setNodeRef}
       {...listeners}
-      {...attributes}
+      type="button"
+      disabled={maskType.disabled || isGenerating}
       onClick={onClick}
-      className={`bg-surface text-text-primary rounded-lg p-2 flex flex-col items-center justify-center gap-2 aspect-square transition-colors
+      className={`bg-surface text-text-primary rounded-lg p-2 flex flex-col items-center justify-center gap-2 aspect-square transition-colors focus-visible:outline focus-visible:outline-accent
             ${
               maskType.disabled || isGenerating
                 ? 'opacity-50 cursor-not-allowed'
@@ -94,6 +95,6 @@ export function DraggableGridItem({ maskType, isGenerating, onClick }: any) {
       <Text as="span" variant={TextVariants.small} color={TextColors.primary}>
         {formatMaskTypeName(maskType.type)}
       </Text>
-    </motion.div>
+    </motion.button>
   );
 }

@@ -68,6 +68,7 @@ const {
   dimensionsFromPercent,
   ensureExportPathExtension,
   estimateExportFileSize,
+  getEditorExportDimensions,
 } = await import(`data:text/javascript;base64,${moduleSource}`);
 
 const initial = createInitialExportDialogSettings({ width: 6480, height: 9664 }, 'jpeg', {
@@ -92,6 +93,19 @@ assert.deepEqual(buildBackendExportSettings(resized, null).resize, {
   dontEnlarge: false,
 });
 assert.deepEqual(dimensionsFromPercent(6480, 9664, 50), { width: 3240, height: 4832 });
+
+assert.deepEqual(getEditorExportDimensions(6000, 4000, 1), { width: 4000, height: 6000 });
+const legacyCrop = { unit: '%', x: 10, y: 10, width: 50, height: 75 };
+assert.deepEqual(getEditorExportDimensions(6000, 4000, 0, legacyCrop), { width: 3000, height: 3000 });
+assert.deepEqual(getEditorExportDimensions(6000, 4000, 1, legacyCrop), { width: 2000, height: 4500 });
+assert.deepEqual(
+  getEditorExportDimensions(6000, 4000, 0, { unit: 'px', x: 5900, y: 0, width: 200, height: 1000 }),
+  { width: 100, height: 1000 },
+);
+assert.deepEqual(
+  getEditorExportDimensions(6000, 4000, 0, { unit: 'px', x: 0, y: 0, width: 0, height: 100 }),
+  { width: 6000, height: 4000 },
+);
 
 const jpegEstimate = estimateExportFileSize('jpeg', 6480, 9664, 95);
 const pngEstimate = estimateExportFileSize('png', 6480, 9664, 95);

@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef } from 'react';
 import { message } from '../components/ui/messageApi';
 import { ImageFile, Panel, ExifOverlay } from '../components/ui/AppProperties';
 import { KEYBIND_DEFINITIONS, normalizeCombo } from '../utils/keyboardUtils';
+import { toggleClippingWarning } from '../utils/adjustments/clippingWarnings';
+import { getAdjacentEditorPhoto } from '../utils/editorPhotoNavigation';
 import { useEditorStore } from '../store/useEditorStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
-import { useUIStore } from '../store/useUIStore';
+import { isCanvasToolPanel, useUIStore } from '../store/useUIStore';
 import { useProcessStore } from '../store/useProcessStore';
 import { useEditorActions } from './useEditorActions';
 import { useLibraryActions } from './useLibraryActions';
@@ -29,7 +31,7 @@ export const useKeyboardShortcuts = ({
   handleToggleFullScreen,
   handleZoomChange,
 }: KeyboardShortcutsProps) => {
-  const { handleRotate, handleCopyAdjustments, handlePasteAdjustments } = useEditorActions();
+  const { handleRotate, handleCopyAdjustments, handlePasteAdjustments, setAdjustments } = useEditorActions();
   const { handleRate, handleSetColorLabel } = useLibraryActions();
 
   const sortedListRef = useRef(sortedImageList);
@@ -59,6 +61,12 @@ export const useKeyboardShortcuts = ({
       process: useProcessStore.getState(),
     });
 
+    const canCompare = ({ editor, library, ui }: ReturnType<typeof getStoreState>) =>
+      ui.activeView === 'editor' &&
+      !!editor.selectedImage?.isReady &&
+      !library.isViewLoading &&
+      !isCanvasToolPanel(ui.activeRightPanel);
+
     const comboMap = new Map<string, string>();
     const keybinds = useSettingsStore.getState().appSettings?.keybinds;
 
@@ -84,6 +92,19 @@ export const useKeyboardShortcuts = ({
       }
       return libraryActivePath ? [libraryActivePath] : [];
     };
+
+    const navigateEditorPhoto = (direction: -1 | 1) => ({
+      shouldFire: ({ editor, ui }: ReturnType<typeof getStoreState>) =>
+        ui.activeView === 'editor' && !!editor.selectedImage && ui.activeRightPanel !== Panel.Crop,
+      execute: (event: KeyboardEvent, { editor, library }: ReturnType<typeof getStoreState>) => {
+        const currentPath = editor.selectedImage?.path;
+        if (!currentPath) return;
+        const path = getAdjacentEditorPhoto(sortedListRef.current, currentPath, library.multiSelectedPaths, direction);
+        if (!path) return;
+        event.preventDefault();
+        handleImageSelect(path, true);
+      },
+    });
 
     const actions: Record<string, any> = {
       open_image: {
@@ -140,32 +161,14 @@ export const useKeyboardShortcuts = ({
         },
       },
       delete_selected: {
-        shouldFire: (s: any) => !s.editor.activeMaskContainerId && !s.editor.activeAiPatchContainerId,
+        shouldFire: (s: any) => s.ui.activeView === 'library',
         execute: (e: any) => {
           e.preventDefault();
           handleDeleteSelected();
         },
       },
-      preview_prev: {
-        shouldFire: (s: any) => s.ui.activeView === 'editor' && !!s.editor.selectedImage,
-        execute: (e: any, s: any) => {
-          e.preventDefault();
-          const currentIndex = sortedListRef.current.findIndex((img) => img.path === s.editor.selectedImage!.path);
-          if (currentIndex === -1) return;
-          const nextIndex = currentIndex - 1 < 0 ? sortedListRef.current.length - 1 : currentIndex - 1;
-          handleImageSelect(sortedListRef.current[nextIndex].path, true);
-        },
-      },
-      preview_next: {
-        shouldFire: (s: any) => s.ui.activeView === 'editor' && !!s.editor.selectedImage,
-        execute: (e: any, s: any) => {
-          e.preventDefault();
-          const currentIndex = sortedListRef.current.findIndex((img) => img.path === s.editor.selectedImage!.path);
-          if (currentIndex === -1) return;
-          const nextIndex = currentIndex + 1 >= sortedListRef.current.length ? 0 : currentIndex + 1;
-          handleImageSelect(sortedListRef.current[nextIndex].path, true);
-        },
-      },
+      preview_prev: navigateEditorPhoto(-1),
+      preview_next: navigateEditorPhoto(1),
       zoom_in_step: {
         shouldFire: (s: any) => s.ui.activeView === 'editor' && !!s.editor.selectedImage,
         execute: (e: any, s: any) => {
@@ -311,22 +314,22 @@ export const useKeyboardShortcuts = ({
         execute: (e: any, s: any) => {
           e.preventDefault();
           s.editor.setEditor({
-            adjustments: { ...s.editor.adjustments, showClipping: !s.editor.adjustments.showClipping },
+            adjustments: toggleClippingWarning(s.editor.adjustments),
           });
         },
       },
       toggle_split_compare: {
-        shouldFire: (s: any) => s.ui.activeView === 'editor' && !!s.editor.selectedImage,
+        shouldFire: canCompare,
         execute: (e: any, s: any) => {
           e.preventDefault();
-          s.editor.setEditor({ splitCompare: !s.editor.splitCompare, showOriginal: false });
+          s.editor.toggleSplitCompare();
         },
       },
       toggle_original_backslash: {
-        shouldFire: (s: any) => s.ui.activeView === 'editor' && !!s.editor.selectedImage,
+        shouldFire: canCompare,
         execute: (e: any, s: any) => {
           e.preventDefault();
-          s.editor.setEditor({ showOriginal: !s.editor.showOriginal, splitCompare: false });
+          s.editor.toggleOriginalPreview();
         },
       },
       zoom_cycle_100: {
@@ -336,9 +339,7 @@ export const useKeyboardShortcuts = ({
           const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
           const { originalSize, displaySize, baseRenderSize } = s.editor;
           const currentRatio =
-            originalSize?.width > 0 && displaySize?.width > 0
-              ? (displaySize.width * dpr) / originalSize.width
-              : 1.0;
+            originalSize?.width > 0 && displaySize?.width > 0 ? (displaySize.width * dpr) / originalSize.width : 1.0;
           let fitRatio = 1.0;
           if (originalSize?.width > 0 && baseRenderSize?.width > 0) {
             const originalAspect = originalSize.width / originalSize.height;
@@ -358,10 +359,10 @@ export const useKeyboardShortcuts = ({
         },
       },
       show_original: {
-        shouldFire: (s: any) => s.ui.activeView === 'editor' && !!s.editor.selectedImage,
+        shouldFire: canCompare,
         execute: (e: any, s: any) => {
           e.preventDefault();
-          s.editor.setEditor({ showOriginal: !s.editor.showOriginal });
+          s.editor.toggleOriginalPreview();
         },
       },
       toggle_adjustments: {
@@ -418,11 +419,12 @@ export const useKeyboardShortcuts = ({
         },
       },
       toggle_export: {
-        shouldFire: () => true,
+        shouldFire: (s: any) =>
+          s.ui.activeView === 'library' || (s.ui.activeView === 'editor' && !!s.editor.selectedImage?.isReady),
         execute: (e: any, s: any) => {
           e.preventDefault();
-          if (s.ui.activeView === 'editor' && s.editor.selectedImage) {
-            s.ui.setUI({ isEditorExportDialogOpen: true });
+          if (s.ui.activeView === 'editor') {
+            s.ui.setRightPanel(Panel.Export);
           } else {
             s.ui.setUI({ libraryContextPanel: s.ui.libraryContextPanel === Panel.Export ? null : Panel.Export });
           }
@@ -585,7 +587,19 @@ export const useKeyboardShortcuts = ({
           if (s.ui.activeView === 'library' && s.ui.isLibraryQuickPreviewOpen) {
             s.ui.setUI({ isLibraryQuickPreviewOpen: false });
           } else if (s.editor.isStraightenActive) s.editor.setEditor({ isStraightenActive: false });
-          else if (s.ui.customEscapeHandler) s.ui.customEscapeHandler();
+          else if (
+            s.editor.isWbPickerActive ||
+            s.editor.isColorSamplerActive ||
+            s.editor.isLensBlurFocusPickActive ||
+            s.editor.tatMode !== 'off'
+          ) {
+            s.editor.setEditor({
+              isWbPickerActive: false,
+              isColorSamplerActive: false,
+              isLensBlurFocusPickActive: false,
+              tatMode: 'off',
+            });
+          } else if (s.ui.customEscapeHandler) s.ui.customEscapeHandler();
           else if (s.editor.activeAiSubMaskId) s.editor.setEditor({ activeAiSubMaskId: null });
           else if (s.editor.activeAiPatchContainerId) s.editor.setEditor({ activeAiPatchContainerId: null });
           else if (s.editor.activeMaskId) s.editor.setEditor({ activeMaskId: null });
@@ -597,29 +611,28 @@ export const useKeyboardShortcuts = ({
       },
       {
         match: (e: KeyboardEvent, s: any) => {
-          const isDeleteKey = s.settings.osPlatform === 'macos' ? e.code === 'Backspace' : e.code === 'Delete';
-          return isDeleteKey && (!!s.editor.activeMaskContainerId || !!s.editor.activeAiPatchContainerId);
+          const isDeleteKey = e.code === 'Delete' || (s.settings.osPlatform === 'macos' && e.code === 'Backspace');
+          return (
+            isDeleteKey &&
+            s.ui.activeView === 'editor' &&
+            ((s.ui.activeRightPanel === Panel.Masks && !!s.editor.activeMaskContainerId) ||
+              (s.ui.activeRightPanel === Panel.Ai && !!s.editor.activeAiPatchContainerId))
+          );
         },
         execute: (e: KeyboardEvent, s: any) => {
           e.preventDefault();
-          if (s.editor.activeMaskContainerId) {
-            s.editor.setEditor((state: any) => ({
-              adjustments: {
-                ...state.adjustments,
-                masks: state.adjustments.masks.filter((c: any) => c.id !== s.editor.activeMaskContainerId),
-              },
-              activeMaskContainerId: null,
-              activeMaskId: null,
+          if (s.ui.activeRightPanel === Panel.Masks) {
+            setAdjustments((state) => ({
+              ...state,
+              masks: state.masks.filter((mask) => mask.id !== s.editor.activeMaskContainerId),
             }));
-          } else if (s.editor.activeAiPatchContainerId) {
-            s.editor.setEditor((state: any) => ({
-              adjustments: {
-                ...state.adjustments,
-                aiPatches: state.adjustments.aiPatches.filter((c: any) => c.id !== s.editor.activeAiPatchContainerId),
-              },
-              activeAiPatchContainerId: null,
-              activeAiSubMaskId: null,
+            s.editor.setEditor({ activeMaskContainerId: null, activeMaskId: null });
+          } else {
+            setAdjustments((state) => ({
+              ...state,
+              aiPatches: state.aiPatches.filter((patch) => patch.id !== s.editor.activeAiPatchContainerId),
             }));
+            s.editor.setEditor({ activeAiPatchContainerId: null, activeAiSubMaskId: null });
           }
         },
       },
@@ -660,10 +673,7 @@ export const useKeyboardShortcuts = ({
           !comboMap.has(normalizeCombo(e, s.settings.osPlatform).join('+')),
         execute: (e: KeyboardEvent, s: any) => {
           e.preventDefault();
-          s.editor.setAdjustments((previous: any) => ({
-            ...previous,
-            showClipping: !previous.showClipping,
-          }));
+          s.editor.setEditor({ adjustments: toggleClippingWarning(s.editor.adjustments) });
         },
       },
       {
@@ -672,12 +682,11 @@ export const useKeyboardShortcuts = ({
           !e.ctrlKey &&
           !e.altKey &&
           e.code === 'Backslash' &&
-          s.ui.activeView === 'editor' &&
-          !!s.editor.selectedImage &&
+          canCompare(s) &&
           !comboMap.has(normalizeCombo(e, s.settings.osPlatform).join('+')),
         execute: (e: KeyboardEvent, s: any) => {
           e.preventDefault();
-          s.editor.setEditor({ showOriginal: !s.editor.showOriginal, splitCompare: false });
+          s.editor.toggleOriginalPreview();
         },
       },
       {
@@ -686,12 +695,11 @@ export const useKeyboardShortcuts = ({
           !e.ctrlKey &&
           !e.altKey &&
           e.code === 'KeyY' &&
-          s.ui.activeView === 'editor' &&
-          !!s.editor.selectedImage &&
+          canCompare(s) &&
           !comboMap.has(normalizeCombo(e, s.settings.osPlatform).join('+')),
         execute: (e: KeyboardEvent, s: any) => {
           e.preventDefault();
-          s.editor.setEditor({ splitCompare: !s.editor.splitCompare, showOriginal: false });
+          s.editor.toggleSplitCompare();
         },
       },
       {
@@ -709,9 +717,7 @@ export const useKeyboardShortcuts = ({
           const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
           const { originalSize, displaySize, baseRenderSize } = s.editor;
           const currentRatio =
-            originalSize?.width > 0 && displaySize?.width > 0
-              ? (displaySize.width * dpr) / originalSize.width
-              : 1.0;
+            originalSize?.width > 0 && displaySize?.width > 0 ? (displaySize.width * dpr) / originalSize.width : 1.0;
           let fitRatio = 1.0;
           if (originalSize?.width > 0 && baseRenderSize?.width > 0) {
             const originalAspect = originalSize.width / originalSize.height;
@@ -733,6 +739,7 @@ export const useKeyboardShortcuts = ({
     );
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       const state = getStoreState();
 
       const isModalOpen =
@@ -741,6 +748,7 @@ export const useKeyboardShortcuts = ({
         state.ui.isRenameFileModalOpen ||
         state.ui.isImportModalOpen ||
         state.ui.isCopyPasteSettingsModalOpen ||
+        state.ui.isEditorExportDialogOpen ||
         state.ui.confirmModalState.isOpen ||
         state.ui.panoramaModalState.isOpen ||
         state.ui.imageStackModalState.isOpen ||
@@ -759,9 +767,12 @@ export const useKeyboardShortcuts = ({
         return;
       }
 
-      const isInputFocused =
-        document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA';
-      if (isInputFocused) return;
+      const focused = document.activeElement;
+      if (focused?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (
+        (event.key === 'Enter' || event.key === ' ') &&
+        focused?.closest('button, a[href], summary, [role="button"]')
+      ) return;
 
       for (const builtin of builtinShortcuts) {
         if (builtin.match(event, state)) {
@@ -797,6 +808,7 @@ export const useKeyboardShortcuts = ({
     handleCopyAdjustments,
     handleCopyImagePaths,
     handlePasteAdjustments,
+    setAdjustments,
     handleRate,
     handleSetColorLabel,
   ]);

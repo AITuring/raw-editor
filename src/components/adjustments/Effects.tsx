@@ -20,16 +20,17 @@ import DetailsPanel from './Details';
 import { AdjustmentSubsection } from '../ui/AdjustmentSubsection';
 import TaskProgress from '../ui/TaskProgress';
 
-interface EffectsPanelProps {
+type EffectsPanelProps = {
   adjustments: Adjustments;
-  isForMask?: boolean;
   setAdjustments(adjustments: Partial<Adjustments> | ((prev: Adjustments) => Adjustments)): any;
-  handleLutSelect(path: string): void;
   onLutHover?: (path: string | null) => void;
   appSettings: AppSettings | null;
   onDragStateChange?: (isDragging: boolean) => void;
   variant?: 'all' | 'effects' | 'lensBlur';
-}
+} & (
+  | { isForMask: true; handleLutSelect?: never }
+  | { isForMask?: false; handleLutSelect(path: string): void }
+);
 
 interface BokehShapeSwitchProps {
   selectedShape: string;
@@ -145,7 +146,7 @@ const BokehShapeSwitch = ({ selectedShape, onShapeChange }: BokehShapeSwitchProp
 export default function EffectsPanel({
   adjustments,
   setAdjustments,
-  isForMask = false,
+  isForMask,
   handleLutSelect,
   onLutHover,
   appSettings,

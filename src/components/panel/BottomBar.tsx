@@ -1,10 +1,12 @@
-import { useState, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { useState, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Star,
   Copy,
   ClipboardPaste,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   ChevronDown,
   Check,
   Settings,
@@ -15,6 +17,9 @@ import {
   SquarePen,
   Scan,
   RefreshCw,
+  Columns2,
+  Sun,
+  SlidersHorizontal,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -25,8 +30,9 @@ import Filmstrip from './Filmstrip';
 import { FilterCriteria, GLOBAL_KEYS, ImageFile, SelectedImage, ThumbnailAspectRatio } from '../ui/AppProperties';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
-import { useUIStore } from '../../store/useUIStore';
+import { isCanvasToolPanel, useUIStore } from '../../store/useUIStore';
 import { COLOR_LABELS } from '../../utils/adjustments';
+import { getAdjacentEditorPhoto } from '../../utils/editorPhotoNavigation';
 
 interface BottomBarProps {
   filmstripHeight?: number;
@@ -52,6 +58,7 @@ interface BottomBarProps {
   onEditSelected?(): void;
   onInfoClick?(): void;
   onImageSelect?(path: string, event: any): void;
+  onNavigatePhoto?(path: string): void;
   onOpenCopyPasteSettings?(): void;
   onRequestThumbnails?(paths: string[]): void;
   onPaste(): void;
@@ -129,16 +136,22 @@ interface QuickFilterProps {
   setFilterCriteria(criteria: Partial<FilterCriteria> | ((previous: FilterCriteria) => FilterCriteria)): void;
 }
 
-const QuickFilter = ({ allColors, filterCriteria, isActive, setFilterCriteria }: QuickFilterProps) => {
-  const { t } = useTranslation();
+interface DockPopoverProps {
+  label: string;
+  isActive: boolean;
+  icon: ReactNode;
+  extraLabel?: boolean;
+  hasIndicator?: boolean;
+  children(close: () => void): ReactNode;
+}
+
+function DockPopover({ label, isActive, icon, extraLabel, hasIndicator, children }: DockPopoverProps) {
   const popoverId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
-  const [position, setPosition] = useState<{ bottom: string; triggerCenter: number } | null>(null);
-  const activeColorCount = filterCriteria.colors?.length ?? 0;
-  const hasQuickFilters = filterCriteria.rating > 0 || activeColorCount > 0;
-
+  const [position, setPosition] = useState<{ spaceAbove: number; triggerCenter: number } | null>(null);
+  const hasPosition = position !== null;
   useLayoutEffect(() => {
     if (!isOpen) return;
 
@@ -147,7 +160,7 @@ const QuickFilter = ({ allColors, filterCriteria, isActive, setFilterCriteria }:
       if (!rect) return;
 
       setPosition({
-        bottom: `max(var(--ui-floating-viewport-inset), calc(${window.innerHeight - rect.top}px + var(--ui-filter-popover-trigger-gap)))`,
+        spaceAbove: rect.top,
         triggerCenter: rect.left + rect.width / 2,
       });
     };
@@ -162,6 +175,13 @@ const QuickFilter = ({ allColors, filterCriteria, isActive, setFilterCriteria }:
     };
   }, [isOpen]);
 
+  useLayoutEffect(() => {
+    if (!hasPosition || !isOpen) return;
+    const content = popoverRef.current;
+    (content?.querySelector<HTMLElement>('button:not(:disabled), select:not(:disabled)') ?? content)?.focus();
+    // Focus is assigned once when the dialog becomes visible.
+  }, [isOpen, hasPosition]);
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -174,17 +194,19 @@ const QuickFilter = ({ allColors, filterCriteria, isActive, setFilterCriteria }:
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
         setIsOpen(false);
         triggerRef.current?.focus();
       }
     };
 
     document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown, true);
 
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [isOpen]);
 
@@ -192,130 +214,181 @@ const QuickFilter = ({ allColors, filterCriteria, isActive, setFilterCriteria }:
     if (!isActive) setIsOpen(false);
   }, [isActive]);
 
-  const clearQuickFilters = () => {
-    setFilterCriteria((previous) => ({ ...previous, colors: [], rating: 0 }));
+  const close = () => {
+    setIsOpen(false);
+    triggerRef.current?.focus();
   };
 
   return (
-    <div className="editor-quick-filter shrink-0">
+    <div className="editor-dock-popover-trigger shrink-0">
       <button
-        aria-controls={popoverId}
+        aria-controls={isOpen ? popoverId : undefined}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
-        aria-label={t('ui.bottomBar.tooltips.quickFilter')}
-        className={clsx('editor-status-icon-button relative', (isOpen || hasQuickFilters) && 'is-active')}
-        data-tooltip={t('ui.bottomBar.tooltips.quickFilter')}
-        onClick={() => setIsOpen((open) => !open)}
+        aria-label={label}
+        className={clsx(
+          'editor-status-icon-button relative',
+          extraLabel && 'editor-dock-labeled-action',
+          (isOpen || hasIndicator) && 'is-active',
+        )}
+        data-tooltip={label}
+        onClick={() => {
+          if (!isOpen) setPosition(null);
+          setIsOpen(!isOpen);
+        }}
         ref={triggerRef}
         type="button"
       >
-        <Filter aria-hidden="true" size={16} />
-        {hasQuickFilters && <span aria-hidden="true" className="editor-filter-active-dot" />}
+        {icon}
+        {extraLabel && <span className="editor-dock-action-label">{label}</span>}
+        {hasIndicator && <span aria-hidden="true" className="editor-filter-active-dot" />}
       </button>
-
       {isOpen &&
         position &&
-        typeof document !== 'undefined' &&
         createPortal(
           <div
-            aria-label={t('ui.bottomBar.tooltips.quickFilter')}
-            aria-modal="false"
+            aria-label={label}
             className="editor-filter-popover"
             id={popoverId}
             ref={popoverRef}
             role="dialog"
+            tabIndex={-1}
             style={{
-              bottom: position.bottom,
-              left: `clamp(var(--ui-floating-viewport-inset), calc(${position.triggerCenter}px - (var(--ui-filter-popover-width) / 2)), calc(100vw - var(--ui-filter-popover-width) - var(--ui-floating-viewport-inset)))`,
+              bottom: `calc(100vh - ${position.spaceAbove}px + var(--ui-filter-popover-trigger-gap))`,
+              maxHeight: `min(var(--ui-filter-popover-max-height), calc(${position.spaceAbove}px - var(--ui-floating-viewport-inset) - var(--ui-filter-popover-trigger-gap)))`,
+              left: `clamp(var(--ui-floating-viewport-inset), calc(${position.triggerCenter}px - var(--editor-dock-popover-width) / 2), calc(100vw - var(--editor-dock-popover-width) - var(--ui-floating-viewport-inset)))`,
             }}
           >
-            {hasQuickFilters && (
-              <div className="editor-filter-popover-header">
-                <span>{t('ui.bottomBar.tooltips.quickFilter')}</span>
-                <button className="editor-filter-clear" onClick={clearQuickFilters} type="button">
-                  {t('library.actions.clearFilters')}
-                </button>
-              </div>
-            )}
-
-            <div className={clsx('editor-filter-section', !hasQuickFilters && 'is-first')}>
-              <span className="editor-filter-section-label">{t('library.header.viewOptions.filterByRating')}</span>
-              <div className="editor-filter-options" role="group">
-                {[1, 2, 3, 4, 5].map((starValue) => {
-                  const isFilled = filterCriteria.rating > 0 && starValue <= filterCriteria.rating;
-                  return (
-                    <button
-                      aria-label={t('ui.bottomBar.tooltips.rateStars', { count: starValue })}
-                      aria-pressed={filterCriteria.rating === starValue}
-                      className="editor-filter-option-button"
-                      key={`qf-star-${starValue}`}
-                      onClick={() =>
-                        setFilterCriteria((previous) => ({
-                          ...previous,
-                          rating: previous.rating === starValue ? 0 : starValue,
-                        }))
-                      }
-                      type="button"
-                    >
-                      <Star
-                        aria-hidden="true"
-                        className={clsx(
-                          'transition-colors duration-150',
-                          isFilled ? 'fill-accent text-accent' : 'text-text-secondary',
-                        )}
-                        size={16}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="editor-filter-section">
-              <span className="editor-filter-section-label">{t('library.header.viewOptions.filterByColorLabel')}</span>
-              <div className="editor-filter-options" role="group">
-                {allColors.map((color) => {
-                  const isSelected = (filterCriteria.colors || []).includes(color.name);
-                  const tooltipTitle =
-                    color.name === 'none'
-                      ? t('library.header.viewOptions.noLabel')
-                      : t(`contextMenus.colors.${color.name}`, {
-                          defaultValue: color.name.charAt(0).toUpperCase() + color.name.slice(1),
-                        });
-
-                  return (
-                    <button
-                      aria-label={tooltipTitle}
-                      aria-pressed={isSelected}
-                      className="editor-color-filter-button"
-                      data-tooltip={tooltipTitle}
-                      key={`qf-color-${color.name}`}
-                      onClick={() => {
-                        const currentColors = filterCriteria.colors || [];
-                        const colors = currentColors.includes(color.name)
-                          ? currentColors.filter((currentColor) => currentColor !== color.name)
-                          : [...currentColors, color.name];
-                        setFilterCriteria((previous) => ({ ...previous, colors }));
-                      }}
-                      type="button"
-                    >
-                      <span
-                        className={clsx('editor-color-filter-swatch', isSelected && 'is-selected')}
-                        style={{ backgroundColor: color.color }}
-                      >
-                        {isSelected && <Check aria-hidden="true" className="text-white drop-shadow-md" size={10} />}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            {children(close)}
           </div>,
           document.body,
         )}
     </div>
   );
+}
+
+const QuickFilter = ({ allColors, filterCriteria, isActive, setFilterCriteria }: QuickFilterProps) => {
+  const { t } = useTranslation();
+  const hasQuickFilters = filterCriteria.rating > 0 || (filterCriteria.colors?.length ?? 0) > 0;
+
+  const clearQuickFilters = () => {
+    setFilterCriteria((previous) => ({ ...previous, colors: [], rating: 0 }));
+  };
+
+  return (
+    <DockPopover
+      label={t('ui.bottomBar.tooltips.quickFilter')}
+      icon={<Filter aria-hidden="true" size={16} />}
+      isActive={isActive}
+      hasIndicator={hasQuickFilters}
+    >
+      {() => (
+        <>
+          {hasQuickFilters && (
+            <div className="editor-filter-popover-header">
+              <span>{t('ui.bottomBar.tooltips.quickFilter')}</span>
+              <button className="editor-filter-clear" onClick={clearQuickFilters} type="button">
+                {t('library.actions.clearFilters')}
+              </button>
+            </div>
+          )}
+
+          <div className={clsx('editor-filter-section', !hasQuickFilters && 'is-first')}>
+            <span className="editor-filter-section-label">{t('library.header.viewOptions.filterByRating')}</span>
+            <div className="editor-filter-options" role="group">
+              {[1, 2, 3, 4, 5].map((starValue) => {
+                const isFilled = filterCriteria.rating > 0 && starValue <= filterCriteria.rating;
+                return (
+                  <button
+                    aria-label={t('ui.bottomBar.tooltips.rateStars', { count: starValue })}
+                    aria-pressed={filterCriteria.rating === starValue}
+                    className="editor-filter-option-button"
+                    key={`qf-star-${starValue}`}
+                    onClick={() =>
+                      setFilterCriteria((previous) => ({
+                        ...previous,
+                        rating: previous.rating === starValue ? 0 : starValue,
+                      }))
+                    }
+                    type="button"
+                  >
+                    <Star
+                      aria-hidden="true"
+                      className={clsx(
+                        'transition-colors duration-150',
+                        isFilled ? 'fill-accent text-accent' : 'text-text-secondary',
+                      )}
+                      size={16}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="editor-filter-section">
+            <span className="editor-filter-section-label">{t('library.header.viewOptions.filterByColorLabel')}</span>
+            <div className="editor-filter-options" role="group">
+              {allColors.map((color) => {
+                const isSelected = (filterCriteria.colors || []).includes(color.name);
+                const tooltipTitle =
+                  color.name === 'none'
+                    ? t('library.header.viewOptions.noLabel')
+                    : t(`contextMenus.colors.${color.name}`, {
+                        defaultValue: color.name.charAt(0).toUpperCase() + color.name.slice(1),
+                      });
+
+                return (
+                  <button
+                    aria-label={tooltipTitle}
+                    aria-pressed={isSelected}
+                    className="editor-color-filter-button"
+                    data-tooltip={tooltipTitle}
+                    key={`qf-color-${color.name}`}
+                    onClick={() => {
+                      const currentColors = filterCriteria.colors || [];
+                      const colors = currentColors.includes(color.name)
+                        ? currentColors.filter((currentColor) => currentColor !== color.name)
+                        : [...currentColors, color.name];
+                      setFilterCriteria((previous) => ({ ...previous, colors }));
+                    }}
+                    type="button"
+                  >
+                    <span
+                      className={clsx('editor-color-filter-swatch', isSelected && 'is-selected')}
+                      style={{ backgroundColor: color.color }}
+                    >
+                      {isSelected && <Check aria-hidden="true" className="text-white drop-shadow-md" size={10} />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      )}
+    </DockPopover>
+  );
 };
+
+function renderDockAction(close: () => void, label: string, icon: ReactNode, onClick?: () => void, disabled = false) {
+  if (!onClick) return null;
+
+  return (
+    <button
+      className="editor-dock-menu-item"
+      disabled={disabled}
+      onClick={() => {
+        close();
+        onClick();
+      }}
+      type="button"
+    >
+      <span aria-hidden="true">{icon}</span>
+      <span>{label}</span>
+    </button>
+  );
+}
 
 export default function BottomBar({
   filmstripHeight,
@@ -340,6 +413,7 @@ export default function BottomBar({
   onEditSelected,
   onInfoClick,
   onImageSelect,
+  onNavigatePhoto,
   onOpenCopyPasteSettings,
   onRequestThumbnails,
   onPaste,
@@ -357,19 +431,26 @@ export default function BottomBar({
   totalImages,
 }: BottomBarProps) {
   const { t } = useTranslation();
-  const { activeView, isInstantTransition } = useUIStore(
+  const { activeRightPanel, activeView, isFullScreen, isInstantTransition } = useUIStore(
     useShallow((state) => ({
+      activeRightPanel: state.activeRightPanel,
       activeView: state.activeView,
+      isFullScreen: state.isFullScreen,
       isInstantTransition: state.isInstantTransition,
     })),
   );
 
-  const { displaySize, originalSize } = useEditorStore(
-    useShallow((state) => ({
-      displaySize: state.displaySize,
-      originalSize: state.originalSize,
-    })),
-  );
+  const { displaySize, originalSize, showOriginal, splitCompare, toggleOriginalPreview, toggleSplitCompare } =
+    useEditorStore(
+      useShallow((state) => ({
+        displaySize: state.displaySize,
+        originalSize: state.originalSize,
+        showOriginal: state.showOriginal,
+        splitCompare: state.splitCompare,
+        toggleOriginalPreview: state.toggleOriginalPreview,
+        toggleSplitCompare: state.toggleSplitCompare,
+      })),
+    );
 
   const [isEditingPercent, setIsEditingPercent] = useState(false);
   const [percentInputValue, setPercentInputValue] = useState('');
@@ -389,6 +470,7 @@ export default function BottomBar({
   const numSelected = multiSelectedPaths.length;
   const total = totalImages ?? 0;
   const showSelectionCounter = numSelected > 0;
+  const selectionLabel = t('ui.bottomBar.imagesSelected', { current: numSelected, total });
 
   const { filterCriteria, setFilterCriteria } = useLibraryStore(
     useShallow((state) => ({
@@ -402,7 +484,41 @@ export default function BottomBar({
   const isCollapsed = !isFilmstripVisible;
   const effectiveHeight = isFilmstripVisible ? currentHeight : 0;
   const shouldAnimate = !isInstantTransition && (!isResizing || isCollapsed);
-  const isActiveView = isLibraryView ? activeView === 'library' : activeView === 'editor';
+  const isActiveView = isLibraryView ? activeView === 'library' : activeView === 'editor' && !isFullScreen;
+  const isCompareDisabled = !selectedImage?.isReady || isLoading || isCanvasToolPanel(activeRightPanel);
+  const syncTargetCount = selectedImage ? multiSelectedPaths.filter((path) => path !== selectedImage.path).length : 0;
+  const filmstripId = useId();
+  const canNavigateFilmstrip = !isLibraryView && showFilmstrip && onNavigatePhoto && selectedImage;
+  const previousPhoto = canNavigateFilmstrip
+    ? getAdjacentEditorPhoto(imageList, selectedImage.path, multiSelectedPaths, -1)
+    : null;
+  const nextPhoto = canNavigateFilmstrip
+    ? getAdjacentEditorPhoto(imageList, selectedImage.path, multiSelectedPaths, 1)
+    : null;
+  const filmstripToggleLabel = isFilmstripVisible
+    ? t('ui.bottomBar.tooltips.collapseFilmstrip')
+    : t('ui.bottomBar.tooltips.expandFilmstrip');
+  const originalToggleLabel = showOriginal
+    ? t('editor.toolbar.tooltips.showEdited')
+    : t('editor.toolbar.tooltips.showOriginal');
+
+  const quickFilter = (
+    <QuickFilter
+      allColors={allColors}
+      filterCriteria={filterCriteria}
+      isActive={isActiveView}
+      setFilterCriteria={setFilterCriteria}
+    />
+  );
+
+  const selectionCounter = (
+    <div className="editor-status-selection">
+      <span aria-hidden="true" className="editor-status-divider" />
+      <span className="editor-status-selection-label" aria-live="polite" data-tooltip={selectionLabel}>
+        {selectionLabel}
+      </span>
+    </div>
+  );
 
   useEffect(() => {
     if (isZoomReady && !isDraggingSlider.current) {
@@ -505,28 +621,56 @@ export default function BottomBar({
             'overflow-hidden shrink-0 relative',
             shouldAnimate && 'transition-[height] duration-200 ease-out',
           )}
+          id={filmstripId}
+          inert={isCollapsed}
           style={{ height: `${effectiveHeight}px` }}
         >
           <div
             className={clsx(
-              'w-full px-1.5 py-1.5 transition-opacity duration-150 ease-out',
+              'flex w-full gap-1.5 px-1.5 py-1.5 transition-opacity duration-150 ease-out',
               isCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto',
             )}
             style={{ height: `${currentHeight}px` }}
           >
-            <Filmstrip
-              imageList={imageList}
-              imageRatings={imageRatings}
-              isLoading={isLoading}
-              multiSelectedPaths={multiSelectedPaths}
-              onClearSelection={onClearSelection}
-              onContextMenu={onContextMenu}
-              onEmptyAreaContextMenu={onEmptyAreaContextMenu}
-              onImageSelect={onImageSelect}
-              onRequestThumbnails={onRequestThumbnails}
-              selectedImage={selectedImage}
-              thumbnailAspectRatio={thumbnailAspectRatio}
-            />
+            {onNavigatePhoto && imageList.length > 1 && (
+              <div className="editor-filmstrip-navigation">
+                <button
+                  aria-label={t('settings.keybinds.actions.preview_prev')}
+                  className="editor-status-icon-button"
+                  data-tooltip={t('settings.keybinds.actions.preview_prev')}
+                  disabled={!previousPhoto}
+                  onClick={() => previousPhoto && onNavigatePhoto(previousPhoto)}
+                  type="button"
+                >
+                  <ChevronLeft aria-hidden="true" size={16} />
+                </button>
+                <button
+                  aria-label={t('settings.keybinds.actions.preview_next')}
+                  className="editor-status-icon-button"
+                  data-tooltip={t('settings.keybinds.actions.preview_next')}
+                  disabled={!nextPhoto}
+                  onClick={() => nextPhoto && onNavigatePhoto(nextPhoto)}
+                  type="button"
+                >
+                  <ChevronRight aria-hidden="true" size={16} />
+                </button>
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <Filmstrip
+                imageList={imageList}
+                imageRatings={imageRatings}
+                isLoading={isLoading}
+                multiSelectedPaths={multiSelectedPaths}
+                onClearSelection={onClearSelection}
+                onContextMenu={onContextMenu}
+                onEmptyAreaContextMenu={onEmptyAreaContextMenu}
+                onImageSelect={onImageSelect}
+                onRequestThumbnails={onRequestThumbnails}
+                selectedImage={selectedImage}
+                thumbnailAspectRatio={thumbnailAspectRatio}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -538,145 +682,135 @@ export default function BottomBar({
           !isLibraryView && showFilmstrip && isFilmstripVisible && 'has-filmstrip-divider',
         )}
       >
-        <div className="editor-status-primary">
-          <StarRating rating={rating} onRate={onRate} disabled={isRatingDisabled} />
-          <span aria-hidden="true" className="editor-status-divider is-after-rating" />
-          <div className="editor-copy-actions">
-            <button
-              aria-label={t('ui.bottomBar.tooltips.copySettings')}
-              className="editor-status-icon-button relative"
-              disabled={isCopyDisabled}
-              onClick={onCopy}
-              data-tooltip={t('ui.bottomBar.tooltips.copySettings')}
-              type="button"
-            >
-              <AnimatePresence mode="wait" initial={false}>
-                {isCopied ? (
-                  <motion.div
-                    key="copied"
-                    initial={{ opacity: 0, scale: 0.5 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.5 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute"
-                  >
-                    <Check size={16} className="text-status-success" />
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key="copy"
-                    initial={{ opacity: 0, scale: 0.5 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.5 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute"
-                  >
-                    <Copy size={16} />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </button>
+        {isLibraryView ? (
+          <div className="editor-status-primary">
+            <StarRating rating={rating} onRate={onRate} disabled={isRatingDisabled} />
+            <span aria-hidden="true" className="editor-status-divider is-after-rating" />
+            <div className="editor-copy-actions">
+              <button
+                aria-label={t('ui.bottomBar.tooltips.copySettings')}
+                className="editor-status-icon-button relative"
+                disabled={isCopyDisabled}
+                onClick={onCopy}
+                data-tooltip={t('ui.bottomBar.tooltips.copySettings')}
+                type="button"
+              >
+                <AnimatePresence mode="wait" initial={false}>
+                  {isCopied ? (
+                    <motion.div
+                      key="copied"
+                      initial={{ opacity: 0, scale: 0.5 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.5 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute"
+                    >
+                      <Check size={16} className="text-status-success" />
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key="copy"
+                      initial={{ opacity: 0, scale: 0.5 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.5 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute"
+                    >
+                      <Copy size={16} />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </button>
 
-            <button
-              aria-label={t('ui.bottomBar.tooltips.pasteSettings')}
-              className="editor-status-icon-button relative"
-              disabled={isPasteDisabled}
-              onClick={onPaste}
-              data-tooltip={t('ui.bottomBar.tooltips.pasteSettings')}
-              type="button"
-            >
-              <AnimatePresence mode="wait" initial={false}>
-                {isPasted ? (
-                  <motion.div
-                    key="pasted"
-                    initial={{ opacity: 0, scale: 0.5 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.5 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute"
-                  >
-                    <Check size={16} className="text-status-success" />
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key="paste"
-                    initial={{ opacity: 0, scale: 0.5 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.5 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute"
-                  >
-                    <ClipboardPaste size={16} />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </button>
+              <button
+                aria-label={t('ui.bottomBar.tooltips.pasteSettings')}
+                className="editor-status-icon-button relative"
+                disabled={isPasteDisabled}
+                onClick={onPaste}
+                data-tooltip={t('ui.bottomBar.tooltips.pasteSettings')}
+                type="button"
+              >
+                <AnimatePresence mode="wait" initial={false}>
+                  {isPasted ? (
+                    <motion.div
+                      key="pasted"
+                      initial={{ opacity: 0, scale: 0.5 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.5 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute"
+                    >
+                      <Check size={16} className="text-status-success" />
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key="paste"
+                      initial={{ opacity: 0, scale: 0.5 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.5 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute"
+                    >
+                      <ClipboardPaste size={16} />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </button>
 
-            {!isLibraryView &&
-              onSyncSelected &&
-              selectedImage &&
-              multiSelectedPaths.filter((p) => p !== selectedImage.path).length > 0 && (() => {
-                const syncTargetCount = multiSelectedPaths.filter((p) => p !== selectedImage.path).length;
-                return (
-                  <button
-                    aria-label={t('ui.bottomBar.tooltips.syncSettings', { total: syncTargetCount })}
-                    className="ui-button ui-button--primary ui-button--xs h-6 px-2 text-[11px] font-medium inline-flex items-center gap-1"
-                    onClick={onSyncSelected}
-                    data-tooltip={t('ui.bottomBar.tooltips.syncSettings', { total: syncTargetCount })}
-                    type="button"
-                  >
-                    <RefreshCw aria-hidden="true" size={12} />
-                    <span>
-                      {t('ui.bottomBar.syncSettings')} ({syncTargetCount})
-                    </span>
-                  </button>
-                );
-              })()}
-
-            {!isLibraryView &&
-              onMatchExposureSelected &&
-              selectedImage &&
-              multiSelectedPaths.filter((p) => p !== selectedImage.path).length > 0 && (
-                <button
-                  aria-label={t('ui.bottomBar.tooltips.matchExposure')}
-                  className="ui-button ui-button--secondary ui-button--xs h-6 px-2 text-[11px] font-medium inline-flex items-center gap-1"
-                  onClick={onMatchExposureSelected}
-                  data-tooltip={t('ui.bottomBar.tooltips.matchExposure')}
-                  type="button"
-                >
-                  <span>{t('ui.bottomBar.matchExposure')}</span>
-                </button>
-              )}
-
-            <button
-              aria-label={t('ui.bottomBar.tooltips.copyPasteSettings')}
-              className="editor-status-icon-button"
-              onClick={onOpenCopyPasteSettings}
-              data-tooltip={t('ui.bottomBar.tooltips.copyPasteSettings')}
-              type="button"
-            >
-              <Settings size={16} />
-            </button>
-          </div>
-
-          <span aria-hidden="true" className="editor-status-divider is-before-filter" />
-
-          <QuickFilter
-            allColors={allColors}
-            filterCriteria={filterCriteria}
-            isActive={isActiveView}
-            setFilterCriteria={setFilterCriteria}
-          />
-
-          {showSelectionCounter && (
-            <div className="editor-status-selection">
-              <span aria-hidden="true" className="editor-status-divider" />
-              <span className="editor-status-selection-label">
-                {t('ui.bottomBar.imagesSelected', { current: numSelected, total })}
-              </span>
+              <button
+                aria-label={t('ui.bottomBar.tooltips.copyPasteSettings')}
+                className="editor-status-icon-button"
+                onClick={onOpenCopyPasteSettings}
+                data-tooltip={t('ui.bottomBar.tooltips.copyPasteSettings')}
+                type="button"
+              >
+                <Settings size={16} />
+              </button>
             </div>
-          )}
-        </div>
+
+            <span aria-hidden="true" className="editor-status-divider is-before-filter" />
+
+            {quickFilter}
+            {showSelectionCounter && selectionCounter}
+          </div>
+        ) : (
+          <div className="editor-status-primary">
+            {showFilmstrip && (
+              <button
+                aria-controls={filmstripId}
+                aria-expanded={Boolean(isFilmstripVisible)}
+                aria-label={filmstripToggleLabel}
+                className="editor-status-icon-button"
+                data-tooltip={filmstripToggleLabel}
+                onClick={() => setIsFilmstripVisible?.(!isFilmstripVisible)}
+                type="button"
+              >
+                {isFilmstripVisible ? (
+                  <ChevronDown aria-hidden="true" size={16} />
+                ) : (
+                  <ChevronUp aria-hidden="true" size={16} />
+                )}
+              </button>
+            )}
+            {quickFilter}
+            <span aria-hidden="true" className="editor-status-divider is-after-filter" />
+            <StarRating rating={rating} onRate={onRate} disabled={isRatingDisabled} />
+            <select
+              aria-label={t('library.quickPreview.rating')}
+              className="editor-dock-rating-select"
+              disabled={isRatingDisabled}
+              onChange={(event) => onRate(Number(event.target.value))}
+              value={rating}
+            >
+              {[0, 1, 2, 3, 4, 5].map((value) => (
+                <option key={value} value={value}>
+                  {`${value} ★`}
+                </option>
+              ))}
+            </select>
+            {numSelected > 1 && selectionCounter}
+          </div>
+        )}
         {isLibraryView ? (
           <div className="editor-library-status-actions">
             <button
@@ -726,6 +860,29 @@ export default function BottomBar({
         ) : (
           <>
             <div className="editor-status-center">
+              <button
+                aria-label={t('ui.bottomBar.original')}
+                aria-pressed={showOriginal}
+                className={clsx('editor-status-icon-button editor-dock-labeled-action', showOriginal && 'is-active')}
+                data-tooltip={originalToggleLabel}
+                disabled={isCompareDisabled}
+                onClick={toggleOriginalPreview}
+                type="button"
+              >
+                <Eye aria-hidden="true" size={16} />
+                <span className="editor-dock-action-label">{t('ui.bottomBar.original')}</span>
+              </button>
+              <button
+                aria-label={t('editor.toolbar.tooltips.splitCompare')}
+                aria-pressed={splitCompare}
+                className={clsx('editor-status-icon-button', splitCompare && 'is-active')}
+                data-tooltip={t('editor.toolbar.tooltips.splitCompare')}
+                disabled={isCompareDisabled}
+                onClick={toggleSplitCompare}
+                type="button"
+              >
+                <Columns2 aria-hidden="true" size={16} />
+              </button>
               {showZoomControls && (
                 <div className="editor-zoom-control">
                   <button
@@ -737,6 +894,17 @@ export default function BottomBar({
                     type="button"
                   >
                     <Scan aria-hidden="true" size={15} />
+                  </button>
+
+                  <button
+                    aria-label={t('settings.keybinds.actions.zoom_100')}
+                    className="editor-status-icon-button editor-zoom-actual-button"
+                    data-tooltip={t('settings.keybinds.actions.zoom_100')}
+                    disabled={!isZoomReady}
+                    onClick={() => onZoomChange(1)}
+                    type="button"
+                  >
+                    100%
                   </button>
 
                   <div className="editor-zoom-slider">
@@ -790,29 +958,72 @@ export default function BottomBar({
             </div>
 
             <div className="editor-status-trailing">
-              {showFilmstrip && (
-                <button
-                  aria-label={
-                    isFilmstripVisible
-                      ? t('ui.bottomBar.tooltips.collapseFilmstrip')
-                      : t('ui.bottomBar.tooltips.expandFilmstrip')
-                  }
-                  className="editor-status-icon-button"
-                  data-tooltip={
-                    isFilmstripVisible
-                      ? t('ui.bottomBar.tooltips.collapseFilmstrip')
-                      : t('ui.bottomBar.tooltips.expandFilmstrip')
-                  }
-                  onClick={() => setIsFilmstripVisible?.(!isFilmstripVisible)}
-                  type="button"
-                >
-                  {isFilmstripVisible ? (
-                    <ChevronDown aria-hidden="true" size={16} />
+              <DockPopover
+                extraLabel
+                icon={
+                  isCopied || isPasted ? (
+                    <Check aria-hidden="true" size={16} />
                   ) : (
-                    <ChevronUp aria-hidden="true" size={16} />
-                  )}
-                </button>
-              )}
+                    <SlidersHorizontal aria-hidden="true" size={16} />
+                  )
+                }
+                isActive={isActiveView}
+                label={t('ui.bottomBar.adjustmentSettings')}
+              >
+                {(close) => (
+                  <>
+                    <div className="editor-dock-menu-group">
+                      {renderDockAction(
+                        close,
+                        t('ui.bottomBar.tooltips.copySettings'),
+                        <Copy size={15} />,
+                        onCopy,
+                        isCopyDisabled,
+                      )}
+                      {renderDockAction(
+                        close,
+                        t('ui.bottomBar.tooltips.pasteSettings'),
+                        <ClipboardPaste size={15} />,
+                        onPaste,
+                        isPasteDisabled,
+                      )}
+                      {renderDockAction(
+                        close,
+                        t('ui.bottomBar.tooltips.copyPasteSettings'),
+                        <Settings size={15} />,
+                        onOpenCopyPasteSettings,
+                      )}
+                    </div>
+                    {syncTargetCount > 0 && (onSyncSelected || onMatchExposureSelected) && (
+                      <div className="editor-dock-menu-group">
+                        {renderDockAction(
+                          close,
+                          t('ui.bottomBar.syncSettings') + ` (${syncTargetCount})`,
+                          <RefreshCw size={15} />,
+                          onSyncSelected,
+                        )}
+                        {renderDockAction(
+                          close,
+                          t('ui.bottomBar.matchExposure'),
+                          <Sun size={15} />,
+                          onMatchExposureSelected,
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </DockPopover>
+              <button
+                aria-label={t('ui.bottomBar.tooltips.export')}
+                className="editor-footer-button is-primary editor-dock-labeled-action editor-dock-export"
+                data-tooltip={t('ui.bottomBar.tooltips.export')}
+                disabled={isExportDisabled}
+                onClick={onExportClick}
+                type="button"
+              >
+                <Download aria-hidden="true" size={15} />
+                <span className="editor-dock-action-label">{t('ui.bottomBar.tooltips.export')}</span>
+              </button>
             </div>
           </>
         )}

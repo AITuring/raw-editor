@@ -33,8 +33,10 @@ import {
   buildSuggestedExportPath,
   ensureExportPathExtension,
   exportDialogExtension,
+  getEditorExportDimensions,
 } from '../../features/export/exportDialog';
 import type { ExportDialogSettings, ExportDialogSource } from '../../features/export/exportDialog';
+import { normalizeCropToSourcePixels } from '../../utils/cropUtils';
 
 export interface AppModalsProps {
   requestThumbnails: (paths: string[]) => void;
@@ -155,18 +157,20 @@ export default function AppModals(props: AppModalsProps) {
     const previewSrc = finalPreviewUrl || selectedImage.originalUrl || selectedImage.thumbnailUrl;
     if (!previewSrc) return null;
 
-    const crop = adjustments.crop;
-    const orientationSteps = adjustments.orientationSteps || 0;
-    const isSwapped = orientationSteps === 1 || orientationSteps === 3;
-    const sourceWidth = crop?.width ?? (isSwapped ? selectedImage.height : selectedImage.width);
-    const sourceHeight = crop?.height ?? (isSwapped ? selectedImage.width : selectedImage.height);
+    const { width, height } = getEditorExportDimensions(
+      selectedImage.width,
+      selectedImage.height,
+      adjustments.orientationSteps ?? 0,
+      adjustments.crop,
+    );
 
     return {
       detailPreviewSrc: finalPreviewUrl || selectedImage.originalUrl || previewSrc,
       fileName: selectedImage.path.split('?')[0].split(/[\\/]/).pop() || selectedImage.path,
-      height: Math.max(1, Math.round(sourceHeight)),
+      height,
+      id: selectedImage.path,
       previewSrc,
-      width: Math.max(1, Math.round(sourceWidth)),
+      width,
     };
   }, [adjustments.crop, adjustments.orientationSteps, finalPreviewUrl, selectedImage]);
 
@@ -181,7 +185,7 @@ export default function AppModals(props: AppModalsProps) {
 
   const handleEditorExport = useCallback(
     async (settings: ExportDialogSettings): Promise<string | null> => {
-      const currentImage = useEditorStore.getState().selectedImage;
+      const { selectedImage: currentImage, adjustments: currentEditAdjustments } = useEditorStore.getState();
       if (!currentImage) throw new Error(t('export.status.noImageSelected'));
 
       const format = EXPORT_DIALOG_FORMATS.find((candidate) => candidate.id === settings.format);
@@ -208,7 +212,11 @@ export default function AppModals(props: AppModalsProps) {
       try {
         await invoke(Invokes.ExportImages, {
           baseOriginFolders: rootPaths,
-          currentEditAdjustments: useEditorStore.getState().adjustments,
+          currentEditAdjustments: normalizeCropToSourcePixels(
+            currentEditAdjustments,
+            currentImage.width,
+            currentImage.height,
+          ),
           currentEditPath: currentImage.path,
           exportSettings: buildBackendExportSettings(settings, '{original_filename}_edited'),
           isExplicitFilePath: true,
@@ -232,7 +240,11 @@ export default function AppModals(props: AppModalsProps) {
     if (!currentEditor.selectedImage) return null;
 
     return invoke<number>(Invokes.EstimateExportSizes, {
-      currentEditAdjustments: currentEditor.adjustments,
+      currentEditAdjustments: normalizeCropToSourcePixels(
+        currentEditor.adjustments,
+        currentEditor.selectedImage.width,
+        currentEditor.selectedImage.height,
+      ),
       currentEditPath: currentEditor.selectedImage.path,
       exportSettings: buildBackendExportSettings(settings, '{original_filename}_edited'),
       outputFormat: settings.format,
@@ -352,6 +364,7 @@ export default function AppModals(props: AppModalsProps) {
         initialBlendMode={imageStackModalState.blendMode}
         isOpen={imageStackModalState.isOpen}
         isProcessing={imageStackModalState.isProcessing}
+        resultId={imageStackModalState.resultId}
         resultSize={imageStackModalState.resultSize}
         softRegions={imageStackModalState.softRegions ?? null}
         skippedSources={imageStackModalState.skippedSources ?? null}

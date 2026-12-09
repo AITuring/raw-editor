@@ -99,6 +99,7 @@
       "wbPickerTooltip": "화이트 밸런스 피커",
       "wbPickerWgpuDisabled": "WB 피커: 설정에서 WGPU를 비활성화하세요.",
       "whiteBalance": "화이트 밸런스",
+      "whiteBalanceAsShotHint": "사진의 원래 화이트 밸런스를 사용합니다.",
       "whiteBalanceModes": {
         "asShot": "촬영 시 설정",
         "auto": "자동",
@@ -460,6 +461,7 @@
         "revertToOpened": "Revert to Opened"
       },
       "basicMode": "Daily RAW · Basic non-AI mode",
+      "profileOptions": "프로필 옵션",
       "sections": {
         "basic": "기본",
         "calibration": "보정",
@@ -956,11 +958,13 @@
     },
     "toolbar": {
       "switchToVariant": "Switch to {{label}}",
+      "tools": "편집 도구",
       "tooltips": {
         "aperture": "조리개",
         "backToLibrary": "라이브러리로 돌아가기",
         "focalLength": "초점 거리",
         "fullscreen": "전체 화면 전환 (F)",
+        "history": "편집 기록",
         "iso": "ISO",
         "redo": "다시 실행 (Ctrl+Y) 또는 기록 (우클릭)",
         "showEdited": "편집본 표시 (B)",
@@ -2408,6 +2412,7 @@
   },
   "ui": {
     "bottomBar": {
+      "adjustmentSettings": "조정 설정",
       "imagesSelected": "이미지 {{total}}개 중 {{current}}개 선택됨",
       "matchExposure": "Match Exposure",
       "matchExposureFailed": "Failed to match exposure",
@@ -2415,6 +2420,7 @@
       "matchExposureSkipped": "{{total}}장의 노출을 맞췄습니다. 노출 정보가 없는 {{skipped}}장은 건너뛰었습니다.",
       "matchExposureSuccess": "Matched exposure on {{total}} photo(s)",
       "navigator": "탐색기",
+      "original": "원본",
       "syncSettings": "설정 동기화",
       "syncSuccess": "{{total}}장의 사진에 설정을 동기화했습니다",
       "tooltips": {

@@ -140,6 +140,7 @@ pub(super) async fn apply_adjustments(
 
 #[tauri::command]
 pub(super) fn generate_preset_preview(
+    path: String,
     js_adjustments: serde_json::Value,
     state: tauri::State<AppState>,
     app_handle: tauri::AppHandle,
@@ -150,7 +151,9 @@ pub(super) fn generate_preset_preview(
         .original_image
         .lock()
         .unwrap()
-        .clone()
+        .as_ref()
+        .filter(|loaded| loaded.path == path)
+        .cloned()
         .ok_or("No original image loaded for preset preview")?;
     let is_raw = loaded_image.is_raw;
     let unique_hash = calculate_full_job_hash(&loaded_image.path, &js_adjustments);

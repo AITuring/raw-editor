@@ -91,17 +91,22 @@ export function useEditorActions() {
   );
 
   const handleAutoAdjustments = useCallback(async () => {
-    const selectedImage = useEditorStore.getState().selectedImage;
-    if (!selectedImage?.isReady) return;
+    const { selectedImage, imageLoadRevision, adjustments } = useEditorStore.getState();
+    if (!selectedImage?.isReady || selectedImage.isNativeReady === false) return;
+    const isCurrentImage = () => {
+      const editor = useEditorStore.getState();
+      return editor.selectedImage?.path === selectedImage.path && editor.imageLoadRevision === imageLoadRevision;
+    };
     try {
-      const autoAdjustments: Adjustments = await invoke(Invokes.CalculateAutoAdjustments);
+      const autoAdjustments: Adjustments = await invoke(Invokes.CalculateAutoAdjustments, { path: selectedImage.path });
+      if (!isCurrentImage() || useEditorStore.getState().adjustments !== adjustments) return;
       setAdjustments((prev: Adjustments) => ({
         ...prev,
         ...autoAdjustments,
         sectionVisibility: { ...prev.sectionVisibility, ...autoAdjustments.sectionVisibility },
       }));
     } catch (err) {
-      message.error(`Failed to apply auto adjustments: ${err}`);
+      if (isCurrentImage()) message.error(`Failed to apply auto adjustments: ${err}`);
     }
   }, [setAdjustments]);
 

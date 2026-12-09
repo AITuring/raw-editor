@@ -162,9 +162,13 @@ const FilmstripThumbnail = memo(
     const imageClasses = 'w-full h-full';
 
     return (
-      <div
+      <button
+        aria-current={isActive || undefined}
+        aria-label={filename}
+        aria-pressed={isSelected}
+        type="button"
         className={clsx(
-          'group relative h-full w-full shrink-0 cursor-pointer overflow-hidden rounded-sm border border-transparent bg-surface transition-[border-color,box-shadow] duration-[120ms]',
+          'group relative h-full w-full shrink-0 cursor-pointer overflow-hidden rounded-sm bg-surface transition-shadow duration-[120ms] focus-visible:outline-1 focus-visible:outline-offset-[-2px] focus-visible:outline-accent',
           ringClass,
         )}
         onClick={(e: any) => {
@@ -178,9 +182,9 @@ const FilmstripThumbnail = memo(
         data-tooltip={truncatedTitle}
       >
         {layers.length > 0 ? (
-          <div className="absolute inset-0 w-full h-full">
+          <span className="absolute inset-0 w-full h-full">
             {layers.map((layer) => (
-              <div
+              <span
                 key={layer.id}
                 className="absolute inset-0 w-full h-full"
                 style={{
@@ -206,52 +210,52 @@ const FilmstripThumbnail = memo(
                   decoding="async"
                   src={layer.url}
                 />
-              </div>
+              </span>
             ))}
-          </div>
+          </span>
         ) : (
-          <div className="w-full h-full flex items-center justify-center bg-surface">
+          <span className="w-full h-full flex items-center justify-center bg-surface">
             <ImageIcon size={24} className="text-text-secondary animate-pulse" />
-          </div>
+          </span>
         )}
 
-        <div
+        <span
           className={clsx(
             'absolute top-0 right-0 w-3/4 h-3/4 bg-linear-to-bl from-black/25 via-black/0 to-transparent pointer-events-none z-0 transition-opacity duration-200 ease-in-out',
             hasAnyOverlay ? 'opacity-100' : 'opacity-0',
           )}
         />
 
-        <div className="absolute top-1 right-1 flex items-center justify-end z-10 pointer-events-none">
-          <div
+        <span className="absolute top-1 right-1 flex items-center justify-end z-10 pointer-events-none">
+          <span
             className={clsx(
               'rounded-sm h-4 px-1 flex items-center justify-center gap-0 bg-black/45 pointer-events-auto transition-opacity duration-[120ms] ease-out origin-top-right',
               hasAnyOverlay ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none',
             )}
           >
-            <div
+            <span
               className={clsx(
                 'text-white flex items-center transition-[max-width,opacity,transform] duration-200 ease-out overflow-hidden',
                 hasEditIcon ? 'max-w-3 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
               )}
             >
               <SlidersHorizontal size={12} />
-            </div>
+            </span>
 
-            <div
+            <span
               className={clsx(
                 'flex items-center justify-center shrink-0 transition-[max-width,margin,opacity,transform] duration-200 ease-out overflow-hidden',
                 hasColorLabel ? 'max-w-3 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
                 hasColorLabel && hasEditIcon ? 'ml-1.5' : 'ml-0',
               )}
             >
-              <div
+              <span
                 className="w-3 h-3 rounded-full transition-colors duration-200"
                 style={{ backgroundColor: colorLabel ? colorLabel.color : 'transparent' }}
               />
-            </div>
+            </span>
 
-            <div
+            <span
               className={clsx(
                 'flex items-center gap-0.5 shrink-0 transition-[max-width,margin,opacity,transform] duration-200 ease-out overflow-hidden',
                 hasRating ? 'max-w-7 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
@@ -262,17 +266,17 @@ const FilmstripThumbnail = memo(
                 {rating}
               </Text>
               <Star size={12} className="text-white fill-white" />
-            </div>
-          </div>
-        </div>
+            </span>
+          </span>
+        </span>
 
         {isVirtualCopy && (
           <>
-            <div className="absolute bottom-0 right-0 w-1/2 h-1/2 bg-linear-to-tl from-black/30 via-black/0 to-transparent pointer-events-none z-0" />
+            <span className="absolute bottom-0 right-0 w-1/2 h-1/2 bg-linear-to-tl from-black/30 via-black/0 to-transparent pointer-events-none z-0" />
 
-            <div className="absolute bottom-1 right-1 z-10">
+            <span className="absolute bottom-1 right-1 z-10">
               <Text
-                as="div"
+                as="span"
                 variant={TextVariants.small}
                 color={TextColors.white}
                 weight={TextWeights.bold}
@@ -281,10 +285,10 @@ const FilmstripThumbnail = memo(
               >
                 {t('ui.filmstrip.virtualCopyAbbreviation')}
               </Text>
-            </div>
+            </span>
           </>
         )}
-      </div>
+      </button>
     );
   },
 );
@@ -649,8 +653,8 @@ export default function Filmstrip({
     return primary?.path ?? path;
   }, [selectedImage?.path, imageList, fullImageList, groupingMode]);
 
-  const handleImageSelect = (path: string, event: any) => {
-    if (path !== selectedImage?.path) {
+  const handleImageSelect = (path: string, event: React.MouseEvent) => {
+    if (path !== selectedImage?.path && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       clickTriggeredScroll.current = true;
     }
     onImageSelect?.(path, event);

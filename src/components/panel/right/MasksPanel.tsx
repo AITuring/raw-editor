@@ -229,7 +229,9 @@ export default function MasksPanel() {
     });
   };
 
+  const hasMasks = Boolean(adjustments.masks?.length);
   const handleResetAllMasks = () => {
+    if (!hasMasks) return;
     handleDeselect();
     setAdjustments((prev: any) => ({ ...prev, masks: [] }));
   };
@@ -780,8 +782,10 @@ export default function MasksPanel() {
             <button
               aria-label={t('editor.masks.resetMaskingTooltip')}
               className="ui-icon-button"
+              disabled={!selectedImage?.isReady || !hasMasks}
               onClick={handleResetAllMasks}
               data-tooltip={t('editor.masks.resetMaskingTooltip')}
+              type="button"
             >
               <RotateCcw size={16} strokeWidth={1.8} />
             </button>
@@ -825,11 +829,11 @@ export default function MasksPanel() {
                       ))}
                     </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(4rem,1fr))] gap-1">
                     {(['color', 'whiteOnBlack', 'blackOnWhite'] as const).map((modeKey) => (
                       <button
                         aria-pressed={maskOverlayMode === modeKey}
-                        className={`rounded px-1.5 py-1 text-[10px] truncate transition-colors ${
+                        className={`min-h-6 rounded px-1.5 py-1 text-[10px] leading-tight transition-colors focus-visible:outline focus-visible:outline-accent ${
                           maskOverlayMode === modeKey
                             ? 'bg-accent text-button-text font-medium'
                             : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
@@ -858,7 +862,7 @@ export default function MasksPanel() {
                     <Text variant={TextVariants.heading} className="mb-2">
                       {t('editor.masks.createNewTitle')}
                     </Text>
-                    <div className="grid grid-cols-3 gap-2" onClick={(e) => e.stopPropagation()}>
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,3.75rem),1fr))] gap-2" onClick={(e) => e.stopPropagation()}>
                       {MASK_PANEL_CREATION_TYPES.map((maskType: MaskType) => (
                         <DraggableGridItem
                           key={maskType.id || maskType.type}

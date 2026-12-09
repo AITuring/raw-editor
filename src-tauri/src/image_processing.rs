@@ -144,6 +144,7 @@ mod raw_enhancement_tests;
 
 #[tauri::command]
 pub fn calculate_auto_adjustments(
+    path: String,
     state: tauri::State<AppState>,
 ) -> Result<serde_json::Value, String> {
     let original_image = state
@@ -151,7 +152,8 @@ pub fn calculate_auto_adjustments(
         .lock()
         .unwrap()
         .as_ref()
-        .ok_or("No image loaded for auto adjustments")?
+        .filter(|loaded| loaded.path == path)
+        .ok_or("The selected image is still loading")?
         .image
         .clone();
 

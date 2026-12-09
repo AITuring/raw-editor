@@ -1,8 +1,13 @@
 import { create } from 'zustand';
 import type { ButtonVariant } from '../components/ui/Button';
 import { ImageFile, Panel, UiVisibility, CullingSuggestions, PanelRegion } from '../components/ui/AppProperties';
+import { useEditorStore } from './useEditorStore';
 
 export type SwitcherPlacement = 'bottom' | 'right' | 'left' | 'top';
+
+export function isCanvasToolPanel(panel: Panel | null): boolean {
+  return panel === Panel.Crop || panel === Panel.Masks || panel === Panel.Ai;
+}
 
 export interface CollapsibleSectionsState {
   basic: boolean;
@@ -409,13 +414,48 @@ export const useUIStore = create<UIState>((set, get) => ({
     const state = get();
     if (!panelId) return;
 
-    let targetRegion: PanelRegion | null = null;
-    for (const region of Object.keys(state.panelLayout) as PanelRegion[]) {
-      if (state.panelLayout[region].includes(panelId)) {
-        targetRegion = region;
-        break;
+    const targetRegion = (Object.keys(state.panelLayout) as PanelRegion[]).find((region) =>
+      state.panelLayout[region].includes(panelId),
+    );
+
+    if (state.activeView === 'editor') {
+      const editor = useEditorStore.getState();
+      if (panelId === Panel.Export) {
+        if (editor.selectedImage?.isReady) set({ isEditorExportDialogOpen: true });
+        return;
       }
+      if (panelId === Panel.FolderTree) return;
+
+      if (state.activeRightPanel !== panelId) {
+        editor.setEditor({
+          activeMaskContainerId: null,
+          activeMaskId: null,
+          activeAiPatchContainerId: null,
+          activeAiSubMaskId: null,
+          isMaskControlHovered: false,
+          isWbPickerActive: false,
+          isStraightenActive: false,
+          liveRotation: null,
+          isGuidedUprightActive: false,
+          uprightGuides: [],
+          uprightMode: 'off',
+          isColorSamplerActive: false,
+          isLensBlurFocusPickActive: false,
+          showDepthMapOverlay: false,
+          tatMode: 'off',
+          ...(isCanvasToolPanel(panelId) && { showOriginal: false, splitCompare: false }),
+        });
+      }
+
+      set({
+        activeRightPanel: panelId,
+        renderedRightPanel: panelId,
+        activePanels: targetRegion ? { ...state.activePanels, [targetRegion]: panelId } : state.activePanels,
+        rightPanelWidth: state.rightPanelWidth < 200 ? 368 : state.rightPanelWidth,
+      });
+      return;
     }
+
     if (targetRegion) state.setActivePanel(targetRegion, panelId);
   },
 

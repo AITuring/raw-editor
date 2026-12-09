@@ -6,6 +6,7 @@ import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { Invokes } from '../components/ui/AppProperties';
 import { normalizeLoadedAdjustments } from '../utils/adjustments';
+import { normalizeCropToSourcePixels } from '../utils/cropUtils';
 import { createImageObjectUrl, revokeImageObjectUrlLater } from '../utils/imageObjectUrl';
 import { BASIC_MODE } from '../basic/runtime';
 import { debouncedSave } from './useEditorActions';
@@ -101,12 +102,16 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
           if (!isEffectActive) return;
 
           pendingProfileReload.current = null;
+          const { width, height } = loadImageResult;
           if (!isProfileReload) {
-            const loaded = normalizeLoadedAdjustments(loadImageResult.metadata?.adjustments || {});
+            const loaded = normalizeCropToSourcePixels(
+              normalizeLoadedAdjustments(loadImageResult.metadata?.adjustments || {}),
+              width,
+              height,
+            );
             setEditor({ adjustments: loaded });
             resetHistory(loaded);
           }
-          const { width, height } = loadImageResult;
           setEditor({ originalSize: { width, height } });
 
           if (appSettings?.editorPreviewResolution) {
@@ -134,6 +139,7 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
                   exif: loadImageResult.exif,
                   height: loadImageResult.height,
                   isRaw: loadImageResult.is_raw,
+                  isNativeReady: true,
                   isReady: true,
                   loadedDcpProfilePath: loadImageResult.dcp_profile_path,
                   metadata: loadImageResult.metadata,

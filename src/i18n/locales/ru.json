@@ -99,6 +99,7 @@
       "wbPickerTooltip": "Пипетка баланса белого",
       "wbPickerWgpuDisabled": "Пипетка ББ: отключите WGPU в настройках.",
       "whiteBalance": "Баланс белого",
+      "whiteBalanceAsShotHint": "Используется исходный баланс белого фотографии.",
       "whiteBalanceModes": {
         "asShot": "Как снято",
         "auto": "Авто",
@@ -492,6 +493,7 @@
         "revertToOpened": "Revert to Opened"
       },
       "basicMode": "Daily RAW · Basic non-AI mode",
+      "profileOptions": "Настройки профиля",
       "sections": {
         "basic": "Основные",
         "calibration": "Калибровка",
@@ -1000,11 +1002,13 @@
     },
     "toolbar": {
       "switchToVariant": "Switch to {{label}}",
+      "tools": "Инструменты редактирования",
       "tooltips": {
         "aperture": "Диафрагма",
         "backToLibrary": "Назад в библиотеку",
         "focalLength": "Фокусное расстояние",
         "fullscreen": "Полноэкранный режим (F)",
+        "history": "История правок",
         "iso": "ISO",
         "redo": "Повторить (Ctrl+Y) или история (правый клик)",
         "showEdited": "Показать измененное (B)",
@@ -2491,6 +2495,7 @@
   },
   "ui": {
     "bottomBar": {
+      "adjustmentSettings": "Настройки коррекции",
       "imagesSelected": "Выбрано снимков: {{current}} из {{total}}",
       "matchExposure": "Match Exposure",
       "matchExposureFailed": "Failed to match exposure",
@@ -2498,6 +2503,7 @@
       "matchExposureSkipped": "Экспозиция выровнена для {{total}} фото. Пропущено {{skipped}} без данных об экспозиции.",
       "matchExposureSuccess": "Matched exposure on {{total}} photo(s)",
       "navigator": "Навигатор",
+      "original": "Оригинал",
       "syncSettings": "Синхронизировать",
       "syncSuccess": "Настройки синхронизированы для {{total}} фото",
       "tooltips": {

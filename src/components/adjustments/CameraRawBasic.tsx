@@ -1,4 +1,3 @@
-import { useTranslation } from 'react-i18next';
 import { Adjustments } from '../../utils/adjustments';
 import { AppSettings, SelectedImage } from '../ui/AppProperties';
 import BasicAdjustments from './Basic';
@@ -26,7 +25,6 @@ export default function CameraRawBasic({
   onDragStateChange,
   variant = 'all',
 }: CameraRawBasicProps) {
-  const { t } = useTranslation();
   const sharedProps = { adjustments, setAdjustments, appSettings, onDragStateChange };
   const showLight = variant === 'all' || variant === 'light';
   const showColor = variant === 'all' || variant === 'color';
@@ -51,7 +49,7 @@ export default function CameraRawBasic({
             />
           </AdjustmentSubsection>
 
-          <AdjustmentSubsection title={t('adjustments.color.presence')}>
+          <AdjustmentSubsection>
             <ColorPanel {...sharedProps} variant="presenceBare" />
           </AdjustmentSubsection>
         </>

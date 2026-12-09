@@ -71,6 +71,7 @@ interface ImageStackModalProps {
   isOpen: boolean;
   isProcessing: boolean;
   progressMessage: string | null;
+  resultId?: string | null;
   resultSize: ImageStackResultSize | null;
   softRegions?: ImageStackSoftRegions | null;
   skippedSources?: string[] | null;
@@ -270,6 +271,7 @@ export default function ImageStackModal({
   isOpen,
   isProcessing,
   progressMessage,
+  resultId,
   resultSize,
   softRegions = null,
   skippedSources = null,
@@ -637,11 +639,12 @@ export default function ImageStackModal({
             detailPreviewSrc: detailImageBase64,
             fileName: getDisplayName(orderedPaths[0] || 'image'),
             height: resultSize.height,
+            id: resultId ?? undefined,
             previewSrc: finalImageBase64,
             width: resultSize.width,
           }
         : null,
-    [detailImageBase64, finalImageBase64, orderedPaths, resultSize],
+    [detailImageBase64, finalImageBase64, orderedPaths, resultId, resultSize],
   );
 
   if (!isMounted) return null;

@@ -20,22 +20,16 @@ export function parseExposureTimeSeconds(value: unknown): number | null {
     cleaned = cleaned.replace(/\s*(?:seconds?|secs?|sec|s)\s*$/i, '').trim();
   }
 
-  if (!cleaned) return null;
+  const number = parsePositiveExifNumber(cleaned);
+  const seconds = number === null ? 0 : number * unitScale;
+  return seconds > 0 ? seconds : null;
+}
 
-  const fraction = cleaned.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*\/\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))$/);
-  if (fraction) {
-    const numerator = Number(fraction[1]);
-    const denominator = Number(fraction[2]);
-    if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator === 0) return null;
-
-    const seconds = (numerator / denominator) * unitScale;
-    return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
-  }
-
-  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(cleaned)) return null;
-
-  const seconds = Number(cleaned) * unitScale;
-  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+function parsePositiveExifNumber(value: string): number | null {
+  const fraction = value.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*\/\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))$/);
+  const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value);
+  const result = fraction ? Number(fraction[1]) / Number(fraction[2]) : decimal ? Number(value) : NaN;
+  return Number.isFinite(result) && result > 0 ? result : null;
 }
 
 type ExposureExif = Record<string, unknown>;
@@ -70,6 +64,18 @@ function formatCompactNumber(value: number): string {
   const rounded = Math.round(value * 100) / 100;
   if (!Number.isFinite(rounded)) return '';
   return rounded.toFixed(2).replace(/\.?0+$/, '');
+}
+
+export function formatExifFocalLength(value: unknown): string {
+  const text = String(value ?? '').trim();
+  const number = parsePositiveExifNumber(text.replace(/\s*mm$/i, ''));
+  return number === null ? text : `${formatCompactNumber(number)} mm`;
+}
+
+export function formatExifAperture(value: unknown): string {
+  const text = String(value ?? '').trim();
+  const number = parsePositiveExifNumber(text.replace(/^f\s*\/?\s*/i, ''));
+  return number === null ? text : `f/${formatCompactNumber(number)}`;
 }
 
 /**

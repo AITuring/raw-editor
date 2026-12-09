@@ -1767,18 +1767,28 @@ const ImageCanvas = memo(
 
         if (isLensBlurFocusPickActive && adjustments.lensBlurDepthMap) {
           const depthMap = adjustments.lensBlurDepthMap;
+          const { imageLoadRevision } = useEditorStore.getState();
           void sampleDepthAtNormalized(depthMap, normX, normY).then((sampledDepth) => {
             if (sampledDepth === null) return;
             const minDepth = Math.max(0, sampledDepth - 12);
             const maxDepth = Math.min(100, sampledDepth + 12);
-            useEditorStore.setState((st) => ({
-              isLensBlurFocusPickActive: false,
-              adjustments: {
-                ...st.adjustments,
-                lensBlurMinDepth: minDepth,
-                lensBlurMaxDepth: maxDepth,
-              },
-            }));
+            useEditorStore.setState((state) => {
+              if (
+                !state.isLensBlurFocusPickActive ||
+                state.imageLoadRevision !== imageLoadRevision ||
+                state.adjustments.lensBlurDepthMap !== depthMap
+              ) {
+                return state;
+              }
+              return {
+                isLensBlurFocusPickActive: false,
+                adjustments: {
+                  ...state.adjustments,
+                  lensBlurMinDepth: minDepth,
+                  lensBlurMaxDepth: maxDepth,
+                },
+              };
+            });
           });
           return;
         }

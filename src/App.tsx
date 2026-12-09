@@ -650,21 +650,6 @@ function App() {
     };
   }, [handleOpenImagePaths, isAndroid]);
 
-  const handleRightPanelSelect = useCallback(
-    (panelId: Panel) => {
-      if (panelId === Panel.Export && activeView === 'editor' && selectedImage) {
-        setUI({ isEditorExportDialogOpen: true });
-        return;
-      }
-      setRightPanel(panelId);
-      if (rightPanelWidth < 200) {
-        setUI({ rightPanelWidth: 368 });
-      }
-      setEditor({ activeMaskId: null, activeAiSubMaskId: null, isWbPickerActive: false });
-    },
-    [activeView, rightPanelWidth, selectedImage, setRightPanel, setEditor, setUI],
-  );
-
   const handleToggleFolder = useCallback(
     async (path: string) => {
       const isExpanding = !expandedFolders.has(path);
@@ -925,6 +910,7 @@ function App() {
                       handleThumbnailContextMenu={handleThumbnailContextMenu}
                       handleMainLibraryContextMenu={handleMainLibraryContextMenu}
                       handleImageClick={handleImageClick}
+                      handleNavigatePhoto={handleImageSelect}
                       handleClearSelection={handleClearSelection}
                       handleCopyAdjustments={handleCopyAdjustments}
                       handlePasteAdjustments={handlePasteAdjustments}
@@ -1010,7 +996,7 @@ function App() {
                   <DevelopPanel
                     activePanel={activeRightPanel}
                     isResizing={isResizing}
-                    onPanelSelect={handleRightPanelSelect}
+                    onPanelSelect={setRightPanel}
                     onWidthChange={createResizeHandler('right', rightPanelWidth)}
                     renderPanel={renderAppPanel}
                     width={rightPanelWidth}

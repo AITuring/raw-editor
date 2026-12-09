@@ -99,6 +99,12 @@
     gap: 5px;
   }
 
+  .camera-raw-white-balance-control .ui-select-trigger {
+    --ui-select-padding-inline: var(--ui-space-2);
+
+    gap: var(--ui-space-1);
+  }
+
   .camera-raw-wb-picker {
     display: grid;
     width: 28px;
@@ -426,6 +432,26 @@
 
   .develop-slider {
     margin-bottom: 3px;
+  }
+
+  .camera-raw-slider-origin {
+    display: none;
+  }
+
+  button.camera-raw-slider-label {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--ui-space-1);
+  }
+
+  .camera-raw-slider-reset {
+    flex-shrink: 0;
+    opacity: 0.72;
+  }
+
+  .camera-raw-slider-label:hover .camera-raw-slider-reset {
+    opacity: 1;
   }
 
   .develop-panel-content .camera-raw-slider-header {

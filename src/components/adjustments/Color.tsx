@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Crosshair, Loader2, Pipette, Sliders } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -42,6 +42,29 @@ interface ColorPanelProps {
   toggleWbPicker?: () => void;
   onDragStateChange?: (isDragging: boolean) => void;
   variant?: 'all' | 'whiteBalance' | 'presence' | 'presenceBare' | 'mixer' | 'grading' | 'calibration';
+}
+
+type WhiteBalanceValues = Pick<Adjustments, 'temperature' | 'tint'>;
+
+function getWhiteBalanceSource(image: SelectedImage | null | undefined, revision: number): string | null {
+  return image?.isReady ? JSON.stringify([image.path, revision]) : null;
+}
+
+function matchesWhiteBalanceSource(source: string): boolean {
+  const { selectedImage, imageLoadRevision } = useEditorStore.getState();
+  return getWhiteBalanceSource(selectedImage, imageLoadRevision) === source;
+}
+
+function getWhiteBalancePreset(
+  mode: Exclude<WhiteBalanceMode, 'auto' | 'custom'>,
+  asShotKelvin: number,
+): WhiteBalanceValues {
+  if (mode === 'asShot') return { temperature: 0, tint: 0 };
+  const preset = WHITE_BALANCE_PRESETS[mode];
+  return {
+    temperature: kelvinToRelativeTemperature(preset.kelvin, asShotKelvin),
+    tint: cameraRawTintToRelative(preset.tint),
+  };
 }
 
 const ColorGradingPanel = ({ adjustments, setAdjustments, onDragStateChange }: ColorPanelProps) => {
@@ -332,15 +355,13 @@ export default function ColorPanel({
 }: ColorPanelProps) {
   const { t } = useTranslation();
   const [mixerChannel, setMixerChannel] = useState<'hue' | 'saturation' | 'luminance' | 'all'>('hue');
-  const [whiteBalanceRequestPath, setWhiteBalanceRequestPath] = useState<string | null>(null);
-  const whiteBalanceRequestId = useRef(0);
+  const [whiteBalanceRequestSource, setWhiteBalanceRequestSource] = useState<string | null>(null);
   const whiteBalanceModeId = useId();
-  const wbHoverOriginRef = useRef<{
-    temperature: number;
-    tint: number;
-    whiteBalanceMode: WhiteBalanceMode;
-  } | null>(null);
-  const autoWbCacheRef = useRef<Map<string, { temperature: number; tint: number }>>(new Map());
+  const imageLoadRevision = useEditorStore((state) => state.imageLoadRevision);
+  const whiteBalanceSource = getWhiteBalanceSource(selectedImage, imageLoadRevision);
+  const previewSequence = useRef(0);
+  const whiteBalancePreview = useRef<Adjustments | null>(null);
+  const autoWhiteBalance = useRef<{ source: string; promise: Promise<WhiteBalanceValues> } | null>(null);
   const adjustmentVisibility = appSettings?.adjustmentVisibility || {};
   const HSL_COLORS = useMemo<Array<ColorProps>>(
     () => [
@@ -377,11 +398,19 @@ export default function ColorPanel({
   );
   const whiteBalanceMode = (adjustments.whiteBalanceMode ||
     (adjustments.temperature !== 0 || adjustments.tint !== 0 ? 'custom' : 'asShot')) as WhiteBalanceMode;
-  const isCalculatingWhiteBalance = whiteBalanceRequestPath !== null && whiteBalanceRequestPath === selectedImage?.path;
+  const isCalculatingWhiteBalance = whiteBalanceRequestSource !== null && whiteBalanceRequestSource === whiteBalanceSource;
   const whiteBalanceOptions = useMemo(
     () => [
-      { value: 'asShot' as const, label: t('adjustments.color.whiteBalanceModes.asShot') },
-      { value: 'auto' as const, label: t('adjustments.color.whiteBalanceModes.auto') },
+      {
+        value: 'asShot' as const,
+        label: t('adjustments.color.whiteBalanceModes.asShot'),
+        description: t('adjustments.color.whiteBalanceAsShotHint'),
+      },
+      {
+        value: 'auto' as const,
+        label: t('adjustments.color.whiteBalanceModes.auto'),
+        disabled: isForMask || !whiteBalanceSource || selectedImage?.isNativeReady === false,
+      },
       { value: 'daylight' as const, label: t('adjustments.color.whiteBalanceModes.daylight') },
       { value: 'cloudy' as const, label: t('adjustments.color.whiteBalanceModes.cloudy') },
       { value: 'shade' as const, label: t('adjustments.color.whiteBalanceModes.shade') },
@@ -390,176 +419,97 @@ export default function ColorPanel({
       { value: 'flash' as const, label: t('adjustments.color.whiteBalanceModes.flash') },
       { value: 'custom' as const, label: t('adjustments.color.whiteBalanceModes.custom') },
     ],
-    [t],
+    [isForMask, selectedImage?.isNativeReady, t, whiteBalanceSource],
   );
 
+  const clearWhiteBalancePreview = useCallback(() => {
+    previewSequence.current += 1;
+    const preview = whiteBalancePreview.current;
+    whiteBalancePreview.current = null;
+    const editor = useEditorStore.getState();
+    if (preview && editor.previewOverride === preview) {
+      editor.setEditor({ previewOverride: null });
+    }
+  }, []);
+
+  useEffect(() => clearWhiteBalancePreview, [clearWhiteBalancePreview, whiteBalanceSource]);
+
+  const calculateWhiteBalance = useCallback((source: string, path: string) => {
+    const cached = autoWhiteBalance.current;
+    if (cached?.source === source) return cached.promise;
+
+    const promise = invoke<WhiteBalanceValues>(Invokes.CalculateAutoAdjustments, { path })
+      .then(({ temperature, tint }) => ({
+        temperature: Number(temperature) || 0,
+        tint: Number(tint) || 0,
+      }))
+      .catch((error: unknown) => {
+        if (autoWhiteBalance.current?.promise === promise) autoWhiteBalance.current = null;
+        throw error;
+      });
+    autoWhiteBalance.current = { source, promise };
+    return promise;
+  }, []);
+
   const handleWhiteBalanceHover = useCallback(
-    (hoveredMode: WhiteBalanceMode | null) => {
-      if (isForMask) return;
+    (mode: WhiteBalanceMode | null) => {
+      clearWhiteBalancePreview();
+      if (isForMask || !whiteBalanceSource || !selectedImage?.path || !mode || mode === 'custom') return;
 
-      if (hoveredMode === null) {
-        const origin = wbHoverOriginRef.current;
-        if (origin) {
-          wbHoverOriginRef.current = null;
-          useEditorStore.getState().setEditor((state) => ({
-            adjustments: {
-              ...state.adjustments,
-              temperature: origin.temperature,
-              tint: origin.tint,
-              whiteBalanceMode: origin.whiteBalanceMode,
-            },
-          }));
-        }
-        return;
+      const sequence = previewSequence.current;
+      const showPreview = (values: WhiteBalanceValues) => {
+        if (sequence !== previewSequence.current || !matchesWhiteBalanceSource(whiteBalanceSource)) return;
+        const editor = useEditorStore.getState();
+        const preview = { ...editor.adjustments, ...values, whiteBalanceMode: mode };
+        whiteBalancePreview.current = preview;
+        editor.setEditor({ previewOverride: preview });
+      };
+
+      if (mode === 'auto') {
+        if (selectedImage.isNativeReady === false) return;
+        void calculateWhiteBalance(whiteBalanceSource, selectedImage.path).then(showPreview).catch(() => {});
+      } else {
+        showPreview(getWhiteBalancePreset(mode, asShotKelvin));
       }
-
-      if (!wbHoverOriginRef.current) {
-        const current = useEditorStore.getState().adjustments;
-        const currentMode = (current.whiteBalanceMode ||
-          (current.temperature !== 0 || current.tint !== 0 ? 'custom' : 'asShot')) as WhiteBalanceMode;
-        wbHoverOriginRef.current = {
-          temperature: current.temperature,
-          tint: current.tint,
-          whiteBalanceMode: currentMode,
-        };
-      }
-
-      const origin = wbHoverOriginRef.current;
-
-      if (hoveredMode === 'asShot') {
-        useEditorStore.getState().setEditor((state) => ({
-          adjustments: {
-            ...state.adjustments,
-            temperature: 0,
-            tint: 0,
-            whiteBalanceMode: 'asShot',
-          },
-        }));
-        return;
-      }
-
-      if (hoveredMode === 'custom') {
-        useEditorStore.getState().setEditor((state) => ({
-          adjustments: {
-            ...state.adjustments,
-            temperature: origin.temperature,
-            tint: origin.tint,
-            whiteBalanceMode: origin.whiteBalanceMode,
-          },
-        }));
-        return;
-      }
-
-      if (hoveredMode === 'auto') {
-        const requestedPath = selectedImage?.path;
-        if (!requestedPath || !selectedImage?.isReady) return;
-        const cached = autoWbCacheRef.current.get(requestedPath);
-        if (cached) {
-          useEditorStore.getState().setEditor((state) => ({
-            adjustments: {
-              ...state.adjustments,
-              temperature: cached.temperature,
-              tint: cached.tint,
-              whiteBalanceMode: 'auto',
-            },
-          }));
-          return;
-        }
-        const requestId = ++whiteBalanceRequestId.current;
-        void invoke<Pick<Adjustments, 'temperature' | 'tint'>>(Invokes.CalculateAutoAdjustments)
-          .then((automatic) => {
-            const temp = Number(automatic.temperature) || 0;
-            const tnt = Number(automatic.tint) || 0;
-            autoWbCacheRef.current.set(requestedPath, { temperature: temp, tint: tnt });
-            if (
-              whiteBalanceRequestId.current !== requestId ||
-              !wbHoverOriginRef.current ||
-              useEditorStore.getState().selectedImage?.path !== requestedPath
-            ) {
-              return;
-            }
-            useEditorStore.getState().setEditor((state) => ({
-              adjustments: {
-                ...state.adjustments,
-                temperature: temp,
-                tint: tnt,
-                whiteBalanceMode: 'auto',
-              },
-            }));
-          })
-          .catch(() => {});
-        return;
-      }
-
-      const preset = WHITE_BALANCE_PRESETS[hoveredMode];
-      useEditorStore.getState().setEditor((state) => ({
-        adjustments: {
-          ...state.adjustments,
-          temperature: kelvinToRelativeTemperature(preset.kelvin, asShotKelvin),
-          tint: cameraRawTintToRelative(preset.tint),
-          whiteBalanceMode: hoveredMode,
-        },
-      }));
     },
-    [asShotKelvin, isForMask, selectedImage?.isReady, selectedImage?.path],
+    [asShotKelvin, calculateWhiteBalance, clearWhiteBalancePreview, isForMask, selectedImage?.isNativeReady, selectedImage?.path, whiteBalanceSource],
   );
 
   const handleWhiteBalanceModeChange = async (mode: WhiteBalanceMode) => {
-    wbHoverOriginRef.current = null;
-    if (mode === 'asShot') {
-      setAdjustments((previous: Adjustments) => ({
-        ...previous,
-        temperature: 0,
-        tint: 0,
-        whiteBalanceMode: 'asShot',
-      }));
+    clearWhiteBalancePreview();
+    if (mode !== 'auto') {
+      const values = mode === 'custom' ? {} : getWhiteBalancePreset(mode, asShotKelvin);
+      setAdjustments((previous) => ({ ...previous, ...values, whiteBalanceMode: mode }));
       return;
     }
+    if (
+      isForMask ||
+      !whiteBalanceSource ||
+      !selectedImage?.path ||
+      selectedImage.isNativeReady === false ||
+      !matchesWhiteBalanceSource(whiteBalanceSource)
+    ) return;
 
-    if (mode === 'custom') {
-      setAdjustments((previous: Adjustments) => ({ ...previous, whiteBalanceMode: 'custom' }));
-      return;
-    }
+    const original = useEditorStore.getState().adjustments;
+    const canApply = (current: Adjustments) =>
+      matchesWhiteBalanceSource(whiteBalanceSource) &&
+      current.temperature === original.temperature &&
+      current.tint === original.tint &&
+      current.whiteBalanceMode === original.whiteBalanceMode;
 
-    if (mode === 'auto') {
-      const requestedPath = selectedImage?.path;
-      if (!requestedPath || !selectedImage?.isReady) return;
-
-      const previousMode = whiteBalanceMode;
-      const requestId = ++whiteBalanceRequestId.current;
-      setWhiteBalanceRequestPath(requestedPath);
-      setAdjustments((previous: Adjustments) => ({ ...previous, whiteBalanceMode: 'auto' }));
-
-      try {
-        const automatic = await invoke<Pick<Adjustments, 'temperature' | 'tint'>>(Invokes.CalculateAutoAdjustments);
-        const activeImagePath = useEditorStore.getState().selectedImage?.path;
-        if (whiteBalanceRequestId.current !== requestId || activeImagePath !== requestedPath) return;
-
-        setAdjustments((previous: Adjustments) => ({
-          ...previous,
-          temperature: Number(automatic.temperature) || 0,
-          tint: Number(automatic.tint) || 0,
-          whiteBalanceMode: 'auto',
-        }));
-      } catch (error) {
-        const activeImagePath = useEditorStore.getState().selectedImage?.path;
-        if (whiteBalanceRequestId.current === requestId && activeImagePath === requestedPath) {
-          setAdjustments((previous: Adjustments) => ({ ...previous, whiteBalanceMode: previousMode }));
-          message.error(t('adjustments.color.autoWhiteBalanceFailed', { error: String(error) }));
-        }
-      } finally {
-        if (whiteBalanceRequestId.current === requestId) setWhiteBalanceRequestPath(null);
+    setWhiteBalanceRequestSource(whiteBalanceSource);
+    try {
+      const values = await calculateWhiteBalance(whiteBalanceSource, selectedImage.path);
+      if (canApply(useEditorStore.getState().adjustments)) {
+        setAdjustments((previous) => ({ ...previous, ...values, whiteBalanceMode: 'auto' }));
       }
-      return;
+    } catch (error) {
+      if (canApply(useEditorStore.getState().adjustments)) {
+        message.error(t('adjustments.color.autoWhiteBalanceFailed', { error: String(error) }));
+      }
+    } finally {
+      setWhiteBalanceRequestSource((current) => (current === whiteBalanceSource ? null : current));
     }
-
-    const preset = WHITE_BALANCE_PRESETS[mode];
-    setAdjustments((previous: Adjustments) => ({
-      ...previous,
-      temperature: kelvinToRelativeTemperature(preset.kelvin, asShotKelvin),
-      tint: cameraRawTintToRelative(preset.tint),
-      whiteBalanceMode: mode,
-    }));
   };
 
   const handleHslChange = (colorName: string, key: 'hue' | 'saturation' | 'luminance', value: string) => {
@@ -615,11 +565,12 @@ export default function ColorPanel({
                 className="min-w-0 flex-1"
                 disabled={isCalculatingWhiteBalance}
                 id={whiteBalanceModeId}
+                key={whiteBalanceSource ?? 'unloaded'}
                 onChange={(mode) => void handleWhiteBalanceModeChange(mode)}
                 onOptionHover={handleWhiteBalanceHover}
                 options={whiteBalanceOptions}
                 triggerClassName="camera-raw-select"
-                value={whiteBalanceMode}
+                value={isCalculatingWhiteBalance ? 'auto' : whiteBalanceMode}
               />
               {!isForMask && toggleWbPicker && (
                 <button

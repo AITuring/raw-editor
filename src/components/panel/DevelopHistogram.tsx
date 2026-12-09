@@ -3,18 +3,19 @@ import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
 import { BASIC_MODE } from '../../basic/runtime';
-import { useEditorActions } from '../../hooks/useEditorActions';
 import { useWaveformControls } from '../../hooks/useWaveformControls';
 import { useEditorStore } from '../../store/useEditorStore';
+import { isCanvasToolPanel, useUIStore } from '../../store/useUIStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
-import { Adjustments, DisplayMode } from '../../utils/adjustments';
+import { DisplayMode } from '../../utils/adjustments';
+import { getClippingWarnings, toggleClippingWarning } from '../../utils/adjustments/clippingWarnings';
 import { formatExposureTime } from '../../utils/exifFormatting';
 import Waveform from './editor/Waveform';
 
 export default function DevelopHistogram() {
   const { t } = useTranslation();
+  const isCanvasToolActive = useUIStore((state) => isCanvasToolPanel(state.activeRightPanel));
   const theme = useSettingsStore((state) => state.theme);
-  const { setAdjustments } = useEditorActions();
   const { setActiveWaveformChannel } = useWaveformControls();
   const {
     activeWaveformChannel,
@@ -43,12 +44,14 @@ export default function DevelopHistogram() {
   );
 
   const exif = selectedImage?.exif || {};
+  const iso = exif.PhotographicSensitivity || exif.ISOSpeed;
+  const lens = exif.LensSpecification || exif.LensModel || (exif.FocalLength ? `${exif.FocalLength} mm` : null);
   const captureDetails = [
-    exif.PhotographicSensitivity || exif.ISOSpeed ? `ISO ${exif.PhotographicSensitivity || exif.ISOSpeed}` : null,
-    exif.LensSpecification || exif.LensModel || (exif.FocalLength ? `${exif.FocalLength} mm` : null),
-    exif.FNumber || exif.ApertureValue || null,
-    formatExposureTime(exif.ExposureTime) || null,
-  ].filter(Boolean) as string[];
+    { id: 'iso', value: iso && `ISO ${iso}` },
+    { id: 'lens', value: lens },
+    { id: 'aperture', value: exif.FNumber || exif.ApertureValue },
+    { id: 'shutter', value: formatExposureTime(exif.ExposureTime) },
+  ].filter(({ value }) => Boolean(value));
 
   const toggleLabel = t('editor.adjustments.tooltips.toggleAnalytics');
 
@@ -67,25 +70,24 @@ export default function DevelopHistogram() {
   }
 
   return (
-    <div className="develop-histogram">
+    <div className={`develop-histogram${pinnedColorSamplers.length > 0 ? ' has-samples' : ''}`}>
       <div className="develop-histogram-graph">
         <Waveform
           displayMode={BASIC_MODE ? DisplayMode.Histogram : activeWaveformChannel || DisplayMode.Histogram}
           histogram={histogram}
           histogramOnly={BASIC_MODE}
-          onToggleClipping={() => {
-            setAdjustments((previous: Adjustments) => ({
-              ...previous,
-              showClipping: !previous.showClipping,
-            }));
-          }}
+          clippingWarnings={getClippingWarnings(adjustments)}
+          onToggleClipping={(side) =>
+            setEditor((state) => ({
+              adjustments: toggleClippingWarning(state.adjustments, side),
+            }))
+          }
           setDisplayMode={setActiveWaveformChannel}
-          showClipping={adjustments.showClipping || false}
           theme={theme}
           waveformData={waveform || null}
         />
       </div>
-      {adjustments.hdrMode && (
+      {adjustments.hdrMode && adjustments.hdrVisualizeRanges && (
         <div className="flex items-center justify-between px-2.5 py-0.5 text-[9px] font-mono bg-bg-secondary/70 text-text-secondary">
           <span>{t('adjustments.hdr.sdrRange')}</span>
           <span className="h-2.5 w-px bg-text-primary/50" aria-hidden="true" />
@@ -97,9 +99,9 @@ export default function DevelopHistogram() {
       )}
       <div className="develop-capture-strip">
         {captureDetails.length > 0 ? (
-          captureDetails.map((detail, index) => (
-            <span className="truncate" key={`${detail}-${index}`} title={detail}>
-              {detail}
+          captureDetails.map(({ id, value }) => (
+            <span className="truncate" data-capture-detail={id} key={id} title={value}>
+              {value}
             </span>
           ))
         ) : (
@@ -114,11 +116,12 @@ export default function DevelopHistogram() {
         </span>
         <button
           aria-pressed={isColorSamplerActive}
-          className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] transition-colors ${
+          className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] transition-colors disabled:opacity-40 ${
             isColorSamplerActive
               ? 'bg-accent text-button-text'
               : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
           }`}
+          disabled={isCanvasToolActive || !selectedImage?.isReady}
           onClick={() => setEditor((st) => ({ isColorSamplerActive: !st.isColorSamplerActive }))}
           title={t('editor.colorSampler.toggleTooltip')}
           type="button"
@@ -128,7 +131,7 @@ export default function DevelopHistogram() {
         </button>
       </div>
       {pinnedColorSamplers.length > 0 && (
-        <div className="px-2.5 pb-1.5 flex flex-col gap-0.5 text-[10px] font-mono text-text-secondary">
+        <div className="develop-histogram-samples custom-scrollbar px-2.5 pb-1.5 flex flex-col gap-0.5 text-[10px] font-mono text-text-secondary">
           <div className="flex items-center justify-between">
             <span>{t('editor.colorSampler.pinsTitle')}</span>
             <button

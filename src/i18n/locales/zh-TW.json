@@ -99,6 +99,7 @@
       "wbPickerTooltip": "白平衡選取器",
       "wbPickerWgpuDisabled": "白平衡選取器：請在設定中停用 WGPU。",
       "whiteBalance": "白平衡",
+      "whiteBalanceAsShotHint": "沿用相片原有的白平衡。",
       "whiteBalanceModes": {
         "asShot": "拍攝時設定",
         "auto": "自動",
@@ -460,6 +461,7 @@
         "revertToOpened": "還原開啟時"
       },
       "basicMode": "Daily RAW · 非 AI 基礎模式",
+      "profileOptions": "設定檔選項",
       "sections": {
         "basic": "基本",
         "calibration": "校準",
@@ -967,11 +969,13 @@
     },
     "toolbar": {
       "switchToVariant": "Switch to {{label}}",
+      "tools": "編輯工具",
       "tooltips": {
         "aperture": "光圈",
         "backToLibrary": "返回相簿",
         "focalLength": "焦距",
         "fullscreen": "切換全屏（F）",
+        "history": "編輯記錄",
         "iso": "ISO",
         "redo": "重做（Ctrl+Y）或歷史記錄（右鍵單擊）",
         "showEdited": "顯示編輯後（B）",
@@ -2419,6 +2423,7 @@
   },
   "ui": {
     "bottomBar": {
+      "adjustmentSettings": "調整設定",
       "imagesSelected": "已選擇 {{current}} / {{total}} 張影像",
       "matchExposure": "符合曝光",
       "matchExposureFailed": "符合曝光失敗",
@@ -2426,6 +2431,7 @@
       "matchExposureSkipped": "已匹配 {{total}} 張相片，略過 {{skipped}} 張缺少曝光參數的相片。",
       "matchExposureSuccess": "已為 {{total}} 張相片符合曝光",
       "navigator": "導覽器",
+      "original": "原圖",
       "syncSettings": "同步設定",
       "syncSuccess": "已將目前調整同步到 {{total}} 張相片",
       "tooltips": {

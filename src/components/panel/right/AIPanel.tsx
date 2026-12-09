@@ -210,7 +210,7 @@ export default function AIPanel({ localCleanupOnly = false }: { localCleanupOnly
   };
 
   const handleResetAllAiEdits = () => {
-    if (isGeneratingAi) return;
+    if (!panelPatches.length || isGeneratingAi) return;
     handleDeselect();
     setAdjustments((prev: Adjustments) => ({
       ...prev,
@@ -755,9 +755,12 @@ export default function AIPanel({ localCleanupOnly = false }: { localCleanupOnly
         <div className="ui-panel-header">
           <Text variant={TextVariants.heading}>{t('editor.ai.inpaintingTitle')}</Text>
           <button
+            aria-label={t('editor.ai.resetInpaintingTooltip')}
             className="ui-icon-button"
+            disabled={!selectedImage?.isReady || !panelPatches.length || isGeneratingAi}
             onClick={handleResetAllAiEdits}
             data-tooltip={t('editor.ai.resetInpaintingTooltip')}
+            type="button"
           >
             <RotateCcw size={18} />
           </button>
@@ -814,7 +817,7 @@ export default function AIPanel({ localCleanupOnly = false }: { localCleanupOnly
                     <Text variant={TextVariants.heading} className="mb-2 mt-6">
                       {t('editor.ai.manualCleanupTitle')}
                     </Text>
-                    <div className="grid grid-cols-3 gap-2 mb-6" onClick={(e) => e.stopPropagation()}>
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,3.75rem),1fr))] gap-2 mb-6" onClick={(e) => e.stopPropagation()}>
                       {AI_MANUAL_CLEANUP_TYPES.map((maskType: MaskType) => (
                         <DraggableGridItem
                           key={maskType.type}

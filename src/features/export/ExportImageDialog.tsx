@@ -13,6 +13,7 @@ import {
   dimensionsFromPercent,
   estimateExportFileSize,
   heightFromWidth,
+  readExportMetadataFields,
   supports16BitExport,
   widthFromHeight,
 } from './exportDialog';
@@ -57,18 +58,22 @@ function NumberField({
   value: number;
 }) {
   const [draftValue, setDraftValue] = useState(String(value));
+  const discardOnBlur = useRef(false);
 
   useEffect(() => {
     setDraftValue(String(value));
   }, [value]);
 
   const commitValue = () => {
+    const discard = discardOnBlur.current;
+    discardOnBlur.current = false;
     const parsed = Number(draftValue);
-    if (draftValue.trim() && Number.isFinite(parsed)) {
-      onChange(parsed);
+    if (discard || !Number.isFinite(parsed) || parsed <= 0) {
+      setDraftValue(String(value));
       return;
     }
     setDraftValue(String(value));
+    if (parsed !== value) onChange(parsed);
   };
 
   return (
@@ -76,22 +81,17 @@ function NumberField({
       <span>{label}</span>
       <input
         className={fieldClassName}
+        data-export-dimension
         inputMode="numeric"
         min={1}
         onBlur={commitValue}
-        onChange={(event) => {
-          const nextValue = event.target.value;
-          setDraftValue(nextValue);
-          if (!nextValue.trim()) return;
-          const parsed = Number(nextValue);
-          if (Number.isFinite(parsed)) onChange(parsed);
-        }}
+        onChange={(event) => setDraftValue(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur();
-          if (event.key === 'Escape') {
-            setDraftValue(String(value));
-            event.currentTarget.blur();
-          }
+          if (event.key !== 'Enter' && event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          discardOnBlur.current = event.key === 'Escape';
+          event.currentTarget.blur();
         }}
         type="number"
         value={draftValue}
@@ -120,20 +120,34 @@ function MetadataModeButton({ checked, label, onClick }: { checked: boolean; lab
   );
 }
 
-export default function ExportImageDialog({
+export default function ExportImageDialog({ isOpen, source, ...props }: ExportImageDialogProps) {
+  if (!isOpen || !source) return null;
+
+  const sessionKey = JSON.stringify([source.id ?? source.fileName, source.width, source.height, props.initialFormat]);
+  return <ExportImageDialogContent key={sessionKey} source={source} {...props} />;
+}
+
+function ExportImageDialogContent({
   initialFormat = 'jpeg',
-  isOpen,
   metadata,
   onClose,
   onEstimateSize,
   onExport,
   onExported,
   source,
-}: ExportImageDialogProps) {
+}: Omit<ExportImageDialogProps, 'isOpen' | 'source'> & { source: ExportDialogSource }) {
   const { i18n, t } = useTranslation();
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const [settings, setSettings] = useState<ExportDialogSettings | null>(null);
+  const [draft, setSettings] = useState(() => createInitialExportDialogSettings(source, initialFormat));
+  const settings = useMemo(() => {
+    const fields = readExportMetadataFields(metadata);
+    for (const field of Object.keys(fields) as Array<keyof typeof fields>) {
+      if (draft.metadataEditedFields[field]) fields[field] = draft[field];
+    }
+    return { ...draft, ...fields };
+  }, [draft, metadata]);
+  const isMountedRef = useRef(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isMetadataExpanded, setIsMetadataExpanded] = useState(false);
   const [refinedSizeEstimate, setRefinedSizeEstimate] = useState<{
@@ -143,35 +157,16 @@ export default function ExportImageDialog({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen || !source) return;
-    setSettings(createInitialExportDialogSettings(source, initialFormat, metadata));
-    setError(null);
-    setIsExporting(false);
-    setIsMetadataExpanded(false);
-    setRefinedSizeEstimate(null);
-  }, [initialFormat, isOpen, metadata, source]);
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
-  const estimateSignature = settings
-    ? [
-        source?.fileName,
-        settings.format,
-        settings.bitDepth,
-        settings.resizeWidth,
-        settings.resizeHeight,
-        settings.jpegQuality,
-        settings.embedColorProfile,
-        settings.metadataMode,
-        settings.stripGps,
-        settings.artist,
-        settings.contact,
-        settings.copyright,
-        settings.description,
-        ...Object.values(settings.metadataEditedFields),
-      ].join('|')
-    : '';
+  const estimateSignature = JSON.stringify(settings);
 
   useEffect(() => {
-    if (!isOpen || !settings || !onEstimateSize) return;
+    if (!onEstimateSize || isExporting) return;
     let isCancelled = false;
     setRefinedSizeEstimate(null);
     const timer = window.setTimeout(() => {
@@ -189,22 +184,21 @@ export default function ExportImageDialog({
       isCancelled = true;
       window.clearTimeout(timer);
     };
-  }, [estimateSignature, isOpen, metadata, onEstimateSize, source]);
+  }, [estimateSignature, isExporting, onEstimateSize, settings]);
 
   useEffect(() => {
-    if (!isOpen) return;
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusTimer = window.setTimeout(() => closeButtonRef.current?.focus(), 0);
     return () => {
       window.clearTimeout(focusTimer);
       if (previouslyFocused?.isConnected) previouslyFocused.focus();
     };
-  }, [isOpen]);
+  }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !isExporting) {
+        if (event.target instanceof HTMLElement && event.target.matches('[data-export-dimension]')) return;
         event.preventDefault();
         event.stopPropagation();
         onClose();
@@ -212,11 +206,13 @@ export default function ExportImageDialog({
       }
       if (event.key !== 'Tab') return;
       const focusable = Array.from(
-        dialogRef.current?.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ) ?? [],
-      );
-      if (focusable.length === 0) return;
+        dialogRef.current?.querySelectorAll<HTMLElement>('button, input, select, textarea, [tabindex]') ?? [],
+      ).filter((control) => !control.matches(':disabled, [tabindex="-1"]') && control.getClientRects().length > 0);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialogRef.current?.focus();
+        return;
+      }
       const currentIndex = focusable.indexOf(document.activeElement as HTMLElement);
       const nextIndex = event.shiftKey
         ? currentIndex <= 0
@@ -230,17 +226,12 @@ export default function ExportImageDialog({
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isExporting, isOpen, onClose]);
+  }, [isExporting, onClose]);
 
-  const sourcePixels = useMemo(() => {
-    if (!source) return 0;
-    return source.width * source.height;
-  }, [source]);
-
-  if (!isOpen || !source || !settings) return null;
+  const sourcePixels = source.width * source.height;
 
   const updateSettings = (patch: Partial<ExportDialogSettings>) =>
-    setSettings((current) => (current ? { ...current, ...patch } : current));
+    setSettings((current) => ({ ...current, ...patch }));
 
   const handleFormatChange = (format: ExportDialogFormat) => {
     updateSettings({
@@ -250,15 +241,11 @@ export default function ExportImageDialog({
   };
 
   const updateMetadataField = (field: 'artist' | 'contact' | 'copyright' | 'description', value: string) =>
-    setSettings((current) =>
-      current
-        ? {
-            ...current,
-            [field]: value,
-            metadataEditedFields: { ...current.metadataEditedFields, [field]: true },
-          }
-        : current,
-    );
+    setSettings((current) => ({
+      ...current,
+      [field]: value,
+      metadataEditedFields: { ...current.metadataEditedFields, [field]: true },
+    }));
 
   const updateWidth = (value: number) => {
     const resizeWidth = clampExportDimension(value);
@@ -292,6 +279,7 @@ export default function ExportImageDialog({
     setError(null);
     try {
       const path = await onExport(settings);
+      if (!isMountedRef.current) return;
       if (!path) {
         setIsExporting(false);
         return;
@@ -299,6 +287,7 @@ export default function ExportImageDialog({
       onExported?.(path);
       onClose();
     } catch (exportError) {
+      if (!isMountedRef.current) return;
       setError(exportError instanceof Error ? exportError.message : String(exportError));
       setIsExporting(false);
     }
@@ -367,6 +356,7 @@ export default function ExportImageDialog({
       <div
         className="app-modal-surface app-modal-surface--full-bleed flex h-[min(900px,calc(100dvh-3rem))] max-w-[1500px] flex-col"
         ref={dialogRef}
+        tabIndex={-1}
       >
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-border-color px-4">
           <div className="min-w-0">
@@ -387,8 +377,8 @@ export default function ExportImageDialog({
           </button>
         </header>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem]">
-          <section className="relative min-h-[18rem] overflow-hidden bg-bg-primary/80 lg:min-h-0">
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(6rem,2fr)_minmax(0,3fr)] lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-1">
+          <section className="relative min-h-0 overflow-hidden bg-bg-primary/80">
             <ZoomableImagePreview
               alt={source.fileName}
               className="h-full w-full"
@@ -407,8 +397,8 @@ export default function ExportImageDialog({
             </div>
           </section>
 
-          <aside className="min-h-0 overflow-y-auto border-l border-border-color bg-surface p-3 custom-scrollbar">
-            <div className="space-y-3">
+          <aside className="min-h-0 overflow-y-auto border-t border-border-color bg-surface p-3 custom-scrollbar lg:border-l lg:border-t-0">
+            <fieldset className="min-w-0 space-y-3 disabled:opacity-70" disabled={isExporting}>
               <section className={sectionClassName}>
                 <h3 className="mb-2 text-xs font-semibold text-text-primary">{t('export.sections.fileSettings')}</h3>
                 <div
@@ -658,14 +648,14 @@ export default function ExportImageDialog({
                   onChange={(embedColorProfile) => updateSettings({ embedColorProfile })}
                 />
               </section>
-            </div>
+            </fieldset>
           </aside>
         </div>
 
         <footer className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-t border-border-color px-4 py-2">
           <div className="min-w-0">
             {error ? (
-              <p className="truncate text-xs text-status-error" role="alert">
+              <p className="max-h-20 overflow-y-auto break-words text-xs text-status-error [overflow-wrap:anywhere]" role="alert">
                 {error}
               </p>
             ) : (

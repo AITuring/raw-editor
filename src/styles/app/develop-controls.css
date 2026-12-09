@@ -1,13 +1,13 @@
-/*
- * Camera Raw adjustment panel grid
- *
- * The adjustment panel is a dense, data-oriented surface. Section headers use
- * one leading disclosure control and a single content column; sliders and
- * metadata rows share a stable value column. Keeping this contract outside
- * Tailwind layers prevents utility classes from changing the alignment when
- * an adjustment component is reused.
- */
+/* Reserve a stable value column and a common inset for the adjustment stack. */
 .develop-controls-panel {
+  --ui-editor-adjustment-inset: var(--ui-editor-panel-inset);
+  --ui-editor-value-column: 56px;
+  --ui-editor-control-gap: var(--ui-space-2);
+  --ui-editor-slider-track-height: var(--ui-space-3);
+  --ui-editor-slider-row-gap: var(--ui-space-0-5);
+  --develop-slider-value-height: var(--ui-space-5);
+  --develop-value-surface: color-mix(in srgb, var(--app-bg-primary) 70%, var(--develop-panel-surface));
+
   min-width: 0;
   color: var(--app-text-primary);
 }
@@ -15,16 +15,17 @@
 .develop-controls-panel > .ui-panel-header {
   box-sizing: border-box;
   min-height: var(--ui-panel-header-height);
-  padding: var(--ui-space-2) calc(var(--ui-editor-adjustment-inset) + var(--ui-editor-scrollbar-reserve))
-    var(--ui-space-2) var(--ui-editor-adjustment-inset);
-  background: color-mix(in srgb, var(--app-bg-secondary) 96%, var(--app-surface));
+  border-bottom-color: var(--develop-divider);
+  padding: var(--ui-space-1-5) calc(var(--ui-editor-adjustment-inset) + var(--ui-editor-scrollbar-reserve))
+    var(--ui-space-1-5) var(--ui-editor-adjustment-inset);
+  background: var(--develop-section-surface);
 }
 
 .develop-controls-panel > .ui-panel-header h3 {
   min-width: 0;
   overflow: hidden;
-  font-size: var(--ui-font-size-title);
-  font-weight: 600;
+  font-size: calc(var(--ui-font-size-title) + var(--ui-space-0-5));
+  font-weight: 650;
   letter-spacing: -0.01em;
   line-height: 20px;
   text-overflow: ellipsis;
@@ -32,15 +33,14 @@
 }
 
 .develop-controls-panel > .ui-panel-header .ui-panel-header-actions {
-  display: grid;
+  display: flex;
   flex: 0 0 auto;
-  grid-template-columns: repeat(2, max-content);
   gap: var(--ui-space-1-5);
 }
 
 .develop-controls-panel > .ui-panel-header .ui-button {
   max-width: 96px;
-  min-width: var(--ui-editor-header-action-min-width);
+  min-width: clamp(var(--ui-size-control), 14cqi, var(--ui-editor-header-action-min-width));
   min-height: var(--ui-size-control);
   border-radius: var(--ui-radius-control);
   overflow: hidden;
@@ -54,20 +54,23 @@
 }
 
 .develop-controls-panel > .ui-panel-header .develop-adjustment-action--auto {
-  background: var(--app-accent);
-  color: var(--app-button-text);
+  background: color-mix(in srgb, var(--app-accent) 23%, var(--develop-value-surface));
+  color: var(--app-text-primary);
   box-shadow: var(--ui-shadow-button-rest);
 }
 
 .develop-controls-panel > .ui-panel-header .develop-adjustment-action--auto:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--app-accent) 88%, white);
+  background: color-mix(in srgb, var(--app-accent) 32%, var(--develop-value-surface));
   box-shadow: var(--ui-shadow-button-hover);
 }
 
 .develop-controls-panel > .ui-panel-header .develop-adjustment-action--reset {
-  background: var(--app-surface);
-  color: var(--app-text-primary);
-  box-shadow: var(--ui-shadow-button-rest);
+  width: var(--ui-size-control);
+  min-width: var(--ui-size-control);
+  padding-inline: 0;
+  background: transparent;
+  color: var(--app-text-secondary);
+  box-shadow: none;
 }
 
 .develop-controls-panel > .ui-panel-header .develop-adjustment-action--reset:hover:not(:disabled) {
@@ -75,25 +78,38 @@
   box-shadow: var(--ui-shadow-button-hover);
 }
 
-.develop-controls-panel > .develop-profile-strip {
-  box-sizing: border-box;
-  min-height: var(--ui-size-control-large);
-  grid-template-columns: var(--ui-editor-field-label-column) minmax(0, 1fr);
-  column-gap: var(--ui-editor-control-gap);
-  padding: var(--ui-space-2) calc(var(--ui-editor-adjustment-inset) + var(--ui-editor-scrollbar-reserve))
-    var(--ui-space-2) var(--ui-editor-adjustment-inset);
+.develop-controls-panel > .ui-panel-header .develop-adjustment-action[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--app-accent) 14%, var(--app-surface));
+  color: var(--app-text-primary);
+  box-shadow: var(--ui-shadow-tool-selected);
 }
 
-.develop-controls-panel > .develop-profile-strip > span {
+.develop-controls-panel .develop-profile-strip {
+  box-sizing: border-box;
+  min-height: var(--ui-size-control-large);
+  grid-template-columns: minmax(4rem, 0.65fr) minmax(0, 1fr);
+  column-gap: var(--ui-editor-control-gap);
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.develop-controls-panel .develop-profile-strip > span {
   min-width: 0;
   overflow: hidden;
-  font-size: var(--ui-font-size-label);
+  color: var(--app-text-primary);
+  font-size: var(--ui-font-size-body);
   line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.develop-controls-panel > .develop-profile-strip .camera-raw-select {
+.develop-controls-panel .develop-profile-strip .camera-raw-select {
+  --ui-select-padding-inline: var(--ui-space-2);
+  --ui-select-indicator-reserve: var(--ui-space-2);
+
+  width: 100%;
+  min-width: 0;
   height: var(--ui-size-control-compact);
   font-size: var(--ui-font-size-label);
   line-height: 18px;
@@ -103,15 +119,139 @@
   scrollbar-gutter: stable;
 }
 
+.develop-profile-options,
+.develop-hdr-controls,
+.develop-workflow-body {
+  flex-shrink: 0;
+  padding-inline: var(--ui-editor-adjustment-inset);
+}
+
+.develop-profile-options {
+  padding-block: var(--ui-space-1);
+}
+
+.develop-profile-options,
+.develop-hdr-controls {
+  border-bottom: var(--ui-border-width) solid var(--develop-divider);
+}
+
+.develop-hdr-controls,
+.develop-workflow-body {
+  padding-block: var(--ui-space-2);
+}
+
+.develop-workflow-section > summary {
+  display: flex;
+  min-height: var(--ui-editor-section-header-height);
+  cursor: pointer;
+  align-items: center;
+  gap: var(--ui-space-2);
+  color: var(--app-text-secondary);
+  font-size: var(--ui-font-size-label);
+  list-style: none;
+}
+
+.develop-workflow-section > summary {
+  padding-inline: var(--ui-editor-adjustment-inset);
+}
+
+.develop-workflow-section > summary::-webkit-details-marker {
+  display: none;
+}
+
+.develop-workflow-section > summary > svg {
+  flex-shrink: 0;
+  transform: rotate(-90deg);
+}
+
+.develop-workflow-section[open] > summary > svg {
+  transform: none;
+}
+
+.develop-workflow-section > summary:hover {
+  color: var(--app-text-primary);
+}
+
+.develop-workflow-section > summary:focus-visible {
+  outline: 1px solid var(--app-accent);
+  outline-offset: -1px;
+}
+
+.develop-profile-options-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-editor-control-gap);
+}
+
+.develop-profile-options-row > .develop-profile-strip {
+  min-width: 0;
+  flex: 1;
+}
+
+.develop-profile-options-toggle {
+  display: flex;
+  min-height: var(--ui-size-icon-hit);
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  border-radius: var(--ui-radius-control);
+  color: var(--app-text-secondary);
+  font-size: var(--ui-font-size-label);
+  text-align: start;
+}
+
+.develop-profile-options-toggle > svg {
+  flex-shrink: 0;
+}
+
+.develop-profile-options-toggle:hover {
+  background: var(--ui-surface-tool-hover);
+  color: var(--app-text-primary);
+}
+
+.develop-profile-options-toggle:focus-visible {
+  outline: 1px solid var(--app-accent);
+  outline-offset: -1px;
+}
+
+.develop-profile-options-more {
+  border-block-start: var(--ui-border-width) solid var(--develop-divider);
+  padding-block: var(--ui-space-1-5) var(--ui-space-1);
+}
+
+.develop-profile-options-more > .develop-profile-strip {
+  min-height: var(--ui-size-control);
+}
+
+@container develop-panel (width > 240px) {
+  .develop-profile-options-toggle {
+    width: var(--ui-size-icon-hit);
+    justify-content: center;
+  }
+
+  .develop-profile-options-toggle > span {
+    display: none;
+  }
+
+  .develop-profile-options-toggle[aria-expanded='true'] {
+    background: var(--ui-surface-tool-selected);
+    color: var(--app-text-primary);
+  }
+}
+
+.develop-snapshot-count {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
 .develop-controls-panel .develop-collapsible {
-  border-bottom-color: color-mix(in srgb, var(--ui-border-structural) 72%, transparent);
+  border-bottom-color: var(--develop-divider);
 }
 
 .develop-controls-panel .develop-collapsible-header {
   display: grid;
   box-sizing: border-box;
   min-height: var(--ui-editor-section-header-height);
-  /* Visibility toggles are intentionally not part of the Develop UI. */
   grid-template-columns: minmax(0, 1fr);
   column-gap: var(--ui-editor-control-gap);
   align-items: center;
@@ -124,11 +264,11 @@
 }
 
 .develop-controls-panel .develop-collapsible.is-open > .develop-collapsible-header {
-  background: color-mix(in srgb, var(--app-accent) 5%, transparent);
+  background: color-mix(in srgb, var(--develop-panel-surface) 50%, var(--develop-section-surface));
 }
 
 .develop-controls-panel .develop-collapsible.is-open > .develop-collapsible-header:hover {
-  background: color-mix(in srgb, var(--app-accent) 9%, var(--app-card-active));
+  background: color-mix(in srgb, var(--develop-section-surface) 74%, var(--app-card-active));
 }
 
 .develop-controls-panel .develop-collapsible-toggle {
@@ -136,20 +276,22 @@
   width: 100%;
   min-width: 0;
   min-height: var(--ui-size-control-compact);
-  grid-template-columns: var(--ui-editor-section-leading-column) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) var(--ui-editor-section-leading-column);
   column-gap: var(--ui-space-2);
   align-items: center;
   align-self: center;
-  font-size: var(--ui-font-size-body);
+  font-size: var(--ui-font-size-title);
   font-weight: 600;
   line-height: 18px;
 }
 
 .develop-controls-panel .develop-collapsible-toggle > .develop-collapsible-chevron {
+  grid-area: 1 / 2;
   justify-self: center;
 }
 
 .develop-controls-panel .develop-collapsible-toggle > span {
+  grid-area: 1 / 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -157,7 +299,7 @@
 }
 
 .develop-controls-panel .develop-collapsible-content {
-  padding: 0 var(--ui-editor-adjustment-inset) var(--ui-space-3);
+  padding: var(--ui-space-1) var(--ui-editor-adjustment-inset) var(--ui-space-2);
 }
 
 .develop-controls-panel .camera-raw-section-body {
@@ -170,11 +312,11 @@
 }
 
 .develop-controls-panel .camera-raw-subsection:first-child {
-  padding-top: var(--ui-space-2);
+  padding-top: var(--ui-space-1);
 }
 
 .develop-controls-panel .camera-raw-subsection:last-child {
-  padding-bottom: var(--ui-space-2);
+  padding-bottom: var(--ui-space-1);
 }
 
 .develop-controls-panel .camera-raw-subsection.is-bare {
@@ -385,86 +527,133 @@
 
 .develop-controls-panel .camera-raw-slider-header {
   display: grid;
-  box-sizing: border-box;
   min-width: 0;
-  min-height: var(--ui-editor-subsection-header-height);
+  min-height: var(--develop-slider-value-height);
   grid-template-columns: minmax(0, 1fr) var(--ui-editor-value-column);
   column-gap: var(--ui-editor-control-gap);
   align-items: center;
 }
 
 .develop-controls-panel .camera-raw-slider-label {
-  display: grid;
-  box-sizing: border-box;
-  width: 100%;
   min-width: 0;
-  min-height: var(--ui-editor-subsection-header-height);
-  align-items: center;
-  overflow: hidden;
-  text-align: left;
+  min-height: var(--develop-slider-value-height);
+  text-align: start;
 }
 
 .develop-controls-panel .camera-raw-slider-label span {
   min-width: 0;
-  overflow: hidden;
-  color: var(--app-text-secondary);
-  font-size: var(--ui-font-size-label);
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--app-text-primary);
+  font-size: var(--ui-font-size-body);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .develop-controls-panel .camera-raw-slider-value {
-  width: auto;
+  width: 100%;
   min-width: 0;
-  justify-self: end;
 }
 
 .develop-controls-panel .camera-raw-slider-number {
+  display: block;
   width: 100%;
-  min-height: var(--ui-size-control-compact);
-  height: var(--ui-size-control-compact);
+  min-height: var(--develop-slider-value-height);
+  height: var(--develop-slider-value-height);
   border-radius: var(--ui-radius-control);
-  padding-inline: var(--ui-space-1);
+  padding-inline: var(--ui-space-1-5);
   color: var(--app-text-primary);
-  font-size: var(--ui-font-size-label);
+  font-size: var(--ui-font-size-body);
   font-variant-numeric: tabular-nums;
-  line-height: 18px;
-  text-align: right;
+  line-height: var(--develop-slider-value-height);
+  text-align: end;
 }
 
-/* A value button is a text action, not a full-size form field. Keep its
- * hit-area aligned with the compact slider label while leaving editable
- * inputs at the standard control height below. */
+.develop-controls-panel input.camera-raw-slider-number,
 .develop-controls-panel button.camera-raw-slider-number {
-  min-height: var(--ui-size-control-dense);
-  height: var(--ui-size-control-dense);
-  padding-block: 0;
+  background-color: var(--develop-value-surface);
+  box-shadow: inset 0 0 0 var(--ui-border-width) color-mix(in srgb, var(--ui-border-control) 72%, transparent);
 }
 
 .develop-controls-panel input.camera-raw-slider-number {
-  border: var(--ui-border-width) solid color-mix(in srgb, var(--ui-border-control) 78%, transparent);
-  background: color-mix(in srgb, var(--app-surface) 76%, transparent);
+  border: 0;
 }
 
-.develop-controls-panel input.camera-raw-slider-number:focus-visible {
-  border-color: var(--app-accent);
-  outline: 1px solid color-mix(in srgb, var(--app-accent) 52%, transparent);
+.develop-controls-panel button.camera-raw-slider-number:hover:not(:disabled) {
+  background-color: var(--app-card-active);
+}
+
+.develop-controls-panel .develop-slider[data-adjusted] .camera-raw-slider-number {
+  background-color: color-mix(in srgb, var(--app-accent) 15%, var(--develop-value-surface));
+  font-weight: 600;
+}
+
+.develop-controls-panel .camera-raw-slider-unit {
+  opacity: 0.82;
+}
+
+.develop-controls-panel
+  :is(.camera-raw-slider-number, .camera-raw-slider-label, .camera-raw-slider-input):focus-visible {
+  outline: 1px solid var(--app-accent);
   outline-offset: 1px;
 }
 
 .develop-controls-panel .camera-raw-slider-track {
   height: var(--ui-editor-slider-track-height);
-  margin-top: var(--ui-space-0-5);
 }
 
 .develop-controls-panel .camera-raw-slider-rail,
 .develop-controls-panel .camera-raw-slider-fill {
-  height: 3px;
+  height: var(--ui-slider-rail-height);
+}
+
+.develop-controls-panel .camera-raw-slider-rail.ui-slider-rail {
+  background-color: color-mix(in srgb, var(--app-text-secondary) 56%, var(--develop-panel-surface));
+}
+
+.develop-controls-panel .camera-raw-slider-fill {
+  background-color: color-mix(in srgb, var(--app-accent) 82%, var(--app-text-primary));
+}
+
+.develop-controls-panel .camera-raw-slider-origin {
+  position: absolute;
+  top: 50%;
+  display: block;
+  width: var(--ui-border-width);
+  height: var(--ui-space-2);
+  transform: translate(-50%, -50%);
+  background-color: var(--app-text-secondary);
+  pointer-events: none;
 }
 
 .develop-controls-panel .camera-raw-slider-input {
-  height: 24px;
+  height: var(--ui-editor-slider-track-height);
+}
+
+.develop-controls-panel .camera-raw-slider-input::-webkit-slider-thumb {
+  width: var(--ui-space-2-5);
+  height: var(--ui-space-3);
+  border: var(--ui-border-width) solid var(--develop-panel-surface);
+  border-radius: var(--ui-radius-control);
+  background: var(--app-text-primary);
+  box-shadow: none;
+  clip-path: none;
+}
+
+.develop-controls-panel .camera-raw-slider-input::-moz-range-thumb {
+  width: var(--ui-space-2-5);
+  height: var(--ui-space-3);
+  border: var(--ui-border-width) solid var(--develop-panel-surface);
+  border-radius: var(--ui-radius-control);
+  background: var(--app-text-primary);
+  box-shadow: none;
+  clip-path: none;
+}
+
+@media (pointer: coarse) {
+  .develop-controls-panel {
+    --develop-slider-value-height: var(--ui-size-control);
+    --ui-editor-slider-track-height: var(--ui-size-control-compact);
+    --ui-editor-slider-row-gap: var(--ui-space-1);
+  }
 }
 
 .develop-controls-panel .camera-raw-switch {
@@ -492,12 +681,56 @@
   line-height: 18px;
 }
 
+@container develop-panel (max-width: 240px) {
+  .develop-profile-options-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .develop-controls-panel > .ui-panel-header {
+    flex-wrap: wrap;
+    gap: var(--ui-space-1);
+  }
+
+  .develop-controls-panel > .ui-panel-header > :first-child {
+    flex-basis: 100%;
+  }
+
+  .develop-controls-panel > .ui-panel-header .ui-panel-header-actions {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .develop-controls-panel > .ui-panel-header .ui-button {
+    padding-inline: var(--ui-space-1-5);
+  }
+
+  .develop-controls-panel .develop-profile-strip {
+    grid-template-columns: minmax(3.5rem, 0.6fr) minmax(0, 1fr);
+  }
+}
+
+@container develop-panel (max-width: 220px) {
+  .develop-controls-panel .camera-raw-white-balance-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-space-0-5);
+  }
+}
+
+@container develop-panel (max-width: 170px) {
+  .develop-controls-panel .develop-profile-strip {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-space-0-5);
+    padding-block: var(--ui-space-0-5);
+  }
+}
+
 @container (max-width: 285px) {
   .develop-controls-panel {
     --ui-editor-adjustment-inset: var(--ui-space-4);
     --ui-editor-field-label-column: 72px;
-    --ui-editor-value-column: 44px;
-    --ui-editor-control-gap: var(--ui-space-2);
+    --ui-editor-value-column: 52px;
   }
 
   .develop-controls-panel .develop-collapsible-header {
@@ -520,14 +753,14 @@
  * share the same compact, high-density Camera Raw hierarchy as ControlsPanel
  * without Tailwind utility classes inflating headings or cramping segmented bars.
  */
-.develop-panel-content .ui-panel-root > .ui-panel-header {
+.develop-panel-content .ui-panel-root:not(.develop-controls-panel) > .ui-panel-header {
   box-sizing: border-box;
   min-height: var(--ui-panel-header-height);
   padding: var(--ui-space-2) var(--ui-editor-panel-inset);
-  background: color-mix(in srgb, var(--app-bg-secondary) 96%, var(--app-surface));
+  background: var(--develop-section-surface);
 }
 
-.develop-panel-content .ui-panel-root > .ui-panel-header h3 {
+.develop-panel-content .ui-panel-root:not(.develop-controls-panel) > .ui-panel-header h3 {
   min-width: 0;
   overflow: hidden;
   font-size: var(--ui-font-size-title);
@@ -633,7 +866,7 @@
 }
 
 /* AIPanel / MasksPanel: flush collapsible headers & crisp filled choice buttons */
-.develop-panel-content .develop-collapsible-header {
+.develop-panel-content .develop-collapsible-header:not(:where(.develop-controls-panel *)) {
   min-height: var(--ui-editor-section-header-height);
   padding-inline: 0;
   font-size: var(--ui-font-size-body);

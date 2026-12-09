@@ -20,7 +20,7 @@ interface DraggablePresetItemProps {
   onApply(preset: any): void;
   onContextMenu(event: any, preset: any): void;
   preset: any;
-  previewUrl: string;
+  previewUrl?: string | null;
   isActive?: boolean;
   intensity?: number;
   onIntensityChange?: (val: number) => void;
@@ -59,7 +59,6 @@ export function DraggablePresetItem({
   onDragStateChange,
 }: DraggablePresetItemProps) {
   const {
-    attributes,
     listeners,
     setNodeRef: setDraggableNodeRef,
     isDragging,
@@ -90,15 +89,9 @@ export function DraggablePresetItem({
   };
 
   return (
-    <div
-      onClick={() => onApply(preset)}
-      onContextMenu={(e: any) => onContextMenu(e, { preset })}
-      ref={setCombinedRef}
-      style={style}
-    >
+    <div onContextMenu={(e: any) => onContextMenu(e, { preset })} ref={setCombinedRef} style={style}>
       <motion.div
         {...listeners}
-        {...attributes}
         className="cursor-grab"
         whileTap={{ scale: isActive ? 1 : 0.98 }}
         transition={{ type: 'spring', stiffness: 400, damping: 17 }}
@@ -106,6 +99,7 @@ export function DraggablePresetItem({
         <PresetItemDisplay
           preset={preset}
           previewUrl={previewUrl}
+          onApply={() => onApply(preset)}
           isGeneratingPreviews={isGeneratingPreviews}
           isActive={isActive}
           intensity={intensity}

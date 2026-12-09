@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Layers, Crop, Wrench, Palette } from 'lucide-react';
+import { Loader2, Layers, Crop, Wrench, Palette, ImageOff } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Text from '../../../ui/Text';
 import Slider from '../../../ui/Slider';
@@ -11,7 +11,8 @@ import { Preset } from '../../../ui/AppProperties';
 interface PresetItemDisplayProps {
   isGeneratingPreviews: boolean;
   preset: Preset;
-  previewUrl: string;
+  previewUrl?: string | null;
+  onApply?(): void;
   isActive?: boolean;
   intensity?: number;
   onIntensityChange?: (val: number) => void;
@@ -80,6 +81,8 @@ function PreviewImage({ src, alt }: { src: string; alt: string }) {
 export function PresetItemDisplay({
   preset,
   previewUrl,
+  isGeneratingPreviews,
+  onApply,
   isActive,
   intensity,
   onIntensityChange,
@@ -92,6 +95,8 @@ export function PresetItemDisplay({
   const supportsGeometry =
     preset.includeCropTransform ?? geometryKeys.some((key) => preset.adjustments?.[key] !== undefined);
   const isTool = preset.presetType === 'tool';
+  const isPreviewUnavailable = previewUrl === null || (!previewUrl && !isGeneratingPreviews);
+  const previewUnavailableLabel = isPreviewUnavailable ? t('library.items.thumbnailError') : undefined;
   const tooltipContent = useMemo(() => {
     const features = [];
     if (supportsMasks) features.push(t('editor.presets.supports.masks'));
@@ -102,16 +107,36 @@ export function PresetItemDisplay({
   }, [supportsMasks, supportsGeometry, t]);
 
   return (
-    <div className="flex flex-col p-2 rounded-lg bg-surface cursor-grabbing">
-      <div className="flex items-center gap-3">
+    <div className={`flex flex-col rounded-lg p-2 ${isActive ? 'bg-accent/10' : 'bg-surface'}`}>
+      <div
+        aria-description={onApply ? previewUnavailableLabel : undefined}
+        aria-label={onApply ? preset.name : undefined}
+        aria-pressed={onApply ? Boolean(isActive) : undefined}
+        className="flex min-w-0 items-center gap-3 rounded-md focus-visible:outline focus-visible:outline-accent"
+        onClick={onApply}
+        onKeyDown={
+          onApply
+            ? (event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                event.stopPropagation();
+                onApply();
+              }
+            : undefined
+        }
+        role={onApply ? 'button' : undefined}
+        tabIndex={onApply ? 0 : undefined}
+      >
         <div
           className="w-20 h-14 bg-bg-tertiary rounded-md flex items-center justify-center shrink-0 relative overflow-hidden"
-          data-tooltip={tooltipContent}
+          data-tooltip={previewUnavailableLabel ?? tooltipContent}
         >
           {previewUrl ? (
-            <PreviewImage src={previewUrl} alt={`${preset.name} preview`} />
+            <PreviewImage src={previewUrl} alt="" />
+          ) : previewUrl === undefined && isGeneratingPreviews ? (
+            <Loader2 aria-hidden="true" size={20} className="animate-spin text-status-info" />
           ) : (
-            <Loader2 size={20} className="animate-spin text-status-info" />
+            <ImageOff aria-label={t('library.items.thumbnailError')} size={18} className="text-text-secondary" />
           )}
 
           {(supportsMasks || supportsGeometry) && (

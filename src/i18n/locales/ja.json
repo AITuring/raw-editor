@@ -99,6 +99,7 @@
       "wbPickerTooltip": "ホワイトバランススポイト",
       "wbPickerWgpuDisabled": "WBスポイト: 設定でWGPUを無効にしてください。",
       "whiteBalance": "ホワイトバランス",
+      "whiteBalanceAsShotHint": "撮影時のホワイトバランスを使用します。",
       "whiteBalanceModes": {
         "asShot": "撮影時の設定",
         "auto": "自動",
@@ -460,6 +461,7 @@
         "revertToOpened": "Revert to Opened"
       },
       "basicMode": "Daily RAW · Basic non-AI mode",
+      "profileOptions": "プロファイルオプション",
       "sections": {
         "basic": "基本",
         "calibration": "キャリブレーション",
@@ -956,11 +958,13 @@
     },
     "toolbar": {
       "switchToVariant": "Switch to {{label}}",
+      "tools": "編集ツール",
       "tooltips": {
         "aperture": "絞り値",
         "backToLibrary": "ライブラリに戻る",
         "focalLength": "焦点距離",
         "fullscreen": "全画面表示切り替え (F)",
+        "history": "編集履歴",
         "iso": "ISO感度",
         "redo": "やり直し (Ctrl+Y) または履歴 (右クリック)",
         "showEdited": "編集後を表示 (B)",
@@ -2408,6 +2412,7 @@
   },
   "ui": {
     "bottomBar": {
+      "adjustmentSettings": "調整設定",
       "imagesSelected": "{{total}}枚中 {{current}}枚の画像を選択中",
       "matchExposure": "Match Exposure",
       "matchExposureFailed": "Failed to match exposure",
@@ -2415,6 +2420,7 @@
       "matchExposureSkipped": "{{total}} 枚の露出を揃えました。露出情報のない {{skipped}} 枚をスキップしました。",
       "matchExposureSuccess": "Matched exposure on {{total}} photo(s)",
       "navigator": "ナビゲーター",
+      "original": "元画像",
       "syncSettings": "設定を同期",
       "syncSuccess": "{{total}}枚の写真に調整を同期しました",
       "tooltips": {

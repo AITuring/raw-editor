@@ -342,6 +342,7 @@ export interface Progress {
 }
 
 export interface SelectedImage {
+  isNativeReady?: boolean;
   loadedDcpProfilePath?: string | null;
   exif: any;
   group_id?: string | null;

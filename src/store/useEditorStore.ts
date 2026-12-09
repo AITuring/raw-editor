@@ -113,6 +113,8 @@ interface EditorState {
 
   // Actions
   setEditor: (updater: Partial<EditorState> | ((state: EditorState) => Partial<EditorState>)) => void;
+  toggleOriginalPreview: () => void;
+  toggleSplitCompare: () => void;
   pushHistory: (newAdjustments: Adjustments) => void;
   undo: () => void;
   redo: () => void;
@@ -207,6 +209,10 @@ export const useEditorStore = create<EditorState>((set) => ({
 
       return update;
     }),
+
+  toggleOriginalPreview: () => set((state) => ({ showOriginal: !state.showOriginal, splitCompare: false })),
+
+  toggleSplitCompare: () => set((state) => ({ showOriginal: false, splitCompare: !state.splitCompare })),
 
   pushHistory: (newAdj) =>
     set((state) => {

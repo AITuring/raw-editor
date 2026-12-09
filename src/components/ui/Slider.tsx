@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { GLOBAL_KEYS } from './AppProperties';
 
@@ -70,7 +71,9 @@ const Slider = ({
   const [inputValue, setInputValue] = useState<string>(String(toDisplayValue(value)));
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rangeInputRef = useRef<HTMLInputElement | null>(null);
-  const [isLabelHovered, setIsLabelHovered] = useState(false);
+  const valueButtonRef = useRef<HTMLButtonElement | null>(null);
+  const valueBeforeEdit = useRef(value);
+  const restoreValueFocus = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const lastUpTime = useRef(0);
   const lastPointerXRef = useRef<number>(0);
@@ -192,7 +195,6 @@ const Slider = ({
     updateDragging(false);
     notifyPreviewInteraction(false);
     setIsEditing(false);
-    setIsLabelHovered(false);
     setDisplayValue(value);
     setInputValue(formatInputValue(value));
   }, [disabled, formatInputValue, notifyPreviewInteraction, updateDragging, value]);
@@ -366,8 +368,11 @@ const Slider = ({
 
   useEffect(() => {
     if (isEditing && inputRef.current) {
-      inputRef.current?.focus();
-      inputRef.current?.select();
+      inputRef.current.focus();
+      inputRef.current.select();
+    } else if (!isEditing && restoreValueFocus.current) {
+      restoreValueFocus.current = false;
+      valueButtonRef.current?.focus({ preventScroll: true });
     }
   }, [isEditing]);
 
@@ -493,6 +498,7 @@ const Slider = ({
   const handleValueClick = () => {
     if (disabled) return;
 
+    valueBeforeEdit.current = value;
     setIsEditing(true);
   };
 
@@ -536,13 +542,18 @@ const Slider = ({
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (disabled) return;
 
-    if (e.key === 'Enter') {
-      handleInputCommit();
-      e.currentTarget.blur();
-    } else if (e.key === 'Escape') {
-      setInputValue(formatInputValue(value));
-      setIsEditing(false);
-      e.currentTarget.blur();
+    if (e.key === 'Enter' || e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      restoreValueFocus.current = true;
+
+      if (e.key === 'Escape') {
+        const initialValue = valueBeforeEdit.current;
+        if (value !== initialValue) onChange({ target: { value: initialValue } });
+        setIsEditing(false);
+      } else {
+        handleInputCommit();
+      }
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
       let currentNum = parseFloat(inputValue.replace(',', '.'));
@@ -573,41 +584,29 @@ const Slider = ({
 
   const internalNumericValue = isNaN(Number(value)) ? 0 : Number(value);
   const numericValue = toDisplayValue(internalNumericValue);
+  const isAdjusted = internalNumericValue !== defaultValue;
   const formattedValue = `${showPositiveSign && numericValue > 0 ? '+' : ''}${
     resolvedDisplayDecimals > 0 && numericValue === 0 ? '0' : numericValue.toFixed(resolvedDisplayDecimals)
   }`;
 
   return (
-    <div className={`develop-slider group ${disabled ? 'opacity-45 cursor-not-allowed' : ''}`} ref={containerRef}>
+    <div
+      className={`develop-slider group ${disabled ? 'opacity-45 cursor-not-allowed' : ''}`}
+      data-adjusted={isAdjusted || undefined}
+      ref={containerRef}
+    >
       <div className="camera-raw-slider-header flex justify-between items-center gap-3">
         {typeof label === 'string' ? (
           <button
             aria-label={`${label}: ${t('ui.slider.reset')}`}
-            className={`camera-raw-slider-label grid min-h-6 items-center text-left ${
-              disabled ? '' : 'cursor-pointer'
-            }`}
+            className="camera-raw-slider-label flex min-h-6 items-center text-left enabled:cursor-pointer"
+            data-tooltip={isAdjusted ? `${label}: ${t('ui.slider.reset')}` : label}
             disabled={disabled}
             onClick={handleReset}
-            onMouseEnter={() => setIsLabelHovered(true)}
-            onMouseLeave={() => setIsLabelHovered(false)}
             type="button"
           >
-            <span
-              aria-hidden={isLabelHovered}
-              className={`col-start-1 row-start-1 text-[12px] font-normal leading-5 text-text-secondary select-none transition-opacity duration-150 ease-out ${
-                isLabelHovered ? 'opacity-0' : 'opacity-100'
-              }`}
-            >
-              {label}
-            </span>
-            <span
-              aria-hidden={!isLabelHovered}
-              className={`col-start-1 row-start-1 text-[12px] font-normal leading-5 text-text-primary select-none transition-opacity duration-150 ease-out pointer-events-none ${
-                isLabelHovered ? 'opacity-100' : 'opacity-0'
-              }`}
-            >
-              {t('ui.slider.reset')}
-            </span>
+            <span className="text-[12px] font-normal leading-5 text-text-secondary select-none">{label}</span>
+            {isAdjusted && <RotateCcw aria-hidden="true" className="camera-raw-slider-reset" size={12} />}
           </button>
         ) : (
           <div className="camera-raw-slider-label grid">
@@ -629,6 +628,7 @@ const Slider = ({
               onKeyDown={handleInputKeyDown}
               ref={inputRef}
               step={displayStep}
+              inputMode="decimal"
               type="text"
               value={inputValue}
             />
@@ -642,10 +642,11 @@ const Slider = ({
               onClick={disabled ? undefined : handleValueClick}
               onDoubleClick={disabled ? undefined : handleReset}
               data-tooltip={disabled ? undefined : t('ui.slider.clickToEdit')}
+              ref={valueButtonRef}
               type="button"
             >
               {formattedValue}
-              {suffix && <span className="text-[10px] align-top inline-block mt-0.5 ml-0.5">{suffix}</span>}
+              {suffix && <span className="camera-raw-slider-unit ms-0.5 text-[10px]">{suffix}</span>}
             </button>
           )}
         </div>
@@ -667,6 +668,9 @@ const Slider = ({
               width: `${Math.abs(fillPercentage - originPercentage)}%`,
             }}
           />
+        )}
+        {!trackClassName && originPercentage > 0 && originPercentage < 100 && (
+          <span aria-hidden="true" className="camera-raw-slider-origin" style={{ left: `${originPercentage}%` }} />
         )}
         <input
           aria-label={typeof label === 'string' ? label : undefined}

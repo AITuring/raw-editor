@@ -99,6 +99,7 @@
       "wbPickerTooltip": "Selettore Bilanciamento del Bianco",
       "wbPickerWgpuDisabled": "Selettore BB: Disabilita WGPU nelle Impostazioni.",
       "whiteBalance": "Bilanciamento del Bianco",
+      "whiteBalanceAsShotHint": "Usa il bilanciamento del bianco originale della foto.",
       "whiteBalanceModes": {
         "asShot": "Come scattato",
         "auto": "Automatico",
@@ -476,6 +477,7 @@
         "revertToOpened": "Revert to Opened"
       },
       "basicMode": "Daily RAW · Basic non-AI mode",
+      "profileOptions": "Opzioni profilo",
       "sections": {
         "basic": "Base",
         "calibration": "Calibrazione",
@@ -979,11 +981,13 @@
     },
     "toolbar": {
       "switchToVariant": "Switch to {{label}}",
+      "tools": "Strumenti di modifica",
       "tooltips": {
         "aperture": "Apertura",
         "backToLibrary": "Torna alla Libreria",
         "focalLength": "Lunghezza Focale",
         "fullscreen": "Attiva/Disattiva Schermo Intero (F)",
+        "history": "Cronologia modifiche",
         "iso": "ISO",
         "redo": "Ripeti (Ctrl+Y) o Cronologia (Tasto destro)",
         "showEdited": "Mostra Modificata (B)",
@@ -2453,6 +2457,7 @@
   },
   "ui": {
     "bottomBar": {
+      "adjustmentSettings": "Impostazioni di regolazione",
       "imagesSelected": "{{current}} di {{total}} immagini selezionate",
       "matchExposure": "Match Exposure",
       "matchExposureFailed": "Failed to match exposure",
@@ -2460,6 +2465,7 @@
       "matchExposureSkipped": "Esposizione uniformata su {{total}} foto. Ignorate {{skipped}} foto senza dati di esposizione.",
       "matchExposureSuccess": "Matched exposure on {{total}} photo(s)",
       "navigator": "Navigatore",
+      "original": "Originale",
       "syncSettings": "Sincronizza",
       "syncSuccess": "Impostazioni sincronizzate su {{total}} foto",
       "tooltips": {

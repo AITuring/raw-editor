@@ -11,7 +11,7 @@ import { useUIStore } from '../../store/useUIStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useProcessStore } from '../../store/useProcessStore';
 
-import { ImageFile, Orientation, ThumbnailAspectRatio } from '../ui/AppProperties';
+import { ImageFile, Orientation, Panel, ThumbnailAspectRatio } from '../ui/AppProperties';
 
 interface EditorViewProps {
   transformWrapperRef: RefObject<any>;
@@ -28,6 +28,7 @@ interface EditorViewProps {
   handleThumbnailContextMenu: (...args: any) => void;
   handleMainLibraryContextMenu?: (...args: any) => void;
   handleImageClick: (...args: any) => void;
+  handleNavigatePhoto: (path: string) => void;
   handleClearSelection: () => void;
   handleCopyAdjustments: () => void;
   handlePasteAdjustments: () => void;
@@ -51,6 +52,7 @@ export default function EditorView({
   handleThumbnailContextMenu,
   handleMainLibraryContextMenu,
   handleImageClick,
+  handleNavigatePhoto,
   handleClearSelection,
   handleCopyAdjustments,
   handlePasteAdjustments,
@@ -60,18 +62,20 @@ export default function EditorView({
   handleZoomChange,
   requestThumbnails,
 }: EditorViewProps) {
-  const { selectedImage } = useEditorStore(
+  const { copiedAdjustments, selectedImage } = useEditorStore(
     useShallow((state) => ({
+      copiedAdjustments: state.copiedAdjustments,
       selectedImage: state.selectedImage,
     })),
   );
 
-  const { isFullScreen, isInstantTransition, uiVisibility, bottomPanelHeight, setUI } = useUIStore(
+  const { isFullScreen, isInstantTransition, uiVisibility, bottomPanelHeight, setRightPanel, setUI } = useUIStore(
     useShallow((state) => ({
       isFullScreen: state.isFullScreen,
       isInstantTransition: state.isInstantTransition,
       uiVisibility: state.uiVisibility,
       bottomPanelHeight: state.bottomPanelHeight,
+      setRightPanel: state.setRightPanel,
       setUI: state.setUI,
     })),
   );
@@ -106,11 +110,12 @@ export default function EditorView({
       imageList={sortedImageList}
       imageRatings={imageRatings}
       isCopied={isCopied}
-      isCopyDisabled={!selectedImage}
+      isCopyDisabled={!selectedImage?.isReady}
+      isExportDisabled={!selectedImage?.isReady}
       isFilmstripVisible={uiVisibility.filmstrip}
       isLoading={isViewLoading}
       isPasted={isPasted}
-      isPasteDisabled={useEditorStore.getState().copiedAdjustments === null}
+      isPasteDisabled={!selectedImage?.isReady || copiedAdjustments === null}
       isRatingDisabled={!selectedImage}
       isResizing={isResizing}
       multiSelectedPaths={multiSelectedPaths}
@@ -118,8 +123,10 @@ export default function EditorView({
       onContextMenu={handleThumbnailContextMenu}
       onEmptyAreaContextMenu={handleMainLibraryContextMenu}
       onCopy={handleCopyAdjustments}
+      onExportClick={() => setRightPanel(Panel.Export)}
       onOpenCopyPasteSettings={() => setUI({ isCopyPasteSettingsModalOpen: true })}
       onImageSelect={handleImageClick}
+      onNavigatePhoto={handleNavigatePhoto}
       onPaste={() => handlePasteAdjustments()}
       onSyncSelected={handleSyncAdjustmentsToSelected}
       onMatchExposureSelected={handleMatchExposureToSelected}
@@ -144,6 +151,7 @@ export default function EditorView({
         'flex flex-col w-full overflow-hidden shrink-0',
         !isResizing && !isInstantTransition && 'transition-[max-height,opacity] duration-200 ease-out',
       )}
+      inert={isFullScreen}
       style={{
         maxHeight: isFullScreen ? '0px' : '500px',
         opacity: isFullScreen ? 0 : 1,
@@ -159,7 +167,7 @@ export default function EditorView({
   return (
     <div className={clsx('flex grow h-full min-h-0', isCompactPortrait ? 'flex-col gap-2' : 'flex-col')}>
       <div className={clsx('flex-1 flex flex-col min-w-0', isCompactPortrait && 'min-h-0')}>{editorNode}</div>
-      {!isCompactPortrait && editorBottomBarNode}
+      {editorBottomBarNode}
     </div>
   );
 }

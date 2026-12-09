@@ -212,16 +212,6 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     [],
   );
 
-  const toggleShowOriginal = useCallback(
-    () => setEditor((state) => ({ showOriginal: !state.showOriginal, splitCompare: false })),
-    [setEditor],
-  );
-
-  const toggleSplitCompare = useCallback(
-    () => setEditor((state) => ({ splitCompare: !state.splitCompare, showOriginal: false })),
-    [setEditor],
-  );
-
   const retryImageLoad = useCallback(() => {
     useLibraryStore.getState().setLibrary({ isViewLoading: true });
     setEditor((state) => ({
@@ -842,9 +832,8 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.code !== 'Space' || event.repeat) return;
-      const activeTag = document.activeElement?.tagName;
-      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+      if (event.defaultPrevented || event.code !== 'Space' || event.repeat) return;
+      if (document.activeElement?.closest('button, a, input, textarea, select, [contenteditable="true"]')) return;
       if (isToolPanningBlocked && !isCropping) {
         event.preventDefault();
         setIsSpacePanning(true);
@@ -2332,6 +2321,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
           isFullScreen ? 'max-h-0 opacity-0 m-0' : 'max-h-20 opacity-100',
           toolbarOverflowVisible ? 'overflow-visible' : 'overflow-hidden',
         )}
+        inert={isFullScreen}
       >
         <EditorToolbar
           canRedo={canRedo}
@@ -2342,12 +2332,8 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
           onImageSelect={onImageSelect}
           onRedo={redo}
           onToggleFullScreen={handleToggleFullScreen}
-          onToggleShowOriginal={toggleShowOriginal}
-          onToggleSplitCompare={toggleSplitCompare}
           onUndo={undo}
           selectedImage={selectedImage}
-          showOriginal={showOriginal}
-          splitCompare={splitCompare}
           adjustmentsHistory={adjustmentsHistory}
           adjustmentsHistoryIndex={adjustmentsHistoryIndex}
           goToAdjustmentsHistoryIndex={goToHistoryIndex}
@@ -2482,7 +2468,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
             onPositionChange={(nextPosition) => setEditor({ splitComparePosition: nextPosition })}
           />
           <TargetedAdjustmentOverlay
-            mode={isCropping ? 'off' : tatMode}
+            mode={activeRightPanel === Panel.Adjustments ? tatMode : 'off'}
             imageRenderSize={imageRenderSize}
             adjustments={adjustments}
             setAdjustments={setAdjustments}

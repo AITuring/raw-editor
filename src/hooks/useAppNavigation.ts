@@ -8,8 +8,9 @@ import { useEditorStore } from '../store/useEditorStore';
 import { useUIStore } from '../store/useUIStore';
 import { useProcessStore } from '../store/useProcessStore';
 import { useSettingsStore } from '../store/useSettingsStore';
-import { Invokes, LibraryViewMode, type ImageFile, type SupportedTypes } from '../components/ui/AppProperties';
+import { Invokes, LibraryViewMode, Panel, type ImageFile, type SupportedTypes } from '../components/ui/AppProperties';
 import { INITIAL_ADJUSTMENTS, normalizeLoadedAdjustments } from '../utils/adjustments';
+import { normalizeCropToSourcePixels } from '../utils/cropUtils';
 import { globalImageCache } from '../utils/ImageLRUCache';
 import { debouncedSave, debouncedSetHistory } from './useEditorActions';
 import i18n from '../i18n';
@@ -116,12 +117,15 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
 
   const handleImageSelect = useCallback(
     async (path: string, openInEditor: boolean = true) => {
-      const { selectedImage, isSliderDragging, resetHistory, setEditor } = useEditorStore.getState();
+      const { selectedImage, resetHistory, setEditor } = useEditorStore.getState();
       const { setLibrary, multiSelectedPaths } = useLibraryStore.getState();
-      const { setUI } = useUIStore.getState();
+      const { activeRightPanel, setRightPanel, setUI } = useUIStore.getState();
 
       if (openInEditor) {
         setUI({ activeView: 'editor', libraryContextPanel: null, isLibraryQuickPreviewOpen: false });
+        if (!activeRightPanel || activeRightPanel === Panel.Export || activeRightPanel === Panel.FolderTree) {
+          setRightPanel(Panel.Adjustments);
+        }
       }
 
       if (selectedImage?.path === path) {
@@ -149,7 +153,7 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
       // the next selected path. Keep the target thumbnail/cached JPEG visible;
       // full mode may replace it only after WGPU confirms that exact image.
       const requestedRevision = useEditorStore.getState().imageLoadRevision + 1;
-      setEditor({ hasRenderedFirstFrame: false, imageLoadRevision: requestedRevision });
+      setEditor({ hasRenderedFirstFrame: false, imageLoadRevision: requestedRevision, previewOverride: null });
 
       selectedImagePathRef.current = path;
 
@@ -163,6 +167,13 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
 
       setEditor({
         showOriginal: false,
+        splitCompare: false,
+        tatMode: 'off',
+        isColorSamplerActive: false,
+        isLensBlurFocusPickActive: false,
+        showDepthMapOverlay: false,
+        isStraightenActive: false,
+        liveRotation: null,
         imageLoadError: null,
         activeMaskId: null,
         activeMaskContainerId: null,
@@ -181,6 +192,7 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
         setEditor({
           selectedImage: {
             ...cached.selectedImage,
+            isNativeReady: false,
             thumbnailUrl: useProcessStore.getState().thumbnails[path] || cached.selectedImage.thumbnailUrl,
           },
           originalSize: cached.originalSize,
@@ -210,6 +222,7 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
               originalSize: { width: _result.width, height: _result.height },
               selectedImage: state.selectedImage && {
                 ...state.selectedImage,
+                isNativeReady: true,
                 loadedDcpProfilePath: _result.dcp_profile_path,
               },
             }));
@@ -226,11 +239,20 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
             if (selectedImagePathRef.current !== path || useEditorStore.getState().imageLoadRevision !== requestedRevision) return;
             let freshAdjustments: any;
             if (metadata.adjustments && !metadata.adjustments.is_null) {
-              freshAdjustments = normalizeLoadedAdjustments(metadata.adjustments);
+              freshAdjustments = normalizeCropToSourcePixels(
+                normalizeLoadedAdjustments(metadata.adjustments),
+                cached.selectedImage.width,
+                cached.selectedImage.height,
+              );
             } else {
               freshAdjustments = { ...INITIAL_ADJUSTMENTS };
             }
-            if (!isSliderDragging && JSON.stringify(cached.adjustments) !== JSON.stringify(freshAdjustments)) {
+            const activeEditor = useEditorStore.getState();
+            if (
+              !activeEditor.isSliderDragging &&
+              activeEditor.adjustments === cached.adjustments &&
+              JSON.stringify(cached.adjustments) !== JSON.stringify(freshAdjustments)
+            ) {
               setEditor({ adjustments: freshAdjustments });
               resetHistory(freshAdjustments);
               prevAdjustmentsRef.current = { path, adjustments: freshAdjustments };

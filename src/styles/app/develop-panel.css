@@ -1,5 +1,7 @@
 @layer components {
   .develop-workspace-root {
+    --ui-surface-chrome: color-mix(in srgb, var(--app-bg-secondary) 96%, var(--app-text-primary));
+
     letter-spacing: -0.006em;
   }
 
@@ -12,12 +14,17 @@
   }
 
   .develop-panel-shell {
+    --ui-editor-panel-inset: var(--ui-space-5);
+    --develop-panel-surface: color-mix(in srgb, var(--app-bg-secondary) 90%, var(--app-text-primary));
+    --develop-section-surface: color-mix(in srgb, var(--develop-panel-surface) 96%, var(--app-text-primary));
+    --develop-divider: color-mix(in srgb, var(--develop-panel-surface) 75%, var(--app-text-secondary));
+
     position: relative;
     display: flex;
     height: 100%;
     flex-shrink: 0;
     overflow: hidden;
-    background: var(--app-bg-secondary);
+    background: var(--develop-panel-surface);
     opacity: 1;
   }
 
@@ -68,11 +75,13 @@
 
   .develop-panel-content {
     position: relative;
+    display: flex;
     min-width: 0;
     flex: 1;
+    flex-direction: column;
     overflow: hidden;
-    background: var(--app-bg-secondary);
-    container-type: inline-size;
+    background: var(--develop-panel-surface);
+    container: develop-panel / inline-size;
   }
 
   .develop-panel-shell.is-collapsed .develop-panel-content {
@@ -82,39 +91,45 @@
   .develop-tool-rail {
     position: relative;
     display: flex;
-    width: var(--develop-tool-rail-size);
+    width: calc(var(--develop-tool-rail-size) + var(--ui-space-4));
     flex-shrink: 0;
     flex-direction: column;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
+    gap: var(--ui-space-1-5);
+    overflow-y: auto;
     border-left: var(--ui-border-width) solid var(--editor-structural-border);
-    background: color-mix(in srgb, var(--app-bg-secondary) 88%, black);
+    background: color-mix(in srgb, var(--app-bg-secondary) 80%, var(--develop-panel-surface));
     padding: var(--ui-tool-rail-inset);
-  }
-
-  .develop-panel-shell.is-collapsed .develop-tool-rail {
-    width: var(--develop-tool-rail-size);
   }
 
   .develop-tool-group {
     display: flex;
     width: 100%;
+    flex-shrink: 0;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: var(--ui-space-0-5);
+  }
+
+  .develop-tool-group + .develop-tool-group {
+    padding-top: var(--ui-space-1-5);
+    box-shadow: inset 0 var(--ui-border-width) 0 var(--develop-divider);
   }
 
   .develop-tool-group-secondary {
-    padding-top: 4px;
-    box-shadow: inset 0 1px 0 var(--editor-structural-border);
+    margin-top: auto;
   }
 
   .develop-tool-button {
     position: relative;
-    display: grid;
-    width: 32px;
-    height: 32px;
-    place-items: center;
+    display: flex;
+    width: 100%;
+    min-height: var(--ui-panel-header-height);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ui-space-1);
     border: 0;
     border-radius: var(--ui-radius-control);
     background: var(--ui-surface-tool-rest);
@@ -133,9 +148,31 @@
   }
 
   .develop-tool-button.is-active {
-    background: var(--ui-surface-tool-selected);
+    background: color-mix(in srgb, var(--app-accent) 24%, var(--develop-panel-surface));
     color: var(--app-text-primary);
-    box-shadow: var(--ui-shadow-tool-selected);
+    box-shadow: inset 0 0 0 var(--ui-border-width) color-mix(in srgb, var(--app-accent) 46%, transparent);
+  }
+
+  .develop-tool-button.is-active svg {
+    stroke-width: 2.2;
+  }
+
+  .develop-tool-button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .develop-tool-label {
+    display: -webkit-box;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: var(--ui-font-size-label);
+    font-weight: 500;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+    text-align: center;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 
   .ui-panel-header,
@@ -242,13 +279,27 @@
   .develop-histogram {
     position: relative;
     display: flex;
-    height: 158px;
+    height: clamp(124px, 18dvh, 144px);
     flex-shrink: 0;
     flex-direction: column;
     overflow: hidden;
-    border-bottom: var(--ui-border-width) solid var(--ui-border-structural);
-    background: color-mix(in srgb, var(--app-surface) 62%, var(--app-bg-secondary));
-    padding: 8px var(--ui-panel-inset) 0;
+    border-bottom: var(--ui-border-width) solid var(--develop-divider);
+    background: var(--develop-panel-surface);
+    padding: var(--ui-space-2) var(--ui-editor-panel-inset) 0;
+  }
+
+  .develop-histogram.has-samples {
+    height: auto;
+  }
+
+  .develop-histogram.has-samples .develop-histogram-graph {
+    min-height: 78px;
+  }
+
+  .develop-histogram-samples {
+    max-height: 72px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .develop-histogram-graph {
@@ -262,11 +313,11 @@
     flex-shrink: 0;
     align-items: center;
     justify-content: space-between;
-    gap: 9px;
+    gap: var(--ui-space-1-5);
     border-top: var(--ui-border-width) solid var(--ui-border-control);
-    margin-top: 5px;
+    margin-top: var(--ui-space-1);
     color: var(--app-text-primary);
-    font-size: 10px;
+    font-size: var(--ui-font-size-label);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0;
     line-height: 27px;
@@ -276,8 +327,14 @@
     min-width: 0;
   }
 
-  .develop-capture-strip > span:nth-last-child(-n + 2) {
+  .develop-capture-strip > span:not([data-capture-detail='lens']) {
     flex-shrink: 0;
+  }
+
+  @container develop-panel (max-width: 200px) {
+    .develop-capture-strip {
+      gap: var(--ui-space-1);
+    }
   }
 
   .develop-histogram-collapse {

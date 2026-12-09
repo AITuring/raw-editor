@@ -362,7 +362,7 @@ export function areCropsApproximatelyEqual(
   );
 }
 
-function cropToPixels(crop: Crop, width: number, height: number): Crop {
+export function cropToPixels(crop: Crop, width: number, height: number): Crop {
   if (crop.unit !== '%') return { ...crop, unit: 'px' };
   return {
     unit: 'px',
@@ -371,6 +371,16 @@ function cropToPixels(crop: Crop, width: number, height: number): Crop {
     width: (crop.width / 100) * width,
     height: (crop.height / 100) * height,
   };
+}
+
+export function normalizeCropToSourcePixels(
+  adjustments: Adjustments,
+  imageWidth: number,
+  imageHeight: number,
+): Adjustments {
+  if (adjustments.crop?.unit !== '%' || imageWidth <= 0 || imageHeight <= 0) return adjustments;
+  const { width, height } = getOrientedDimensions(imageWidth, imageHeight, adjustments.orientationSteps ?? 0);
+  return { ...adjustments, crop: cropToPixels(adjustments.crop, width, height) };
 }
 
 /**

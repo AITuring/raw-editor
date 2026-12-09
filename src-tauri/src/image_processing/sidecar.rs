@@ -109,7 +109,8 @@ pub fn is_image_edited(
         return true;
     }
 
-    let current_adj = get_all_adjustments_from_json(adj, is_raw, tonemapper_override);
+    let mut current_adj = get_all_adjustments_from_json(adj, is_raw, tonemapper_override);
+    current_adj.global.show_clipping = 0;
     let default_adj =
         get_all_adjustments_from_json(&serde_json::json!({}), is_raw, tonemapper_override);
 

@@ -4,6 +4,7 @@ import { AlertOctagon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { WaveformData } from '../../ui/AppProperties';
 import { DisplayMode } from '../../../utils/adjustments';
+import type { ClippingWarning, ClippingWarnings } from '../../../utils/adjustments/clippingWarnings';
 
 interface WaveformProps {
   waveformData: WaveformData | null;
@@ -11,8 +12,8 @@ interface WaveformProps {
   displayMode: string;
   setDisplayMode: (mode: string) => void;
   histogramOnly?: boolean;
-  showClipping?: boolean;
-  onToggleClipping?: () => void;
+  clippingWarnings: ClippingWarnings;
+  onToggleClipping?: (side?: ClippingWarning) => void;
   theme?: string;
 }
 
@@ -416,7 +417,7 @@ export default function Waveform({
   displayMode,
   setDisplayMode,
   histogramOnly = false,
-  showClipping,
+  clippingWarnings,
   onToggleClipping,
   theme,
 }: WaveformProps) {
@@ -477,7 +478,9 @@ export default function Waveform({
     DisplayMode.Histogram,
   ].includes(effectiveDisplayMode as DisplayMode);
 
-  const clippingLabel = showClipping ? t('ui.waveform.tooltips.hideClipping') : t('ui.waveform.tooltips.showClipping');
+  const hasClippingWarning = clippingWarnings.shadows || clippingWarnings.highlights;
+  const getClippingLabel = (enabled: boolean) =>
+    enabled ? t('ui.waveform.tooltips.hideClipping') : t('ui.waveform.tooltips.showClipping');
   const histogramLabel = t('ui.waveform.tooltips.histogram');
 
   return (
@@ -564,34 +567,28 @@ export default function Waveform({
         </div>
       )}
 
-      {isHistogram && onToggleClipping && (
-        <>
-          <button
-            aria-label={`${t('adjustments.basic.shadows')} · ${clippingLabel}`}
-            aria-pressed={showClipping}
-            className={`histogram-clipping-toggle is-shadow ${showClipping ? 'is-active' : ''}`}
-            data-tooltip={`${t('adjustments.basic.shadows')} · ${clippingLabel}`}
-            onClick={onToggleClipping}
-            type="button"
-          >
-            <svg aria-hidden="true" viewBox="0 0 16 14">
-              <path d="M1.5 12.5 8 1.5l6.5 11Z" />
-            </svg>
-          </button>
-          <button
-            aria-label={`${t('adjustments.basic.highlights')} · ${clippingLabel}`}
-            aria-pressed={showClipping}
-            className={`histogram-clipping-toggle is-highlight ${showClipping ? 'is-active' : ''}`}
-            data-tooltip={`${t('adjustments.basic.highlights')} · ${clippingLabel}`}
-            onClick={onToggleClipping}
-            type="button"
-          >
-            <svg aria-hidden="true" viewBox="0 0 16 14">
-              <path d="M1.5 12.5 8 1.5l6.5 11Z" />
-            </svg>
-          </button>
-        </>
-      )}
+      {isHistogram &&
+        onToggleClipping &&
+        (['shadows', 'highlights'] as const).map((side) => {
+          const active = clippingWarnings[side];
+          const name = side === 'shadows' ? t('adjustments.basic.shadows') : t('adjustments.basic.highlights');
+          const label = `${name} · ${getClippingLabel(active)}`;
+          return (
+            <button
+              aria-label={label}
+              aria-pressed={active}
+              className={`histogram-clipping-toggle ${side === 'shadows' ? 'is-shadow' : 'is-highlight'} ${active ? 'is-active' : ''}`}
+              data-tooltip={label}
+              key={side}
+              onClick={() => onToggleClipping(side)}
+              type="button"
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 14">
+                <path d="M1.5 12.5 8 1.5l6.5 11Z" />
+              </svg>
+            </button>
+          );
+        })}
 
       <AnimatePresence>
         {isHovered && !histogramOnly && (
@@ -612,10 +609,13 @@ export default function Waveform({
               {onToggleClipping && !isHistogram && (
                 <>
                   <button
-                    onClick={onToggleClipping}
-                    data-tooltip={clippingLabel}
+                    aria-label={getClippingLabel(clippingWarnings.shadows && clippingWarnings.highlights)}
+                    aria-pressed={hasClippingWarning}
+                    onClick={() => onToggleClipping()}
+                    data-tooltip={getClippingLabel(clippingWarnings.shadows && clippingWarnings.highlights)}
+                    type="button"
                     className={`relative flex items-center justify-center w-6 h-6 shrink-0 rounded-[2px] transition-colors duration-100 ${
-                      showClipping ? 'bg-accent text-button-text' : 'text-text-primary hover:bg-bg-tertiary'
+                      hasClippingWarning ? 'bg-accent text-button-text' : 'text-text-primary hover:bg-bg-tertiary'
                     }`}
                   >
                     <AlertOctagon size={14} />

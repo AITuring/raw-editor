@@ -151,6 +151,7 @@ export default function CropPanel() {
   );
 
   const lastSyncedRatio = useRef<number | null>(null);
+  const discardCustomRatioOnBlur = useRef(false);
 
   const {
     aspectRatio,
@@ -362,38 +363,36 @@ export default function CropPanel() {
 
   const handleApplyCustomRatio = () => {
     setIsEditingCustom(false);
-    const numW = parseFloat(customW);
-    const numH = parseFloat(customH);
+    const discard = discardCustomRatioOnBlur.current;
+    discardCustomRatioOnBlur.current = false;
+    const numW = Number(customW);
+    const numH = Number(customH);
+    const newAspectRatio = numW / numH;
 
-    if (numW > 0 && numH > 0) {
-      const newAspectRatio = numW / numH;
-      lastSyncedRatio.current = newAspectRatio;
-      setDisplayPresetId('custom');
-      if (!adjustments?.aspectRatio || Math.abs(adjustments.aspectRatio - newAspectRatio) > RATIO_TOLERANCE) {
-        preferredPresetIdRef.current = 'custom';
-        applyAspectRatio(newAspectRatio);
-      } else {
-        preferredPresetIdRef.current = null;
-      }
+    if (discard || numW <= 0 || numH <= 0 || !Number.isFinite(newAspectRatio)) {
+      const savedRatio = aspectRatio ?? lastConstrainedRatioRef.current ?? BASE_RATIO;
+      setCustomW((savedRatio * 100).toFixed(1).replace(/\.0$/, ''));
+      setCustomH('100');
+      return;
+    }
+
+
+    lastSyncedRatio.current = newAspectRatio;
+    setDisplayPresetId('custom');
+    if (!aspectRatio || Math.abs(aspectRatio - newAspectRatio) > RATIO_TOLERANCE) {
+      preferredPresetIdRef.current = 'custom';
+      applyAspectRatio(newAspectRatio);
+    } else {
+      preferredPresetIdRef.current = null;
     }
   };
 
-  const handleCustomInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      handleApplyCustomRatio();
-      (e.target as HTMLInputElement).blur();
-    } else if (e.key === 'Escape') {
-      setIsEditingCustom(false);
-      const customRatio = aspectRatio ?? lastConstrainedRatioRef.current;
-      if (customRatio) {
-        const h = 100;
-        const w = customRatio * h;
-        setCustomW(w.toFixed(1).replace(/\.0$/, ''));
-        setCustomH(h.toString());
-      }
-      (e.target as HTMLInputElement).blur();
-    }
+  const handleCustomInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    discardCustomRatioOnBlur.current = event.key === 'Escape';
+    event.currentTarget.blur();
   };
 
   const getCurrentCropRatio = useCallback(() => {
@@ -1010,6 +1009,9 @@ export default function CropPanel() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      const { activeView, isEditorExportDialogOpen } = useUIStore.getState();
+      if (event.defaultPrevented || activeView !== 'editor' || isEditorExportDialogOpen) return;
+
       const target = event.target as HTMLElement | null;
       const isEditingText =
         target?.matches('input, textarea, select, [contenteditable="true"]') ||

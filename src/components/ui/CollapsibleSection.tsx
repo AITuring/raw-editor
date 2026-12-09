@@ -63,7 +63,10 @@ export default function CollapsibleSection({
       </div>
 
       {isOpen && (
-        <div className={clsx('develop-collapsible-content', !isContentVisible && 'pointer-events-none opacity-35')}>
+        <div
+          className={clsx('develop-collapsible-content', !isContentVisible && 'opacity-35')}
+          inert={!isContentVisible}
+        >
           {children}
         </div>
       )}

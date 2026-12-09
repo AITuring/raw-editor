@@ -141,6 +141,7 @@ export interface Adjustments {
   sharpness: number;
   sharpnessThreshold: number;
   showClipping: boolean;
+  clippingWarnings?: { shadows: boolean; highlights: boolean };
   showSharpnessMask?: boolean;
   pointColor?: PointColorSwatchItem[];
   pointColorPreviewIndex?: number;

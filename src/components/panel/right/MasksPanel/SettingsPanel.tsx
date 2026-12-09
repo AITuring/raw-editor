@@ -21,11 +21,20 @@ import {
   ADJUSTMENT_SECTIONS,
 } from '../../../../utils/adjustments';
 import { useContextMenu } from '../../../../context/ContextMenuContext';
+import { useSettingsStore } from '../../../../store/useSettingsStore';
 import { OPTION_SEPARATOR } from '../../../ui/AppProperties';
 import Text from '../../../ui/Text';
 import { TextVariants } from '../../../../types/typography';
 import { BrushTools, FlowBrushTool } from './BrushTools';
 import { SUB_MASK_CONFIG } from './subMaskConfig';
+
+const MASK_ADJUSTMENT_SECTIONS = [
+  { name: 'basic', title: 'adjustments.basic.light', Component: BasicAdjustments },
+  { name: 'curves', title: 'editor.adjustments.sections.curves', Component: CurveGraph },
+  { name: 'color', title: 'editor.adjustments.sections.color', Component: ColorPanel },
+  { name: 'details', title: 'editor.adjustments.sections.details', Component: DetailsPanel },
+  { name: 'effects', title: 'editor.adjustments.sections.effects', Component: EffectsPanel },
+] as const;
 
 export function SettingsPanel({
   container,
@@ -49,6 +58,7 @@ export function SettingsPanel({
   presets,
 }: any) {
   const { t } = useTranslation();
+  const theme = useSettingsStore((state) => state.theme);
   const { showContextMenu } = useContextMenu();
   const isActive = !!container;
   const presetButtonRef = useRef<HTMLButtonElement>(null);
@@ -166,7 +176,7 @@ export function SettingsPanel({
     });
   };
 
-  const handleSectionContextMenu = (event: any, sectionName: string) => {
+  const handleSectionContextMenu = (event: React.MouseEvent, sectionName: string, sectionTitle: string) => {
     if (!isActive) return;
     event.preventDefault();
     event.stopPropagation();
@@ -215,7 +225,6 @@ export function SettingsPanel({
     };
 
     const isPasteAllowed = copiedSectionAdjustments && copiedSectionAdjustments.section === sectionName;
-    const sectionTitle = sectionName.charAt(0).toUpperCase() + sectionName.slice(1);
 
     const pasteLabel = copiedSectionAdjustments
       ? t('editor.masks.settings.pasteSectionSettings', { section: sectionTitle })
@@ -423,15 +432,8 @@ export function SettingsPanel({
         onMouseLeave={() => setIsMaskControlHovered(false)}
         className="flex flex-col gap-2"
       >
-        {Object.keys(ADJUSTMENT_SECTIONS).map((sectionName) => {
-          const SectionComponent: any = {
-            basic: BasicAdjustments,
-            curves: CurveGraph,
-            color: ColorPanel,
-            details: DetailsPanel,
-            effects: EffectsPanel,
-          }[sectionName];
-          const title = sectionName.charAt(0).toUpperCase() + sectionName.slice(1);
+        {MASK_ADJUSTMENT_SECTIONS.map(({ name: sectionName, title: titleKey, Component: SectionComponent }) => {
+          const title = t(titleKey);
           return (
             <CollapsibleSection
               key={sectionName}
@@ -440,12 +442,13 @@ export function SettingsPanel({
               isContentVisible={sectionVisibility[sectionName]}
               onToggle={() => handleToggleSection(sectionName)}
               onToggleVisibility={() => handleToggleVisibility(sectionName)}
-              onContextMenu={(e: any) => handleSectionContextMenu(e, sectionName)}
+              onContextMenu={(e: any) => handleSectionContextMenu(e, sectionName, title)}
             >
               <SectionComponent
                 adjustments={displayContainer.adjustments}
                 setAdjustments={setMaskContainerAdjustments}
                 histogram={histogram}
+                theme={theme}
                 isForMask={true}
                 appSettings={appSettings}
                 onDragStateChange={onDragStateChange}

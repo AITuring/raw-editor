@@ -63,6 +63,8 @@ const itemVariants = {
 export default function PresetsPanel() {
   const { t } = useTranslation();
   const selectedImage = useEditorStore((s) => s.selectedImage);
+  const imageLoadRevision = useEditorStore((s) => s.imageLoadRevision);
+  const canGeneratePreviews = selectedImage?.isReady === true && selectedImage.isNativeReady !== false;
   const adjustments = useEditorStore((s) => s.adjustments);
   const setEditor = useEditorStore((s) => s.setEditor);
   const { setAdjustments } = useEditorActions();
@@ -105,7 +107,9 @@ export default function PresetsPanel() {
   expandedFoldersRef.current = expandedFolders;
   const previewQueue = useRef<Array<any>>([]);
   const isProcessingQueue = useRef(false);
-  const currentImagePathRef = useRef<string | null>(selectedImage?.path || null);
+  const previewSourceRef = useRef({ path: selectedImage?.path, imageLoadRevision });
+  const previewGenerationRef = useRef(0);
+  const previewMountedRef = useRef(false);
 
   const handleDragStateChange = useCallback(
     (isDragging: boolean) => {
@@ -143,14 +147,16 @@ export default function PresetsPanel() {
   }, [presets]);
 
   useEffect(() => {
+    previewMountedRef.current = true;
     return () => {
+      previewMountedRef.current = false;
+      previewGenerationRef.current += 1;
       Object.values(previewsRef.current).forEach((url) => {
         if (url && url.startsWith('blob:')) {
           URL.revokeObjectURL(url);
         }
       });
       previewQueue.current = [];
-      isProcessingQueue.current = false;
     };
   }, []);
 
@@ -201,14 +207,10 @@ export default function PresetsPanel() {
     isProcessingQueue.current = true;
     setIsGeneratingPreviews(true);
 
-    const pathAtStart = currentImagePathRef.current;
-
     while (previewQueue.current.length > 0) {
-      if (pathAtStart !== currentImagePathRef.current) {
-        previewQueue.current = [];
-        break;
-      }
-
+      const generation = previewGenerationRef.current;
+      const sourcePath = previewSourceRef.current.path;
+      if (!sourcePath) break;
       const item = previewQueue.current.shift();
       if (!item) break;
       const { preset, folderId } = item;
@@ -225,12 +227,10 @@ export default function PresetsPanel() {
         const fullPresetAdjustments = { ...INITIAL_ADJUSTMENTS, ...preset.adjustments };
         const imageData: Uint8Array = await invoke(Invokes.GeneratePresetPreview, {
           jsAdjustments: fullPresetAdjustments,
+          path: sourcePath,
         });
 
-        if (pathAtStart !== currentImagePathRef.current) {
-          previewQueue.current = [];
-          break;
-        }
+        if (generation !== previewGenerationRef.current) continue;
 
         const blob = new Blob([new Uint8Array(imageData)], { type: 'image/jpeg' });
         const url = URL.createObjectURL(blob);
@@ -242,6 +242,7 @@ export default function PresetsPanel() {
           return { ...prev, [preset.id]: url };
         });
       } catch (error) {
+        if (generation !== previewGenerationRef.current) continue;
         const errStr = String(error);
         if (errStr.includes('No original image loaded') || errStr.includes('cancelled')) {
           previewQueue.current = [];
@@ -249,20 +250,18 @@ export default function PresetsPanel() {
         }
 
         console.error(`Failed to generate preview for preset ${preset.name}:`, error);
-        if (pathAtStart === currentImagePathRef.current) {
-          setPreviews((prev: Record<string, string | null>) => ({ ...prev, [preset.id]: null }));
-        }
+        setPreviews((prev: Record<string, string | null>) => ({ ...prev, [preset.id]: null }));
       }
     }
 
     isProcessingQueue.current = false;
-    setIsGeneratingPreviews(false);
+    if (previewMountedRef.current) setIsGeneratingPreviews(false);
   }, []);
 
   const enqueuePreviews = useCallback(
     (presetsToGenerate: Array<UserPreset>, folderId: string | null = null) => {
       const newItems = presetsToGenerate
-        .filter((p: any) => !previewsRef.current[p?.id])
+        .filter((p: any) => p && previewsRef.current[p.id] === undefined && !previewQueue.current.some((item) => item.preset.id === p.id))
         .map((p: UserPreset) => ({ preset: p, folderId }));
       if (newItems.length > 0) {
         previewQueue.current.push(...newItems);
@@ -279,9 +278,6 @@ export default function PresetsPanel() {
         newSet.delete(folderId);
       } else {
         newSet.add(folderId);
-        if (!folderPreviewsGenerated.has(folderId)) {
-          generateFolderPreviews(folderId);
-        }
       }
       return newSet;
     });
@@ -289,20 +285,21 @@ export default function PresetsPanel() {
 
   const generateSinglePreview = useCallback(
     async (preset: Preset) => {
-      if (!selectedImage?.isReady || !preset) {
+      if (!canGeneratePreviews || !selectedImage?.path || !preset) {
         return;
       }
 
       setIsGeneratingPreviews(true);
-      const pathAtStart = currentImagePathRef.current;
+      const generation = previewGenerationRef.current;
 
       try {
         const fullPresetAdjustments: any = { ...INITIAL_ADJUSTMENTS, ...preset.adjustments };
         const imageData: Uint8Array = await invoke(Invokes.GeneratePresetPreview, {
           jsAdjustments: fullPresetAdjustments,
+          path: selectedImage.path,
         });
 
-        if (pathAtStart !== currentImagePathRef.current) return;
+        if (generation !== previewGenerationRef.current) return;
 
         const blob = new Blob([new Uint8Array(imageData)], { type: 'image/jpeg' });
         const url = URL.createObjectURL(blob);
@@ -318,22 +315,22 @@ export default function PresetsPanel() {
         const errStr = String(error);
         if (!errStr.includes('No original image loaded') && !errStr.includes('cancelled')) {
           console.error(`Failed to generate preview for preset ${preset.name}:`, error);
-          if (pathAtStart === currentImagePathRef.current) {
+          if (generation === previewGenerationRef.current) {
             setPreviews((prev: Record<string, string | null>) => ({ ...prev, [preset.id]: null }));
           }
         }
       } finally {
-        if (pathAtStart === currentImagePathRef.current) {
+        if (generation === previewGenerationRef.current && !isProcessingQueue.current) {
           setIsGeneratingPreviews(false);
         }
       }
     },
-    [selectedImage?.isReady],
+    [canGeneratePreviews, selectedImage?.path],
   );
 
   const generateFolderPreviews = useCallback(
     async (folderId: string) => {
-      if (!selectedImage?.isReady) {
+      if (!canGeneratePreviews) {
         return;
       }
 
@@ -342,32 +339,35 @@ export default function PresetsPanel() {
         return;
       }
 
-      const presetsToGenerate = folder.folder.children.filter((p: any) => !previewsRef.current[p.id]);
+      const presetsToGenerate = folder.folder.children.filter((p: Preset) => previewsRef.current[p.id] === undefined);
       if (presetsToGenerate.length > 0) {
         enqueuePreviews(presetsToGenerate, folderId);
       }
       setFolderPreviewsGenerated((prev: Set<string>) => new Set(prev).add(folderId));
     },
-    [selectedImage?.isReady, presets, enqueuePreviews],
+    [canGeneratePreviews, presets, enqueuePreviews],
   );
 
   const generateRootPreviews = useCallback(async () => {
-    if (!selectedImage?.isReady) {
+    if (!canGeneratePreviews) {
       return;
     }
 
     const rootPresets = presets.filter((item: UserPreset) => item.preset).map((item) => item.preset);
-    const presetsToGenerate: any = rootPresets.filter((p: any) => !previewsRef.current[p.id]);
+    const presetsToGenerate: any = rootPresets.filter((p: any) => previewsRef.current[p.id] === undefined);
 
     if (presetsToGenerate.length > 0) {
       enqueuePreviews(presetsToGenerate);
     }
-  }, [selectedImage?.isReady, presets, enqueuePreviews]);
+  }, [canGeneratePreviews, presets, enqueuePreviews]);
 
   useEffect(() => {
-    const isPathChanged = selectedImage?.path !== currentImagePathRef.current;
+    const isSourceChanged =
+      selectedImage?.path !== previewSourceRef.current.path ||
+      imageLoadRevision !== previewSourceRef.current.imageLoadRevision;
 
-    if (isPathChanged || !selectedImage?.isReady) {
+    if (isSourceChanged || !canGeneratePreviews) {
+      previewGenerationRef.current += 1;
       Object.values(previewsRef.current).forEach((url) => {
         if (url && url.startsWith('blob:')) {
           URL.revokeObjectURL(url);
@@ -383,20 +383,20 @@ export default function PresetsPanel() {
       setActivePresetId(null);
       setBaseAdjustments(null);
 
-      if (isPathChanged && selectedImage?.path) {
-        currentImagePathRef.current = selectedImage.path;
-      }
+      previewSourceRef.current = { path: selectedImage?.path, imageLoadRevision };
+      if (!isProcessingQueue.current) setIsGeneratingPreviews(false);
     }
 
-    if (selectedImage?.isReady && presets.length > 0) {
+    if (canGeneratePreviews && presets.length > 0) {
       generateRootPreviews();
       expandedFolders.forEach((folderId: string) => {
         generateFolderPreviews(folderId);
       });
     }
   }, [
-    selectedImage?.isReady,
+    canGeneratePreviews,
     selectedImage?.path,
+    imageLoadRevision,
     presets.length,
     generateRootPreviews,
     generateFolderPreviews,
@@ -731,25 +731,31 @@ export default function PresetsPanel() {
           <Text variant={TextVariants.heading}>{t('editor.presets.title')}</Text>
           <div className="ui-panel-header-actions">
             <button
+              aria-label={t('editor.presets.tooltips.import')}
               className="ui-icon-button"
               disabled={isLoading}
               onClick={handleImportPresets}
+              type="button"
               data-tooltip={t('editor.presets.tooltips.import')}
             >
               <FileUp size={18} />
             </button>
             <button
+              aria-label={t('editor.presets.tooltips.export')}
               className="ui-icon-button"
               disabled={presets.length === 0 || isLoading}
               onClick={handleExportAllPresets}
+              type="button"
               data-tooltip={t('editor.presets.tooltips.export')}
             >
               <FileDown size={18} />
             </button>
             <button
+              aria-label={t('editor.presets.tooltips.saveNew')}
               className="ui-icon-button"
-              disabled={isLoading}
+              disabled={isLoading || !selectedImage?.isReady}
               onClick={() => setConfigureModalState({ isOpen: true, preset: null })}
+              type="button"
               data-tooltip={t('editor.presets.tooltips.saveNew')}
             >
               <Plus size={18} />
@@ -818,7 +824,7 @@ export default function PresetsPanel() {
                                   onApply={handleApplyPreset}
                                   onContextMenu={(e: any) => handleContextMenu(e, { preset })}
                                   preset={preset}
-                                  previewUrl={previews[preset.id] || ''}
+                                  previewUrl={previews[preset.id]}
                                   isActive={preset.id === activePresetId}
                                   intensity={preset.id === activePresetId ? presetIntensity : 100}
                                   onIntensityChange={(val) => handleIntensityChange(preset, val)}
@@ -849,7 +855,7 @@ export default function PresetsPanel() {
                         onApply={handleApplyPreset}
                         onContextMenu={(e: any) => handleContextMenu(e, item)}
                         preset={item.preset}
-                        previewUrl={(item.preset?.id ? previews[item.preset.id] : '') || ''}
+                        previewUrl={item.preset?.id ? previews[item.preset.id] : undefined}
                         isActive={item.preset?.id === activePresetId}
                         intensity={item.preset?.id === activePresetId ? presetIntensity : 100}
                         onIntensityChange={(val) => handleIntensityChange(item.preset as Preset, val)}
@@ -885,7 +891,7 @@ export default function PresetsPanel() {
             <PresetItemDisplay
               isGeneratingPreviews={false}
               preset={activeItem.data}
-              previewUrl={previews[activeItem.data.id] || ''}
+              previewUrl={previews[activeItem.data.id]}
             />
           ) : (
             <FolderItemDisplay folder={activeItem.data} />

@@ -3,6 +3,11 @@ import { MoveHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { RenderSize } from '../../../hooks/useImageRenderSize';
 
+const MIN_POSITION = 2;
+const MAX_POSITION = 98;
+
+const clampPosition = (position: number) => Math.min(MAX_POSITION, Math.max(MIN_POSITION, position));
+
 interface SplitCompareOverlayProps {
   visible: boolean;
   originalUrl: string | null;
@@ -27,7 +32,7 @@ export default function SplitCompareOverlay({
       const rect = frameRef.current?.getBoundingClientRect();
       if (!rect || rect.width <= 0) return;
       const pct = ((clientX - rect.left) / rect.width) * 100;
-      onPositionChange(Math.min(98, Math.max(2, Math.round(pct * 10) / 10)));
+      onPositionChange(clampPosition(Math.round(pct * 10) / 10));
     },
     [onPositionChange],
   );
@@ -36,7 +41,16 @@ export default function SplitCompareOverlay({
     return null;
   }
 
-  const clamped = Math.min(98, Math.max(2, position));
+  const clamped = clampPosition(position);
+
+  const stopDragging = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    event.stopPropagation();
+    draggingRef.current = false;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
 
   return (
     <div
@@ -66,17 +80,34 @@ export default function SplitCompareOverlay({
 
       <div
         aria-label={t('editor.toolbar.tooltips.splitCompare')}
-        aria-valuemax={98}
-        aria-valuemin={2}
+        aria-valuemax={MAX_POSITION}
+        aria-valuemin={MIN_POSITION}
         aria-valuenow={Math.round(clamped)}
-        className="pointer-events-auto absolute inset-y-0 -ml-3 flex w-6 cursor-ew-resize items-center justify-center"
+        className="pointer-events-auto absolute inset-y-0 -ml-3 flex w-6 cursor-ew-resize items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
         onDoubleClick={(event) => {
           event.stopPropagation();
           onPositionChange(50);
         }}
+        onKeyDown={(event) => {
+          const step = event.shiftKey ? 10 : 2;
+          const keys: Record<string, number> = {
+            ArrowLeft: clamped - step,
+            ArrowDown: clamped - step,
+            ArrowRight: clamped + step,
+            ArrowUp: clamped + step,
+            Home: MIN_POSITION,
+            End: MAX_POSITION,
+          };
+          if (!Object.hasOwn(keys, event.key)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onPositionChange(clampPosition(keys[event.key]));
+        }}
         onPointerDown={(event) => {
+          if (event.button !== 0) return;
           event.stopPropagation();
           event.preventDefault();
+          event.currentTarget.focus({ preventScroll: true });
           draggingRef.current = true;
           event.currentTarget.setPointerCapture(event.pointerId);
           updateFromClientX(event.clientX);
@@ -86,13 +117,10 @@ export default function SplitCompareOverlay({
           event.stopPropagation();
           updateFromClientX(event.clientX);
         }}
-        onPointerUp={(event) => {
-          if (!draggingRef.current) return;
-          event.stopPropagation();
+        onPointerUp={stopDragging}
+        onPointerCancel={stopDragging}
+        onLostPointerCapture={() => {
           draggingRef.current = false;
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-            event.currentTarget.releasePointerCapture(event.pointerId);
-          }
         }}
         role="slider"
         style={{ left: `${clamped}%` }}
