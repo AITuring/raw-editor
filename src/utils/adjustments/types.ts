@@ -90,6 +90,8 @@ export interface Adjustments {
   hue: number;
   lensBlurAmount: number;
   lensBlurDiffusion: number;
+  lensBlurCatEye?: number;
+  lensBlurBoost?: number;
   lensBlurShape: 'circle' | 'pentagon' | 'hexagon' | 'octagon' | 'ring';
   lensBlurDepthMap: string | null;
   lensBlurEnabled: boolean;
@@ -122,6 +124,13 @@ export interface Adjustments {
   lutIntensity?: number;
   lutName?: string | null;
   lutPath?: string | null;
+  lutLayers?: Array<{
+    id: string;
+    path: string;
+    name: string;
+    intensity: number;
+    enabled: boolean;
+  }>;
   lutSize?: number;
   masks: Array<MaskContainer>;
   orientationSteps: number;

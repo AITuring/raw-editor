@@ -73,6 +73,10 @@ pub fn apply_lens_blur<'a>(
     let max_fade = adjustments["lensBlurMaxFade"].as_f64().unwrap_or(15.0) as f32 / 100.0;
     let diffusion =
         (adjustments["lensBlurDiffusion"].as_f64().unwrap_or(0.0) as f32 / 100.0).clamp(0.0, 1.0);
+    let cat_eye =
+        (adjustments["lensBlurCatEye"].as_f64().unwrap_or(50.0) as f32 / 100.0).clamp(0.0, 1.0);
+    let bokeh_boost =
+        (adjustments["lensBlurBoost"].as_f64().unwrap_or(0.0) as f32 / 100.0).clamp(0.0, 1.0);
 
     let start = std::time::Instant::now();
     let src = LensBlurSource::from_image(image.as_ref());
@@ -88,7 +92,15 @@ pub fn apply_lens_blur<'a>(
     }
 
     let out = render_depth_of_field(
-        &src, w as usize, h as usize, &coc, max_radius, shape, diffusion,
+        &src,
+        w as usize,
+        h as usize,
+        &coc,
+        max_radius,
+        shape,
+        diffusion,
+        cat_eye,
+        bokeh_boost,
     );
 
     log::info!(
@@ -150,6 +162,8 @@ pub(super) fn render_depth_of_field(
     max_radius: f32,
     shape: &str,
     diffusion: f32,
+    cat_eye: f32,
+    bokeh_boost: f32,
 ) -> DynamicImage {
     let n = w * h;
     let raw = src.raw();
@@ -167,10 +181,30 @@ pub(super) fn render_depth_of_field(
     }
 
     let (far_rgb, far_a) = dof_composite_stack(
-        &base, &coc_small, ww, wh, &radii, ds, shape, diffusion, false,
+        &base,
+        &coc_small,
+        ww,
+        wh,
+        &radii,
+        ds,
+        shape,
+        diffusion,
+        cat_eye,
+        bokeh_boost,
+        false,
     );
     let (near_rgb, near_a) = dof_composite_stack(
-        &base, &coc_small, ww, wh, &radii, ds, shape, diffusion, true,
+        &base,
+        &coc_small,
+        ww,
+        wh,
+        &radii,
+        ds,
+        shape,
+        diffusion,
+        cat_eye,
+        bokeh_boost,
+        true,
     );
 
     let diffusion_on = diffusion > 1.0e-3;
@@ -350,6 +384,8 @@ pub(super) fn dof_composite_stack(
     ds: usize,
     shape: &str,
     diffusion: f32,
+    cat_eye: f32,
+    bokeh_boost: f32,
     near_side: bool,
 ) -> (Vec<f32>, Vec<f32>) {
     let np = ww * wh;
@@ -381,9 +417,18 @@ pub(super) fn dof_composite_stack(
                     }
                     let si = (y * ww + x) * 3;
                     let di = x * 4;
-                    row[di] = base[si] * wgt;
-                    row[di + 1] = base[si + 1] * wgt;
-                    row[di + 2] = base[si + 2] * wgt;
+                    let boost_mul = if bokeh_boost > 1.0e-3 {
+                        let e_luma =
+                            (0.2126 * base[si] + 0.7152 * base[si + 1] + 0.0722 * base[si + 2])
+                                .max(0.0)
+                                .sqrt();
+                        1.0 + bokeh_boost * 2.5 * dof_smoothstep(0.55, 1.0, e_luma)
+                    } else {
+                        1.0
+                    };
+                    row[di] = base[si] * boost_mul * wgt;
+                    row[di + 1] = base[si + 1] * boost_mul * wgt;
+                    row[di + 2] = base[si + 2] * boost_mul * wgt;
                     row[di + 3] = wgt;
                     min_x = min_x.min(x);
                     max_x = max_x.max(x);
@@ -400,7 +445,9 @@ pub(super) fn dof_composite_stack(
         let (blurred, spans) = if r_work >= 0.6 {
             let (taps, ext) = build_bokeh_kernel(r_work, shape, diffusion);
             let spans = dof_dilate_spans(&row_bounds, ww, wh, ext);
-            let b = blur_layer_bokeh(&layer, ww, wh, &taps, &spans, ext, r_work, diffusion);
+            let b = blur_layer_bokeh(
+                &layer, ww, wh, &taps, &spans, ext, r_work, diffusion, cat_eye,
+            );
             (b, spans)
         } else {
             let spans = dof_dilate_spans(&row_bounds, ww, wh, 0);

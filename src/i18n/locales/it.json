@@ -192,10 +192,13 @@
       "grain": "Grana",
       "halation": "Alonatura",
       "lensBlur": "Sfocatura obiettivo",
+      "lensBlurBoost": "Bokeh Boost",
+      "lensBlurCatEye": "Cat Eye",
       "lensDiffusion": "Diffusione",
       "lightFlares": "Riflessi di Luce",
       "lut": "LUT",
       "midpoint": "Punto Medio",
+      "pickFocusPoint": "Pick Focus Point",
       "roughness": "Ruvidezza",
       "roundness": "Rotondità",
       "size": "Dimensione",
@@ -206,7 +209,8 @@
         "colorPriority": "Color Priority",
         "highlightPriority": "Highlight Priority",
         "paintOverlay": "Paint Overlay"
-      }
+      },
+      "visualizeDepth": "Visualize Depth"
     },
     "optics": {
       "autoDetect": "Rileva automaticamente",
@@ -583,7 +587,16 @@
         "removeLineDesc": "Passa il pennello su tutta la larghezza della linea per fonderla con lo sfondo.",
         "selectionPropertiesTitle": "Proprietà Selezione",
         "useBasicInpaint": "Usa inpainting semplice"
-      }
+      },
+      "visualizeSpots": "Visualize Spots",
+      "visualizeSpotsThreshold": "Threshold"
+    },
+    "aiStatus": {
+      "aiCleanup": "AI Cleanup",
+      "aiMasks": "AI Masks",
+      "lensBlurDepth": "Lens Blur Depth",
+      "title": "AI Edit Status",
+      "upToDate": "Up to date"
     },
     "colorSampler": {
       "clearAll": "Clear All",
@@ -719,6 +732,8 @@
         "transform": "Correzione prospettiva e distorsione trapezoidale",
         "unconstrainAspect": "Sblocca proporzioni"
       },
+      "trimTransparent": "Trim",
+      "trimTransparentTooltip": "Automatically trim blank edges from rotation or geometry warp",
       "upright": {
         "guidedTooltip": "Traccia da due a quattro linee che devono essere orizzontali o verticali"
       },
@@ -780,6 +795,18 @@
       "maskAdjustmentsTitle": "Regolazioni Maschera",
       "maskingTitle": "Mascheratura",
       "masksTitle": "Maschere",
+      "overlayColors": {
+        "blue": "Blue Overlay",
+        "green": "Green Overlay",
+        "red": "Red Overlay",
+        "white": "White Overlay"
+      },
+      "overlayModeLabel": "Overlay",
+      "overlayModes": {
+        "blackOnWhite": "Black on White",
+        "color": "Color",
+        "whiteOnBlack": "White on Black"
+      },
       "params": {
         "feather": "Sfumatura",
         "globalFeather": "Sfumatura Globale",
@@ -2441,6 +2468,7 @@
       "selectImageFile": "Seleziona un file immagine"
     },
     "lut": {
+      "addLayer": "Add LUT Layer ({{current}}/3)",
       "clearLut": "Cancella LUT",
       "empty": "Nessuna LUT ancora — importane alcune",
       "filterLabel": "File LUT",
@@ -2448,9 +2476,13 @@
       "importFailed": "Impossibile importare le LUT",
       "intensity": "Intensità",
       "label": "LUT",
+      "moveDown": "Move LUT Down",
+      "moveUp": "Move LUT Up",
+      "removeLayer": "Remove LUT Layer",
       "removeLut": "Rimuovi LUT",
       "select": "Seleziona",
       "selectLutFile": "Seleziona un file LUT",
+      "toggleLayer": "Toggle LUT Layer",
       "unsupportedFormat": "Formato(i) di file non supportato rilevato: .{{ext}}"
     },
     "slider": {

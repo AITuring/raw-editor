@@ -29,6 +29,86 @@ pub struct Lut {
     pub data: Vec<f32>,
 }
 
+impl Lut {
+    pub fn sample_trilinear(&self, r: f32, g: f32, b: f32) -> [f32; 3] {
+        let s = self.size as usize;
+        if s < 2 || self.data.len() < s * s * s * 3 {
+            return [r, g, b];
+        }
+        let max_idx = (s - 1) as f32;
+        let fr = r.clamp(0.0, 1.0) * max_idx;
+        let fg = g.clamp(0.0, 1.0) * max_idx;
+        let fb = b.clamp(0.0, 1.0) * max_idx;
+
+        let r0 = fr.floor() as usize;
+        let g0 = fg.floor() as usize;
+        let b0 = fb.floor() as usize;
+        let r1 = (r0 + 1).min(s - 1);
+        let g1 = (g0 + 1).min(s - 1);
+        let b1 = (b0 + 1).min(s - 1);
+
+        let dr = fr - r0 as f32;
+        let dg = fg - g0 as f32;
+        let db = fb - b0 as f32;
+
+        let fetch = |ri: usize, gi: usize, bi: usize| -> [f32; 3] {
+            let idx = ((bi * s + gi) * s + ri) * 3;
+            [self.data[idx], self.data[idx + 1], self.data[idx + 2]]
+        };
+
+        let c000 = fetch(r0, g0, b0);
+        let c100 = fetch(r1, g0, b0);
+        let c010 = fetch(r0, g1, b0);
+        let c110 = fetch(r1, g1, b0);
+        let c001 = fetch(r0, g0, b1);
+        let c101 = fetch(r1, g0, b1);
+        let c011 = fetch(r0, g1, b1);
+        let c111 = fetch(r1, g1, b1);
+
+        let mut out = [0.0f32; 3];
+        for (c, out_c) in out.iter_mut().enumerate() {
+            let c00 = c000[c] + (c100[c] - c000[c]) * dr;
+            let c10 = c010[c] + (c110[c] - c010[c]) * dr;
+            let c01 = c001[c] + (c101[c] - c001[c]) * dr;
+            let c11 = c011[c] + (c111[c] - c011[c]) * dr;
+            let c0 = c00 + (c10 - c00) * dg;
+            let c1 = c01 + (c11 - c01) * dg;
+            *out_c = c0 + (c1 - c0) * db;
+        }
+        out
+    }
+}
+
+pub fn compose_lut_layers(layers: &[(Arc<Lut>, f32)]) -> Lut {
+    const GRID: u32 = 33;
+    let s = GRID as usize;
+    let denom = (s - 1) as f32;
+    let mut data = Vec::with_capacity(s * s * s * 3);
+    for bi in 0..s {
+        let b_in = bi as f32 / denom;
+        for gi in 0..s {
+            let g_in = gi as f32 / denom;
+            for ri in 0..s {
+                let mut cur = [ri as f32 / denom, g_in, b_in];
+                for (lut, intensity) in layers {
+                    let t = intensity.clamp(0.0, 1.0);
+                    if t <= 1.0e-4 {
+                        continue;
+                    }
+                    let mapped = lut.sample_trilinear(cur[0], cur[1], cur[2]);
+                    cur[0] += (mapped[0] - cur[0]) * t;
+                    cur[1] += (mapped[1] - cur[1]) * t;
+                    cur[2] += (mapped[2] - cur[2]) * t;
+                }
+                data.push(cur[0]);
+                data.push(cur[1]);
+                data.push(cur[2]);
+            }
+        }
+    }
+    Lut { size: GRID, data }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct LutEntry {
     pub name: String,
@@ -455,6 +535,68 @@ pub fn get_or_load_lut(state: &State<AppState>, path: &str) -> Result<Arc<Lut>, 
         .saturating_mul(std::mem::size_of::<f32>());
     cache.insert(path.to_string(), arc_lut.clone(), cache_weight);
     Ok(arc_lut)
+}
+
+pub fn resolve_lut_for_adjustments(
+    state: &State<AppState>,
+    adjustments: &serde_json::Value,
+) -> Option<Arc<Lut>> {
+    if let Some(arr) = adjustments["lutLayers"].as_array() {
+        let mut active: Vec<(String, f32)> = Vec::new();
+        for item in arr.iter().take(3) {
+            let enabled = item["enabled"].as_bool().unwrap_or(true);
+            let intensity =
+                (item["intensity"].as_f64().unwrap_or(100.0) as f32 / 100.0).clamp(0.0, 1.0);
+            if !enabled || intensity <= 1.0e-4 {
+                continue;
+            }
+            if let Some(path) = item["path"].as_str().filter(|p| !p.is_empty()) {
+                active.push((path.to_string(), intensity));
+            }
+        }
+        if !active.is_empty() {
+            let cache_key = format!(
+                "chain:{}",
+                active
+                    .iter()
+                    .map(|(p, i)| format!("{}@{:.3}", p, i))
+                    .collect::<Vec<_>>()
+                    .join("|")
+            );
+            {
+                let mut cache = state.lut_cache.lock().unwrap();
+                if let Some(cached) = cache.get(&cache_key) {
+                    return Some(cached.clone());
+                }
+            }
+            let mut loaded: Vec<(Arc<Lut>, f32)> = Vec::with_capacity(active.len());
+            for (path, intensity) in &active {
+                if let Ok(lut) = get_or_load_lut(state, path) {
+                    loaded.push((lut, *intensity));
+                }
+            }
+            if loaded.is_empty() {
+                return None;
+            }
+            let composed = if loaded.len() == 1 && (loaded[0].1 - 1.0).abs() < 1.0e-4 {
+                loaded[0].0.clone()
+            } else {
+                Arc::new(compose_lut_layers(&loaded))
+            };
+            let cache_weight = composed
+                .data
+                .len()
+                .saturating_mul(std::mem::size_of::<f32>());
+            let mut cache = state.lut_cache.lock().unwrap();
+            cache.insert(cache_key, composed.clone(), cache_weight);
+            return Some(composed);
+        }
+    }
+
+    adjustments["lutPath"]
+        .as_str()
+        .filter(|p| !p.is_empty())
+        .and_then(|p| get_or_load_lut(state, p).ok())
 }
 
 #[tauri::command]

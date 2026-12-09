@@ -296,15 +296,33 @@ pub(super) fn get_global_adjustments_from_json(
     };
     let (pipe_to_rendering, rendering_to_pipe) = calculate_agx_matrices();
 
+    let has_active_lut_layers = js_adjustments["lutLayers"]
+        .as_array()
+        .map(|arr| {
+            arr.iter().take(3).any(|item| {
+                item["enabled"].as_bool().unwrap_or(true)
+                    && item["intensity"].as_f64().unwrap_or(100.0) > 0.01
+                    && item["path"].as_str().is_some_and(|p| !p.is_empty())
+            })
+        })
+        .unwrap_or(false);
+
     let (has_lut, lut_intensity) = if is_visible("effects") {
-        (
-            if js_adjustments["lutPath"].is_string() {
-                1
-            } else {
-                0
-            },
-            js_adjustments["lutIntensity"].as_f64().unwrap_or(100.0) as f32 / 100.0,
-        )
+        if has_active_lut_layers {
+            (1, 1.0)
+        } else {
+            (
+                if js_adjustments["lutPath"]
+                    .as_str()
+                    .is_some_and(|p| !p.is_empty())
+                {
+                    1
+                } else {
+                    0
+                },
+                js_adjustments["lutIntensity"].as_f64().unwrap_or(100.0) as f32 / 100.0,
+            )
+        }
     } else {
         (0, 1.0)
     };

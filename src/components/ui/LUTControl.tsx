@@ -1,7 +1,7 @@
 import { open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ImageOff, Upload, X, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, Eye, EyeOff, ImageOff, Plus, Trash2, Upload, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useContextMenu } from '../../context/ContextMenuContext';
@@ -20,11 +20,21 @@ interface LutPreview {
   thumb: string | null;
 }
 
+export interface LutLayerItem {
+  id: string;
+  path: string;
+  name: string;
+  intensity: number;
+  enabled: boolean;
+}
+
 interface LUTControlProps {
   lutPath: string | null;
   lutName: string | null;
   lutIntensity: number;
+  lutLayers?: LutLayerItem[];
   onLutSelect: (path: string) => void;
+  onLutLayersChange?: (layers: LutLayerItem[]) => void;
   onLutHover?: (path: string | null) => void;
   onIntensityChange: (intensity: number) => void;
   onClear: () => void;
@@ -37,7 +47,9 @@ export default function LUTControl({
   lutPath,
   lutName,
   lutIntensity,
+  lutLayers = [],
   onLutSelect,
+  onLutLayersChange,
   onLutHover,
   onIntensityChange,
   onClear,
@@ -182,8 +194,42 @@ export default function LUTControl({
     }
   };
 
+  const activeLayers: LutLayerItem[] =
+    lutLayers.length > 0
+      ? lutLayers
+      : lutPath && lutName
+        ? [{ id: 'primary', path: lutPath, name: lutName, intensity: lutIntensity, enabled: true }]
+        : [];
+
   const handleSwatchClick = (path: string) => {
     onLutHover?.(null);
+    if (onLutLayersChange) {
+      const entry = entries.find((item) => item.path === path);
+      const displayName = entry?.name || path.split(/[\\/]/).pop() || path;
+      const existingIdx = activeLayers.findIndex((layer) => layer.path === path);
+      if (existingIdx >= 0) {
+        const next = activeLayers.filter((_, idx) => idx !== existingIdx);
+        onLutLayersChange(next);
+        return;
+      }
+      if (activeLayers.length < 3) {
+        const next: LutLayerItem[] = [
+          ...activeLayers,
+          { id: `lut-${Date.now()}-${activeLayers.length}`, path, name: displayName, intensity: 100, enabled: true },
+        ];
+        onLutLayersChange(next);
+        return;
+      }
+      const next = [...activeLayers];
+      next[next.length - 1] = {
+        ...next[next.length - 1],
+        path,
+        name: displayName,
+        enabled: true,
+      };
+      onLutLayersChange(next);
+      return;
+    }
     if (path === lutPath) {
       onClear();
     } else {
@@ -277,7 +323,7 @@ export default function LUTControl({
       </AnimatePresence>
 
       <AnimatePresence initial={false}>
-        {lutName && (
+        {activeLayers.length > 0 && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
@@ -285,18 +331,118 @@ export default function LUTControl({
             transition={{ duration: 0.2, ease: 'easeInOut' }}
             className="overflow-hidden"
           >
-            <div className="mt-2">
-              <Slider
-                label={t('ui.lut.intensity')}
-                min={0}
-                max={100}
-                step={1}
-                value={lutIntensity}
-                defaultValue={100}
-                onChange={(e) => onIntensityChange(Number(e.target.value))}
-                onDragStateChange={onDragStateChange}
-                fillOrigin="min"
-              />
+            <div className="mt-2 space-y-2">
+              {onLutLayersChange ? (
+                <>
+                  {activeLayers.map((layer, index) => (
+                    <div
+                      className="rounded-md bg-bg-secondary/60 px-2 py-1.5 space-y-1.5"
+                      key={layer.id}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-medium text-text-primary truncate">
+                          {`${index + 1}. ${layer.name}`}
+                        </span>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            aria-label={t('ui.lut.toggleLayer')}
+                            className="ui-icon-button !p-0.5"
+                            onClick={() => {
+                              const next = activeLayers.map((item, idx) =>
+                                idx === index ? { ...item, enabled: !item.enabled } : item,
+                              );
+                              onLutLayersChange(next);
+                            }}
+                            type="button"
+                          >
+                            {layer.enabled ? <Eye size={12} /> : <EyeOff size={12} />}
+                          </button>
+                          {index > 0 && (
+                            <button
+                              aria-label={t('ui.lut.moveUp')}
+                              className="ui-icon-button !p-0.5"
+                              onClick={() => {
+                                const next = [...activeLayers];
+                                [next[index - 1], next[index]] = [next[index], next[index - 1]];
+                                onLutLayersChange(next);
+                              }}
+                              type="button"
+                            >
+                              <ArrowUp size={12} />
+                            </button>
+                          )}
+                          {index < activeLayers.length - 1 && (
+                            <button
+                              aria-label={t('ui.lut.moveDown')}
+                              className="ui-icon-button !p-0.5"
+                              onClick={() => {
+                                const next = [...activeLayers];
+                                [next[index], next[index + 1]] = [next[index + 1], next[index]];
+                                onLutLayersChange(next);
+                              }}
+                              type="button"
+                            >
+                              <ArrowDown size={12} />
+                            </button>
+                          )}
+                          <button
+                            aria-label={t('ui.lut.removeLayer')}
+                            className="ui-icon-button !p-0.5"
+                            onClick={() => {
+                              const next = activeLayers.filter((_, idx) => idx !== index);
+                              onLutLayersChange(next);
+                            }}
+                            type="button"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      </div>
+                      {layer.enabled && (
+                        <Slider
+                          label={t('ui.lut.intensity')}
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={layer.intensity}
+                          defaultValue={100}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            const next = activeLayers.map((item, idx) =>
+                              idx === index ? { ...item, intensity: val } : item,
+                            );
+                            onLutLayersChange(next);
+                          }}
+                          onDragStateChange={onDragStateChange}
+                          fillOrigin="min"
+                        />
+                      )}
+                    </div>
+                  ))}
+                  {activeLayers.length < 3 && (
+                    <button
+                      className="ui-choice-button w-full text-xs py-1"
+                      onClick={() => setIsExpanded(true)}
+                      type="button"
+                    >
+                      <Plus size={13} />
+                      <span>{t('ui.lut.addLayer', { current: activeLayers.length })}</span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <Slider
+                  label={t('ui.lut.intensity')}
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={lutIntensity}
+                  defaultValue={100}
+                  onChange={(e) => onIntensityChange(Number(e.target.value))}
+                  onDragStateChange={onDragStateChange}
+                  fillOrigin="min"
+                />
+              )}
             </div>
           </motion.div>
         )}

@@ -35,7 +35,7 @@ use crate::image_processing::{
     get_or_init_gpu_context, process_and_get_dynamic_image,
     resolve_tonemapper_override_from_handle,
 };
-use crate::lut_processing::get_or_load_lut;
+use crate::lut_processing::resolve_lut_for_adjustments;
 use crate::mask_generation::MaskDefinition;
 
 use crate::cache_utils::{calculate_full_job_hash, calculate_transform_hash};
@@ -674,9 +674,7 @@ pub async fn estimate_export_sizes(
             get_all_adjustments_from_json(&adjustments_clone, is_raw, tm_override);
         all_adjustments.global.show_clipping = 0;
 
-        let lut = adjustments_clone["lutPath"]
-            .as_str()
-            .and_then(|p| get_or_load_lut(&state, p).ok());
+        let lut = resolve_lut_for_adjustments(&state, &adjustments_clone);
         let unique_hash =
             calculate_full_job_hash(&loaded_image.path, &adjustments_clone).wrapping_add(1);
 
@@ -817,9 +815,7 @@ pub async fn estimate_export_sizes(
             get_all_adjustments_from_json(&js_adjustments, is_raw, tm_override);
         all_adjustments.global.show_clipping = 0;
 
-        let lut = js_adjustments["lutPath"]
-            .as_str()
-            .and_then(|p| get_or_load_lut(&state, p).ok());
+        let lut = resolve_lut_for_adjustments(&state, &js_adjustments);
         let unique_hash =
             calculate_full_job_hash(&source_path_str, &js_adjustments).wrapping_add(1);
 

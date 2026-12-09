@@ -2,18 +2,19 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { message } from '../ui/messageApi';
-import { Circle, Pentagon, Hexagon, Octagon, Aperture } from 'lucide-react';
+import { Aperture, Circle, Crosshair, Hexagon, Octagon, Pentagon } from 'lucide-react';
 import { motion } from 'framer-motion';
 import clsx from 'clsx';
 import Slider from '../ui/Slider';
 import Switch from '../ui/Switch';
 import Dropdown from '../ui/Dropdown';
 import { Adjustments, Effect, CreativeAdjustment, DetailsAdjustment } from '../../utils/adjustments';
-import LUTControl from '../ui/LUTControl';
+import LUTControl, { type LutLayerItem } from '../ui/LUTControl';
 import { AppSettings } from '../ui/AppProperties';
 import Text from '../ui/Text';
 import { TextVariants } from '../../types/typography';
 import { DepthRangePicker } from '../ui/DepthRangePicker';
+import { useEditorStore } from '../../store/useEditorStore';
 import { useProcessStore } from '../../store/useProcessStore';
 import DetailsPanel from './Details';
 import { AdjustmentSubsection } from '../ui/AdjustmentSubsection';
@@ -152,6 +153,9 @@ export default function EffectsPanel({
   variant = 'all',
 }: EffectsPanelProps) {
   const { t } = useTranslation();
+  const showDepthMapOverlay = useEditorStore((s) => s.showDepthMapOverlay);
+  const isLensBlurFocusPickActive = useEditorStore((s) => s.isLensBlurFocusPickActive);
+  const setEditor = useEditorStore((s) => s.setEditor);
   const [isGeneratingDepth, setIsGeneratingDepth] = useState(false);
   const aiModelDownloadStatus = useProcessStore((state) => state.aiModelDownloadStatus);
 
@@ -290,10 +294,24 @@ export default function EffectsPanel({
                   lutPath={adjustments.lutPath || null}
                   lutName={adjustments.lutName || null}
                   lutIntensity={adjustments.lutIntensity ?? 100}
+                  lutLayers={adjustments.lutLayers || []}
                   onLutSelect={handleLutSelect}
+                  onLutLayersChange={(layers: LutLayerItem[]) => {
+                    const firstEnabled = layers.find((layer) => layer.enabled) || layers[0] || null;
+                    setAdjustments((prev: Partial<Adjustments>) => ({
+                      ...prev,
+                      lutLayers: layers,
+                      lutPath: firstEnabled ? firstEnabled.path : null,
+                      lutName: firstEnabled ? firstEnabled.name : null,
+                      lutIntensity: firstEnabled ? firstEnabled.intensity : 100,
+                    }));
+                  }}
                   onLutHover={onLutHover}
                   onIntensityChange={handleLutIntensityChange}
-                  onClear={handleLutClear}
+                  onClear={() => {
+                    handleLutClear();
+                    setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, lutLayers: [] }));
+                  }}
                   onDragStateChange={onDragStateChange}
                 />
               </AdjustmentSubsection>
@@ -463,6 +481,52 @@ export default function EffectsPanel({
                     value={adjustments.lensBlurDiffusion ?? 0}
                     onDragStateChange={onDragStateChange}
                   />
+                  <Slider
+                    label={t('adjustments.effects.lensBlurCatEye')}
+                    max={100}
+                    min={0}
+                    defaultValue={50}
+                    onChange={(event) => handleAdjustmentChange(Effect.LensBlurCatEye, event.target.value)}
+                    step={1}
+                    value={adjustments.lensBlurCatEye ?? 50}
+                    onDragStateChange={onDragStateChange}
+                    fillOrigin="min"
+                  />
+                  <Slider
+                    label={t('adjustments.effects.lensBlurBoost')}
+                    max={100}
+                    min={0}
+                    defaultValue={0}
+                    onChange={(event) => handleAdjustmentChange(Effect.LensBlurBoost, event.target.value)}
+                    step={1}
+                    value={adjustments.lensBlurBoost ?? 0}
+                    onDragStateChange={onDragStateChange}
+                    fillOrigin="min"
+                  />
+                  {adjustments.lensBlurDepthMap && (
+                    <div className="space-y-2 pt-1">
+                      <Switch
+                        checked={showDepthMapOverlay}
+                        label={t('adjustments.effects.visualizeDepth')}
+                        onChange={(checked) => setEditor({ showDepthMapOverlay: checked })}
+                      />
+                      <button
+                        aria-pressed={isLensBlurFocusPickActive}
+                        className={`inline-flex w-full items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                          isLensBlurFocusPickActive
+                            ? 'bg-accent text-button-text'
+                            : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
+                        }`}
+                        onClick={() =>
+                          setEditor((st) => ({ isLensBlurFocusPickActive: !st.isLensBlurFocusPickActive }))
+                        }
+                        type="button"
+                      >
+                        <Crosshair size={13} />
+                        <span>{t('adjustments.effects.pickFocusPoint')}</span>
+                      </button>
+                    </div>
+                  )}
                   <BokehShapeSwitch
                     selectedShape={adjustments.lensBlurShape || 'circle'}
                     onShapeChange={(shapeId) =>

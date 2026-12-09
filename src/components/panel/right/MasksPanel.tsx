@@ -75,6 +75,8 @@ export default function MasksPanel() {
     copiedMask,
     histogram,
     isGeneratingAiMask,
+    maskOverlayColor,
+    maskOverlayMode,
     selectedImage,
     setEditor,
   } = useEditorStore(
@@ -86,6 +88,8 @@ export default function MasksPanel() {
       copiedMask: state.copiedMask,
       histogram: state.histogram,
       isGeneratingAiMask: state.isGeneratingAiMask,
+      maskOverlayColor: state.maskOverlayColor,
+      maskOverlayMode: state.maskOverlayMode,
       selectedImage: state.selectedImage,
       setEditor: state.setEditor,
     })),
@@ -787,6 +791,59 @@ export default function MasksPanel() {
         <div className="ui-panel-body flex flex-col overflow-x-hidden">
           {selectedImage ? (
             <>
+              {adjustments.masks && adjustments.masks.length > 0 && (
+                <div className="mb-2 rounded-md bg-bg-secondary/60 px-2.5 py-2 space-y-1.5 shrink-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-text-secondary">
+                      {t('editor.masks.overlayModeLabel')}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {(['red', 'green', 'blue', 'white'] as const).map((colorKey) => (
+                        <button
+                          aria-label={t(`editor.masks.overlayColors.${colorKey}`)}
+                          aria-pressed={maskOverlayMode === 'color' && maskOverlayColor === colorKey}
+                          className={`h-4 w-4 rounded-full transition-transform ${
+                            maskOverlayMode === 'color' && maskOverlayColor === colorKey
+                              ? 'scale-110 ring-2 ring-accent'
+                              : 'opacity-70 hover:opacity-100'
+                          }`}
+                          key={colorKey}
+                          onClick={() => setEditor({ maskOverlayColor: colorKey, maskOverlayMode: 'color' })}
+                          style={{
+                            backgroundColor:
+                              colorKey === 'red'
+                                ? '#ef4444'
+                                : colorKey === 'green'
+                                  ? '#22c55e'
+                                  : colorKey === 'blue'
+                                    ? '#3b82f6'
+                                    : '#f8fafc',
+                          }}
+                          title={t(`editor.masks.overlayColors.${colorKey}`)}
+                          type="button"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(['color', 'whiteOnBlack', 'blackOnWhite'] as const).map((modeKey) => (
+                      <button
+                        aria-pressed={maskOverlayMode === modeKey}
+                        className={`rounded px-1.5 py-1 text-[10px] truncate transition-colors ${
+                          maskOverlayMode === modeKey
+                            ? 'bg-accent text-button-text font-medium'
+                            : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
+                        }`}
+                        key={modeKey}
+                        onClick={() => setEditor({ maskOverlayMode: modeKey })}
+                        type="button"
+                      >
+                        {t(`editor.masks.overlayModes.${modeKey}`)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <AnimatePresence mode="wait">
                 {!adjustments.masks || adjustments.masks.length === 0 ? (
                   <motion.div

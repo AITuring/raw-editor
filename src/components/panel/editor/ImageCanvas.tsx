@@ -25,6 +25,7 @@ import type { CursorPreview, DrawnLine, ImageCanvasProps } from './ImageCanvas/t
 import { getEdgeFadeStyle } from './ImageCanvas/edgeFade';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { prepareSamplerCanvas, sampleColorAtNormalized } from '../../../utils/colorSampler';
+import { generateVisualizeSpotsUrl, sampleDepthAtNormalized } from '../../../utils/spotVisualizer';
 import { MaskOverlay } from './ImageCanvas/MaskOverlay';
 
 const ImageCanvas = memo(
@@ -1703,7 +1704,30 @@ const ImageCanvas = memo(
 
     const isColorSamplerActive = useEditorStore((state) => state.isColorSamplerActive);
     const pinnedColorSamplers = useEditorStore((state) => state.pinnedColorSamplers);
+    const visualizeSpots = useEditorStore((state) => state.visualizeSpots);
+    const visualizeSpotsThreshold = useEditorStore((state) => state.visualizeSpotsThreshold);
+    const maskOverlayColor = useEditorStore((state) => state.maskOverlayColor);
+    const maskOverlayMode = useEditorStore((state) => state.maskOverlayMode);
+    const showDepthMapOverlay = useEditorStore((state) => state.showDepthMapOverlay);
+    const isLensBlurFocusPickActive = useEditorStore((state) => state.isLensBlurFocusPickActive);
+    const [spotVisualizerUrl, setSpotVisualizerUrl] = useState<string | null>(null);
     const lastSampleTimeRef = useRef(0);
+
+    useEffect(() => {
+      if (!isAiEditing || !visualizeSpots || !displayState.base) {
+        setSpotVisualizerUrl(null);
+        return;
+      }
+      let cancelled = false;
+      void generateVisualizeSpotsUrl(displayState.base, visualizeSpotsThreshold).then((url) => {
+        if (!cancelled) {
+          setSpotVisualizerUrl(url);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, [displayState.base, isAiEditing, visualizeSpots, visualizeSpotsThreshold]);
 
     useEffect(() => {
       prepareSamplerCanvas(displayState.base);
@@ -1731,7 +1755,7 @@ const ImageCanvas = memo(
 
     const handleCanvasColorSampleClick = useCallback(
       (e: React.MouseEvent<HTMLDivElement>) => {
-        if (!isColorSamplerActive) return;
+        if (!isColorSamplerActive && !isLensBlurFocusPickActive) return;
         if (imageRenderSize.width <= 0 || imageRenderSize.height <= 0) return;
         const rect = e.currentTarget.getBoundingClientRect();
         const localX = e.clientX - rect.left - imageRenderSize.offsetX;
@@ -1741,6 +1765,26 @@ const ImageCanvas = memo(
         }
         const normX = localX / imageRenderSize.width;
         const normY = localY / imageRenderSize.height;
+
+        if (isLensBlurFocusPickActive && adjustments.lensBlurDepthMap) {
+          const depthMap = adjustments.lensBlurDepthMap;
+          void sampleDepthAtNormalized(depthMap, normX, normY).then((sampledDepth) => {
+            if (sampledDepth === null) return;
+            const minDepth = Math.max(0, sampledDepth - 12);
+            const maxDepth = Math.min(100, sampledDepth + 12);
+            useEditorStore.setState((st) => ({
+              isLensBlurFocusPickActive: false,
+              adjustments: {
+                ...st.adjustments,
+                lensBlurMinDepth: minDepth,
+                lensBlurMaxDepth: maxDepth,
+              },
+            }));
+          });
+          return;
+        }
+
+        if (!isColorSamplerActive) return;
         const sample = sampleColorAtNormalized(normX, normY);
         if (!sample) return;
         useEditorStore.setState((st) => {
@@ -1753,7 +1797,15 @@ const ImageCanvas = memo(
           };
         });
       },
-      [isColorSamplerActive, imageRenderSize.height, imageRenderSize.offsetX, imageRenderSize.offsetY, imageRenderSize.width],
+      [
+        adjustments.lensBlurDepthMap,
+        imageRenderSize.height,
+        imageRenderSize.offsetX,
+        imageRenderSize.offsetY,
+        imageRenderSize.width,
+        isColorSamplerActive,
+        isLensBlurFocusPickActive,
+      ],
     );
 
     return (
@@ -1762,7 +1814,11 @@ const ImageCanvas = memo(
         onClick={handleCanvasColorSampleClick}
         onMouseLeave={() => useEditorStore.setState({ cursorColorSample: null })}
         onMouseMove={handleCanvasColorSampleMove}
-        style={{ width: '100%', height: '100%', cursor: isColorSamplerActive ? 'crosshair' : effectiveCursor }}
+        style={{
+          width: '100%',
+          height: '100%',
+          cursor: isColorSamplerActive || isLensBlurFocusPickActive ? 'crosshair' : effectiveCursor,
+        }}
       >
         <div
           className="absolute inset-0 w-full h-full transition-opacity duration-200 flex items-center justify-center"
@@ -1904,22 +1960,81 @@ const ImageCanvas = memo(
                   }
                 />
               )}
-              {displayedMaskUrl && (
+              {isAiEditing && visualizeSpots && spotVisualizerUrl && (
                 <img
-                  alt="Mask Overlay"
+                  alt="Visualize Spots"
                   className="absolute object-contain pointer-events-none"
-                  src={displayedMaskUrl}
+                  src={spotVisualizerUrl}
                   style={{
                     height: `${imageRenderSize.height}px`,
                     left: `${imageRenderSize.offsetX}px`,
-                    opacity: maskOpacity,
                     top: `${imageRenderSize.offsetY}px`,
-                    transition: 'opacity 300ms ease-in-out',
                     width: `${imageRenderSize.width}px`,
                     imageRendering: isMaxZoom ? 'pixelated' : 'auto',
+                    zIndex: 2,
+                  }}
+                />
+              )}
+              {showDepthMapOverlay && adjustments.lensBlurEnabled && adjustments.lensBlurDepthMap && (
+                <img
+                  alt="Depth Map Overlay"
+                  className="absolute object-contain pointer-events-none"
+                  src={adjustments.lensBlurDepthMap}
+                  style={{
+                    height: `${imageRenderSize.height}px`,
+                    left: `${imageRenderSize.offsetX}px`,
+                    opacity: 0.72,
+                    top: `${imageRenderSize.offsetY}px`,
+                    width: `${imageRenderSize.width}px`,
+                    filter: 'sepia(1) hue-rotate(190deg) saturate(2.4) contrast(1.15)',
                     zIndex: 3,
                   }}
                 />
+              )}
+              {displayedMaskUrl && (
+                <>
+                  {maskOverlayMode !== 'color' && maskOpacity > 0 && (
+                    <div
+                      className="absolute pointer-events-none"
+                      style={{
+                        backgroundColor: maskOverlayMode === 'whiteOnBlack' ? '#000000' : '#ffffff',
+                        height: `${imageRenderSize.height}px`,
+                        left: `${imageRenderSize.offsetX}px`,
+                        opacity: maskOpacity,
+                        top: `${imageRenderSize.offsetY}px`,
+                        width: `${imageRenderSize.width}px`,
+                        zIndex: 3,
+                      }}
+                    />
+                  )}
+                  <img
+                    alt="Mask Overlay"
+                    className="absolute object-contain pointer-events-none"
+                    src={displayedMaskUrl}
+                    style={{
+                      height: `${imageRenderSize.height}px`,
+                      left: `${imageRenderSize.offsetX}px`,
+                      opacity: maskOverlayMode === 'color' ? maskOpacity : maskOpacity > 0 ? 1 : 0,
+                      top: `${imageRenderSize.offsetY}px`,
+                      transition: 'opacity 300ms ease-in-out',
+                      width: `${imageRenderSize.width}px`,
+                      imageRendering: isMaxZoom ? 'pixelated' : 'auto',
+                      filter:
+                        maskOverlayMode === 'whiteOnBlack'
+                          ? 'grayscale(1) brightness(3.5) contrast(2.5)'
+                          : maskOverlayMode === 'blackOnWhite'
+                            ? 'grayscale(1) brightness(0)'
+                            : maskOverlayColor === 'green'
+                              ? 'hue-rotate(120deg) saturate(1.2)'
+                              : maskOverlayColor === 'blue'
+                                ? 'hue-rotate(220deg) saturate(1.2)'
+                                : maskOverlayColor === 'white'
+                                  ? 'grayscale(1) brightness(2.8)'
+                                  : undefined,
+                      zIndex: 3,
+                    }}
+                  />
+                </>
               )}
             </div>
 

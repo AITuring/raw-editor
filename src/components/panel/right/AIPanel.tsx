@@ -34,6 +34,8 @@ import { Adjustments, AiPatch } from '../../../utils/adjustments';
 import { OPTION_SEPARATOR } from '../../ui/AppProperties';
 import { createSubMask } from '../../../utils/maskUtils';
 import Text from '../../ui/Text';
+import Switch from '../../ui/Switch';
+import Slider from '../../ui/Slider';
 import { TEXT_COLOR_KEYS, TextColors, TextVariants, TextWeights } from '../../../types/typography';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { useProcessStore } from '../../../store/useProcessStore';
@@ -58,6 +60,8 @@ export default function AIPanel({ localCleanupOnly = false }: { localCleanupOnly
   const isGeneratingAi = useEditorStore((s) => s.isGeneratingAi);
   const isGeneratingAiMask = useEditorStore((s) => s.isGeneratingAiMask);
   const selectedImage = useEditorStore((s) => s.selectedImage);
+  const visualizeSpots = useEditorStore((s) => s.visualizeSpots);
+  const visualizeSpotsThreshold = useEditorStore((s) => s.visualizeSpotsThreshold);
   const setEditor = useEditorStore((s) => s.setEditor);
 
   const aiModelDownloadStatus = useProcessStore((s) => s.aiModelDownloadStatus);
@@ -773,6 +777,27 @@ export default function AIPanel({ localCleanupOnly = false }: { localCleanupOnly
             </div>
           ) : (
             <>
+              <div className="mb-2 rounded-md bg-bg-secondary/60 px-2.5 py-2 space-y-2 shrink-0">
+                <Switch
+                  checked={visualizeSpots}
+                  label={t('editor.ai.visualizeSpots')}
+                  onChange={(checked) => setEditor({ visualizeSpots: checked })}
+                />
+                {visualizeSpots && (
+                  <Slider
+                    defaultValue={50}
+                    fillOrigin="min"
+                    label={t('editor.ai.visualizeSpotsThreshold')}
+                    max={100}
+                    min={0}
+                    onChange={(event) =>
+                      setEditor({ visualizeSpotsThreshold: Number(event.target.value) })
+                    }
+                    step={1}
+                    value={visualizeSpotsThreshold}
+                  />
+                )}
+              </div>
               <AnimatePresence mode="wait">
                 {panelPatches.length === 0 ? (
                   <motion.div

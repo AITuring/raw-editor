@@ -22,7 +22,7 @@ use crate::image_processing::is_geometry_identity;
 use crate::image_processing::process_and_get_dynamic_image;
 use crate::image_processing::resolve_tonemapper_override_from_handle;
 use crate::lut_processing::Lut;
-use crate::lut_processing::get_or_load_lut;
+use crate::lut_processing::resolve_lut_for_adjustments;
 use crate::mask_generation::MaskDefinition;
 use crate::mask_generation::PreparedMaskLayer;
 use crate::mask_generation::RangeMaskSource;
@@ -237,8 +237,7 @@ fn prepare_export_render<'a>(
     let mut all_adjustments = get_all_adjustments_from_json(js_adjustments, is_raw, tm_override);
     all_adjustments.global.show_clipping = 0;
 
-    let lut_path = js_adjustments["lutPath"].as_str();
-    let lut = lut_path.and_then(|p| get_or_load_lut(state, p).ok());
+    let lut = resolve_lut_for_adjustments(state, js_adjustments);
 
     let unique_hash = calculate_full_job_hash(path, js_adjustments);
 

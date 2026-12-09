@@ -14,7 +14,7 @@ use crate::image_processing::process_and_get_dynamic_image;
 use crate::image_processing::resolve_tonemapper_override_from_handle;
 use crate::lut_processing::convert_image_to_cube_lut;
 use crate::lut_processing::generate_identity_lut_image;
-use crate::lut_processing::get_or_load_lut;
+use crate::lut_processing::resolve_lut_for_adjustments;
 use crate::mask_generation::MaskDefinition;
 use crate::mask_generation::RangeMaskSource;
 use crate::mask_generation::generate_mask_bitmap;
@@ -102,8 +102,7 @@ pub(super) fn export_masks_for_image(
     if !mask_bitmaps.is_empty() {
         let tm_override = resolve_tonemapper_override_from_handle(app_handle, is_raw);
         let all_adjustments = get_all_adjustments_from_json(js_adjustments, is_raw, tm_override);
-        let lut_path = js_adjustments["lutPath"].as_str();
-        let lut = lut_path.and_then(|p| get_or_load_lut(state, p).ok());
+        let lut = resolve_lut_for_adjustments(state, js_adjustments);
         let unique_hash = calculate_full_job_hash(source_path_str, js_adjustments);
         let output_dir = output_path_obj.parent().unwrap_or(output_path_obj);
         let stem = output_path_obj
@@ -218,8 +217,7 @@ pub(super) fn export_adjustments_as_lut(
     all_adjustments.global.chromatic_aberration_red_cyan = 0.0;
     all_adjustments.global.chromatic_aberration_blue_yellow = 0.0;
 
-    let lut_path = js_adjustments["lutPath"].as_str();
-    let lut = lut_path.and_then(|p| get_or_load_lut(state, p).ok());
+    let lut = resolve_lut_for_adjustments(state, js_adjustments);
     let unique_hash = calculate_full_job_hash(source_path_str, js_adjustments);
 
     let processed_lut = process_and_get_dynamic_image(

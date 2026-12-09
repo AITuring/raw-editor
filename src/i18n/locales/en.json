@@ -192,10 +192,13 @@
       "grain": "Grain",
       "halation": "Halation",
       "lensBlur": "Lens Blur",
+      "lensBlurBoost": "Bokeh Boost",
+      "lensBlurCatEye": "Cat Eye",
       "lensDiffusion": "Diffusion",
       "lightFlares": "Light Flares",
       "lut": "LUT",
       "midpoint": "Midpoint",
+      "pickFocusPoint": "Pick Focus Point",
       "roughness": "Roughness",
       "roundness": "Roundness",
       "size": "Size",
@@ -206,7 +209,8 @@
         "colorPriority": "Color Priority",
         "highlightPriority": "Highlight Priority",
         "paintOverlay": "Paint Overlay"
-      }
+      },
+      "visualizeDepth": "Visualize Depth"
     },
     "optics": {
       "autoDetect": "Auto-Detect",
@@ -563,7 +567,16 @@
         "removeLineDesc": "Brush over the full width of the line to blend it into the surrounding background.",
         "selectionPropertiesTitle": "Selection Properties",
         "useBasicInpaint": "Use basic inpainting"
-      }
+      },
+      "visualizeSpots": "Visualize Spots",
+      "visualizeSpotsThreshold": "Threshold"
+    },
+    "aiStatus": {
+      "aiCleanup": "AI Cleanup",
+      "aiMasks": "AI Masks",
+      "lensBlurDepth": "Lens Blur Depth",
+      "title": "AI Edit Status",
+      "upToDate": "Up to date"
     },
     "colorSampler": {
       "clearAll": "Clear All",
@@ -699,6 +712,8 @@
         "transform": "Perspective and keystone correction",
         "unconstrainAspect": "Unlock aspect ratio"
       },
+      "trimTransparent": "Trim",
+      "trimTransparentTooltip": "Automatically trim blank edges from rotation or geometry warp",
       "upright": {
         "auto": "Auto",
         "autoTooltip": "Apply a balanced level and perspective correction",
@@ -771,6 +786,18 @@
       "maskAdjustmentsTitle": "Mask Adjustments",
       "maskingTitle": "Masking",
       "masksTitle": "Masks",
+      "overlayColors": {
+        "blue": "Blue Overlay",
+        "green": "Green Overlay",
+        "red": "Red Overlay",
+        "white": "White Overlay"
+      },
+      "overlayModeLabel": "Overlay",
+      "overlayModes": {
+        "blackOnWhite": "Black on White",
+        "color": "Color",
+        "whiteOnBlack": "White on Black"
+      },
       "params": {
         "feather": "Feather",
         "globalFeather": "Global Feather",
@@ -2459,6 +2486,7 @@
       "selectImageFile": "Select an image file"
     },
     "lut": {
+      "addLayer": "Add LUT Layer ({{current}}/3)",
       "clearLut": "Clear LUT",
       "empty": "No LUTs yet — import some",
       "filterLabel": "LUT Files",
@@ -2466,9 +2494,13 @@
       "importFailed": "Failed to import LUTs",
       "intensity": "Intensity",
       "label": "LUT",
+      "moveDown": "Move LUT Down",
+      "moveUp": "Move LUT Up",
+      "removeLayer": "Remove LUT Layer",
       "removeLut": "Remove LUT",
       "select": "Select",
       "selectLutFile": "Select a LUT file",
+      "toggleLayer": "Toggle LUT Layer",
       "unsupportedFormat": "Unsupported file format(s) detected: .{{ext}}"
     },
     "slider": {

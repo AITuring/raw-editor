@@ -192,10 +192,13 @@
       "grain": "Зернистость",
       "halation": "Ореол",
       "lensBlur": "Размытие объектива",
+      "lensBlurBoost": "Bokeh Boost",
+      "lensBlurCatEye": "Cat Eye",
       "lensDiffusion": "Диффузия",
       "lightFlares": "Блики",
       "lut": "LUT",
       "midpoint": "Средняя точка",
+      "pickFocusPoint": "Pick Focus Point",
       "roughness": "Шероховатость",
       "roundness": "Округлость",
       "size": "Размер",
@@ -206,7 +209,8 @@
         "colorPriority": "Color Priority",
         "highlightPriority": "Highlight Priority",
         "paintOverlay": "Paint Overlay"
-      }
+      },
+      "visualizeDepth": "Visualize Depth"
     },
     "optics": {
       "autoDetect": "Автоопределение",
@@ -603,7 +607,16 @@
         "removeLineDesc": "Закрасьте линию по всей ширине, чтобы она слилась с окружающим фоном.",
         "selectionPropertiesTitle": "Свойства выделения",
         "useBasicInpaint": "Использовать простое восстановление"
-      }
+      },
+      "visualizeSpots": "Visualize Spots",
+      "visualizeSpotsThreshold": "Threshold"
+    },
+    "aiStatus": {
+      "aiCleanup": "AI Cleanup",
+      "aiMasks": "AI Masks",
+      "lensBlurDepth": "Lens Blur Depth",
+      "title": "AI Edit Status",
+      "upToDate": "Up to date"
     },
     "colorSampler": {
       "clearAll": "Clear All",
@@ -739,6 +752,8 @@
         "transform": "Коррекция перспективы и искажений",
         "unconstrainAspect": "Снять фиксацию соотношения сторон"
       },
+      "trimTransparent": "Trim",
+      "trimTransparentTooltip": "Automatically trim blank edges from rotation or geometry warp",
       "upright": {
         "guidedTooltip": "Нарисуйте от двух до четырёх линий, которые должны быть горизонтальными или вертикальными"
       },
@@ -800,6 +815,18 @@
       "maskAdjustmentsTitle": "Коррекция маски",
       "maskingTitle": "Маскирование",
       "masksTitle": "Маски",
+      "overlayColors": {
+        "blue": "Blue Overlay",
+        "green": "Green Overlay",
+        "red": "Red Overlay",
+        "white": "White Overlay"
+      },
+      "overlayModeLabel": "Overlay",
+      "overlayModes": {
+        "blackOnWhite": "Black on White",
+        "color": "Color",
+        "whiteOnBlack": "White on Black"
+      },
       "params": {
         "feather": "Растушевка",
         "globalFeather": "Общая растушевка",
@@ -2480,6 +2507,7 @@
       "selectImageFile": "Выберите графический файл"
     },
     "lut": {
+      "addLayer": "Add LUT Layer ({{current}}/3)",
       "clearLut": "Удалить LUT",
       "empty": "Пока нет LUT — импортируйте их",
       "filterLabel": "Файлы LUT",
@@ -2487,9 +2515,13 @@
       "importFailed": "Не удалось импортировать LUT",
       "intensity": "Интенсивность",
       "label": "LUT",
+      "moveDown": "Move LUT Down",
+      "moveUp": "Move LUT Up",
+      "removeLayer": "Remove LUT Layer",
       "removeLut": "Удалить LUT",
       "select": "Выбрать",
       "selectLutFile": "Выберите файл таблицы цветов LUT",
+      "toggleLayer": "Toggle LUT Layer",
       "unsupportedFormat": "Обнаружены неподдерживаемые форматы файлов: .{{ext}}"
     },
     "slider": {

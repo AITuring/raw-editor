@@ -192,10 +192,13 @@
       "grain": "顆粒",
       "halation": "光暈",
       "lensBlur": "鏡頭模糊",
+      "lensBlurBoost": "散景增強",
+      "lensBlurCatEye": "貓眼旋焦",
       "lensDiffusion": "擴散",
       "lightFlares": "光線耀斑",
       "lut": "LUT",
       "midpoint": "中點",
+      "pickFocusPoint": "畫布點選焦點",
       "roughness": "粗糙度",
       "roundness": "圓度",
       "size": "大小",
@@ -206,7 +209,8 @@
         "colorPriority": "顏色優先",
         "highlightPriority": "亮部優先",
         "paintOverlay": "繪畫覆蓋"
-      }
+      },
+      "visualizeDepth": "顯示深度圖"
     },
     "optics": {
       "autoDetect": "自動偵測",
@@ -561,7 +565,16 @@
         "removeLineDesc": "沿線刷過，讓筆刷蓋住整條線。放開後會用周圍背景修補。",
         "selectionPropertiesTitle": "選區屬性",
         "useBasicInpaint": "使用基礎影像修復"
-      }
+      },
+      "visualizeSpots": "污點視覺化",
+      "visualizeSpotsThreshold": "偵測閾值"
+    },
+    "aiStatus": {
+      "aiCleanup": "AI 影像修復",
+      "aiMasks": "AI 遮色片",
+      "lensBlurDepth": "鏡頭模糊深度",
+      "title": "AI 編輯狀態",
+      "upToDate": "已同步"
     },
     "colorSampler": {
       "clearAll": "全部清除",
@@ -697,6 +710,8 @@
         "transform": "透視和梯形校正",
         "unconstrainAspect": "取消約束寬高比"
       },
+      "trimTransparent": "裁切黑邊",
+      "trimTransparentTooltip": "自動裁切旋轉或幾何透視產生的空白邊緣",
       "upright": {
         "auto": "自動",
         "autoTooltip": "均衡校正水平與透視",
@@ -769,6 +784,18 @@
       "maskAdjustmentsTitle": "遮色片調整",
       "maskingTitle": "遮色片",
       "masksTitle": "遮色片",
+      "overlayColors": {
+        "blue": "藍色疊加",
+        "green": "綠色疊加",
+        "red": "紅色疊加",
+        "white": "白色疊加"
+      },
+      "overlayModeLabel": "疊加顯示",
+      "overlayModes": {
+        "blackOnWhite": "白底黑罩",
+        "color": "彩色疊加",
+        "whiteOnBlack": "黑底白罩"
+      },
       "params": {
         "feather": "羽化",
         "globalFeather": "全域羽化",
@@ -2406,6 +2433,7 @@
       "selectImageFile": "選擇影像檔案"
     },
     "lut": {
+      "addLayer": "新增 LUT 層 ({{current}}/3)",
       "clearLut": "清除 LUT",
       "empty": "暫無 LUT — 請匯入一些",
       "filterLabel": "LUT 檔案",
@@ -2413,9 +2441,13 @@
       "importFailed": "匯入 LUT 失敗",
       "intensity": "強度",
       "label": "LUT",
+      "moveDown": "下移 LUT",
+      "moveUp": "上移 LUT",
+      "removeLayer": "移除 LUT 層",
       "removeLut": "移除 LUT",
       "select": "選擇",
       "selectLutFile": "選擇 LUT 檔案",
+      "toggleLayer": "切換 LUT 顯示",
       "unsupportedFormat": "檢測到不支援的檔案格式：.{{ext}}"
     },
     "slider": {

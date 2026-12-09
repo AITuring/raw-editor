@@ -1270,9 +1270,34 @@ export default function CropPanel() {
                     </small>
                   </span>
                 </label>
-                <output className="crop-dimensions" title={t('editor.crop.outputDimensionsTooltip')}>
-                  {cropDimensionsLabel}
-                </output>
+                <div className="flex items-center gap-2">
+                  <button
+                    className="rounded bg-bg-tertiary px-2 py-0.5 text-[11px] font-medium text-text-secondary hover:text-text-primary transition-colors"
+                    onClick={() => {
+                      if (!selectedImage?.width || !selectedImage?.height) return;
+                      setAdjustments((prev: Adjustments) => {
+                        const trimmed = resolveCropForConstraintChange(
+                          selectedImage.width,
+                          selectedImage.height,
+                          prev.orientationSteps ?? 0,
+                          prev.aspectRatio,
+                          prev.rotation ?? 0,
+                          prev.crop,
+                          true,
+                          prev,
+                        );
+                        return { ...prev, constrainCrop: true, crop: trimmed };
+                      });
+                    }}
+                    title={t('editor.crop.trimTransparentTooltip')}
+                    type="button"
+                  >
+                    {t('editor.crop.trimTransparent')}
+                  </button>
+                  <output className="crop-dimensions" title={t('editor.crop.outputDimensionsTooltip')}>
+                    {cropDimensionsLabel}
+                  </output>
+                </div>
               </div>
             </section>
 

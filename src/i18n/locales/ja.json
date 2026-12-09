@@ -192,10 +192,13 @@
       "grain": "粒子",
       "halation": "ハレーション",
       "lensBlur": "レンズぼかし",
+      "lensBlurBoost": "Bokeh Boost",
+      "lensBlurCatEye": "Cat Eye",
       "lensDiffusion": "拡散",
       "lightFlares": "ライトフレア",
       "lut": "LUT",
       "midpoint": "中間点",
+      "pickFocusPoint": "Pick Focus Point",
       "roughness": "粗さ",
       "roundness": "丸み",
       "size": "サイズ",
@@ -206,7 +209,8 @@
         "colorPriority": "Color Priority",
         "highlightPriority": "Highlight Priority",
         "paintOverlay": "Paint Overlay"
-      }
+      },
+      "visualizeDepth": "Visualize Depth"
     },
     "optics": {
       "autoDetect": "自動検出",
@@ -561,7 +565,16 @@
         "removeLineDesc": "線の幅全体をなぞると、周囲の背景になじむように補正します。",
         "selectionPropertiesTitle": "選択範囲のプロパティ",
         "useBasicInpaint": "簡易インペインティングを使用"
-      }
+      },
+      "visualizeSpots": "Visualize Spots",
+      "visualizeSpotsThreshold": "Threshold"
+    },
+    "aiStatus": {
+      "aiCleanup": "AI Cleanup",
+      "aiMasks": "AI Masks",
+      "lensBlurDepth": "Lens Blur Depth",
+      "title": "AI Edit Status",
+      "upToDate": "Up to date"
     },
     "colorSampler": {
       "clearAll": "Clear All",
@@ -697,6 +710,8 @@
         "transform": "遠近歪みとあおり補正",
         "unconstrainAspect": "縦横比の固定を解除"
       },
+      "trimTransparent": "Trim",
+      "trimTransparentTooltip": "Automatically trim blank edges from rotation or geometry warp",
       "upright": {
         "guidedTooltip": "水平または垂直にする線を2～4本描画"
       },
@@ -758,6 +773,18 @@
       "maskAdjustmentsTitle": "マスク補正",
       "maskingTitle": "マスク処理",
       "masksTitle": "マスク一覧",
+      "overlayColors": {
+        "blue": "Blue Overlay",
+        "green": "Green Overlay",
+        "red": "Red Overlay",
+        "white": "White Overlay"
+      },
+      "overlayModeLabel": "Overlay",
+      "overlayModes": {
+        "blackOnWhite": "Black on White",
+        "color": "Color",
+        "whiteOnBlack": "White on Black"
+      },
       "params": {
         "feather": "ぼかし",
         "globalFeather": "全体のぼかし",
@@ -2395,6 +2422,7 @@
       "selectImageFile": "画像ファイルを選択"
     },
     "lut": {
+      "addLayer": "Add LUT Layer ({{current}}/3)",
       "clearLut": "LUTをクリア",
       "empty": "LUTはまだありません — インポートしてください",
       "filterLabel": "LUTファイル",
@@ -2402,9 +2430,13 @@
       "importFailed": "LUTのインポートに失敗しました",
       "intensity": "適用度",
       "label": "LUT",
+      "moveDown": "Move LUT Down",
+      "moveUp": "Move LUT Up",
+      "removeLayer": "Remove LUT Layer",
       "removeLut": "LUTを削除",
       "select": "選択",
       "selectLutFile": "LUTファイルを選択",
+      "toggleLayer": "Toggle LUT Layer",
       "unsupportedFormat": "未対応のファイル形式が検出されました: .{{ext}}"
     },
     "slider": {

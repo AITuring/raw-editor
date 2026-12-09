@@ -40,7 +40,12 @@ interface EditorState {
   isColorSamplerActive: boolean;
   cursorColorSample: ColorSample | null;
   pinnedColorSamplers: PinnedColorSampler[];
-  maskOverlayColor: 'red' | 'green' | 'white' | 'black';
+  maskOverlayColor: 'red' | 'green' | 'blue' | 'white' | 'black';
+  maskOverlayMode: 'color' | 'whiteOnBlack' | 'blackOnWhite';
+  visualizeSpots: boolean;
+  visualizeSpotsThreshold: number;
+  showDepthMapOverlay: boolean;
+  isLensBlurFocusPickActive: boolean;
   snapshots: Array<{
     id: string;
     name: string;
@@ -130,6 +135,11 @@ export const useEditorStore = create<EditorState>((set) => ({
   cursorColorSample: null,
   pinnedColorSamplers: [],
   maskOverlayColor: 'red',
+  maskOverlayMode: 'color',
+  visualizeSpots: false,
+  visualizeSpotsThreshold: 50,
+  showDepthMapOverlay: false,
+  isLensBlurFocusPickActive: false,
   snapshots: [],
   activeSnapshotId: null,
 

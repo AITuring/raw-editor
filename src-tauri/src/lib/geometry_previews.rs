@@ -153,8 +153,7 @@ pub(super) async fn generate_uncropped_preview(
         let tm_override = resolve_tonemapper_override_from_handle(&app_handle, is_raw);
         let uncropped_adjustments =
             get_all_adjustments_from_json(&adjustments_clone, is_raw, tm_override);
-        let lut_path = adjustments_clone["lutPath"].as_str();
-        let lut = lut_path.and_then(|p| lut_processing::get_or_load_lut(&state, p).ok());
+        let lut = lut_processing::resolve_lut_for_adjustments(&state, &adjustments_clone);
 
         let processed_image = process_and_get_dynamic_image(
             &context,
@@ -439,8 +438,7 @@ pub(super) async fn preview_geometry_transform(
             let tm_override = resolve_tonemapper_override_from_handle(&app_handle, is_raw);
             let all_adjustments =
                 get_all_adjustments_from_json(&temp_adjustments, is_raw, tm_override);
-            let lut_path = temp_adjustments["lutPath"].as_str();
-            let lut = lut_path.and_then(|p| lut_processing::get_or_load_lut(&state, p).ok());
+            let lut = lut_processing::resolve_lut_for_adjustments(&state, &temp_adjustments);
             let processed_base = process_and_get_dynamic_image(
                 &context,
                 &state,

@@ -93,6 +93,8 @@ export enum Effect {
   LensBlurEnabled = 'lensBlurEnabled',
   LensBlurAmount = 'lensBlurAmount',
   lensBlurDiffusion = 'lensBlurDiffusion',
+  LensBlurCatEye = 'lensBlurCatEye',
+  LensBlurBoost = 'lensBlurBoost',
   LensBlurShape = 'lensBlurShape',
   LensBlurDepthMap = 'lensBlurDepthMap',
   LensBlurMinDepth = 'lensBlurMinDepth',

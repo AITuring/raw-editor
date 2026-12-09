@@ -376,6 +376,43 @@ export default function Controls() {
         </label>
       )}
 
+      {selectedImage &&
+        (adjustments.masks?.some((m) =>
+          m.subMasks.some((sm) => String(sm.type).startsWith('ai-')),
+        ) ||
+          (adjustments.aiPatches?.length ?? 0) > 0 ||
+          !!adjustments.lensBlurEnabled) && (
+          <div className="mx-3 mb-2 rounded-md bg-bg-secondary/60 px-2.5 py-2 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-text-secondary">
+                {t('editor.aiStatus.title')}
+              </span>
+              <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                {t('editor.aiStatus.upToDate')}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1 text-[10px] text-text-secondary">
+              {adjustments.masks?.some((m) =>
+                m.subMasks.some((sm) => String(sm.type).startsWith('ai-')),
+              ) && (
+                <span className="rounded bg-bg-tertiary px-1.5 py-0.5">
+                  {t('editor.aiStatus.aiMasks')}
+                </span>
+              )}
+              {(adjustments.aiPatches?.length ?? 0) > 0 && (
+                <span className="rounded bg-bg-tertiary px-1.5 py-0.5">
+                  {t('editor.aiStatus.aiCleanup')}
+                </span>
+              )}
+              {adjustments.lensBlurEnabled && (
+                <span className="rounded bg-bg-tertiary px-1.5 py-0.5">
+                  {t('editor.aiStatus.lensBlurDepth')}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
       {selectedImage && (
         <div className="mx-3 mb-2 rounded-md border border-border-primary bg-bg-secondary/60 px-2.5 py-2">
           <div className="flex items-center justify-between gap-2">

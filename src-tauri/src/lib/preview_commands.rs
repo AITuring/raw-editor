@@ -189,8 +189,7 @@ pub(super) fn generate_preset_preview(
 
     let tm_override = resolve_tonemapper_override_from_handle(&app_handle, is_raw);
     let all_adjustments = get_all_adjustments_from_json(&js_adjustments, is_raw, tm_override);
-    let lut_path = js_adjustments["lutPath"].as_str();
-    let lut = lut_path.and_then(|p| lut_processing::get_or_load_lut(&state, p).ok());
+    let lut = lut_processing::resolve_lut_for_adjustments(&state, &js_adjustments);
 
     let processed_image = process_and_get_dynamic_image(
         &context,
@@ -285,8 +284,7 @@ pub(super) async fn generate_preview_for_path(
 
         let tm_override = resolve_tonemapper_override(&settings, is_raw);
         let all_adjustments = get_all_adjustments_from_json(&js_adjustments, is_raw, tm_override);
-        let lut_path = js_adjustments["lutPath"].as_str();
-        let lut = lut_path.and_then(|p| lut_processing::get_or_load_lut(&state, p).ok());
+        let lut = lut_processing::resolve_lut_for_adjustments(&state, &js_adjustments);
         let unique_hash = calculate_full_job_hash(&source_path_str, &js_adjustments);
 
         let final_image = process_and_get_dynamic_image(

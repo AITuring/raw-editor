@@ -192,10 +192,13 @@
       "grain": "그레인",
       "halation": "헐레이션",
       "lensBlur": "렌즈 블러",
+      "lensBlurBoost": "Bokeh Boost",
+      "lensBlurCatEye": "Cat Eye",
       "lensDiffusion": "확산",
       "lightFlares": "빛 번짐",
       "lut": "LUT",
       "midpoint": "중간점",
+      "pickFocusPoint": "Pick Focus Point",
       "roughness": "거칠기",
       "roundness": "둥글기",
       "size": "크기",
@@ -206,7 +209,8 @@
         "colorPriority": "Color Priority",
         "highlightPriority": "Highlight Priority",
         "paintOverlay": "Paint Overlay"
-      }
+      },
+      "visualizeDepth": "Visualize Depth"
     },
     "optics": {
       "autoDetect": "자동 감지",
@@ -561,7 +565,16 @@
         "removeLineDesc": "선의 전체 너비를 덮도록 칠하면 주변 배경과 자연스럽게 어우러집니다.",
         "selectionPropertiesTitle": "선택 영역 속성",
         "useBasicInpaint": "기본 인페인팅 사용"
-      }
+      },
+      "visualizeSpots": "Visualize Spots",
+      "visualizeSpotsThreshold": "Threshold"
+    },
+    "aiStatus": {
+      "aiCleanup": "AI Cleanup",
+      "aiMasks": "AI Masks",
+      "lensBlurDepth": "Lens Blur Depth",
+      "title": "AI Edit Status",
+      "upToDate": "Up to date"
     },
     "colorSampler": {
       "clearAll": "Clear All",
@@ -697,6 +710,8 @@
         "transform": "원근 및 키스톤 보정",
         "unconstrainAspect": "종횡비 제한 해제"
       },
+      "trimTransparent": "Trim",
+      "trimTransparentTooltip": "Automatically trim blank edges from rotation or geometry warp",
       "upright": {
         "guidedTooltip": "수평 또는 수직이어야 하는 선을 2~4개 그리세요"
       },
@@ -758,6 +773,18 @@
       "maskAdjustmentsTitle": "마스크 조정",
       "maskingTitle": "마스킹",
       "masksTitle": "마스크",
+      "overlayColors": {
+        "blue": "Blue Overlay",
+        "green": "Green Overlay",
+        "red": "Red Overlay",
+        "white": "White Overlay"
+      },
+      "overlayModeLabel": "Overlay",
+      "overlayModes": {
+        "blackOnWhite": "Black on White",
+        "color": "Color",
+        "whiteOnBlack": "White on Black"
+      },
       "params": {
         "feather": "페더",
         "globalFeather": "전체 페더",
@@ -2395,6 +2422,7 @@
       "selectImageFile": "이미지 파일 선택"
     },
     "lut": {
+      "addLayer": "Add LUT Layer ({{current}}/3)",
       "clearLut": "LUT 지우기",
       "empty": "아직 LUT가 없습니다 — 가져오기를 수행하세요",
       "filterLabel": "LUT 파일",
@@ -2402,9 +2430,13 @@
       "importFailed": "LUT 가져오기 실패",
       "intensity": "강도",
       "label": "LUT",
+      "moveDown": "Move LUT Down",
+      "moveUp": "Move LUT Up",
+      "removeLayer": "Remove LUT Layer",
       "removeLut": "LUT 제거",
       "select": "선택",
       "selectLutFile": "LUT 파일 선택",
+      "toggleLayer": "Toggle LUT Layer",
       "unsupportedFormat": "지원되지 않는 파일 형식이 감지되었습니다: .{{ext}}"
     },
     "slider": {

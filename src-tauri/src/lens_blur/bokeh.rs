@@ -133,11 +133,12 @@ pub(super) fn blur_layer_bokeh(
     ext: usize,
     radius: f32,
     diffusion: f32,
+    cat_eye_amount: f32,
 ) -> Vec<f32> {
     let mut out = vec![0.0f32; ww * wh * 4];
     let inv_ww = 1.0 / ww as f32;
     let inv_wh = 1.0 / wh as f32;
-    let cat_eye = 0.38f32 * (1.0 - 0.7 * diffusion);
+    let cat_eye = (cat_eye_amount.clamp(0.0, 1.0) * 0.76) * (1.0 - 0.7 * diffusion);
     let use_cat = cat_eye > 0.02;
 
     out.par_chunks_exact_mut(ww * 4)
