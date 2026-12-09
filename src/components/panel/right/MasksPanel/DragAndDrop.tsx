@@ -80,13 +80,12 @@ export function DraggableGridItem({ maskType, onClick, onRightClick, isDraggable
         if (event.button !== 2) return;
         onRightClick(event);
       }}
-      className={`bg-surface text-text-primary rounded-lg p-2 flex flex-col items-center justify-center gap-2 aspect-square transition-colors focus-visible:outline focus-visible:outline-accent
-                ${maskType.disabled ? 'opacity-50 cursor-not-allowed' : 'hover:bg-card-active active:bg-accent/20'} ${isDragging ? 'opacity-50' : ''}`}
+      className={`develop-creation-button${isDragging ? ' is-dragging' : ''}`}
       data-tooltip={tooltip}
       whileTap={{ scale: 0.98 }}
       transition={{ type: 'spring', stiffness: 400, damping: 17 }}
     >
-      <maskType.icon size={24} />{' '}
+      <maskType.icon aria-hidden="true" size={16} strokeWidth={1.8} />
       <Text as="span" variant={TextVariants.small} color={TextColors.primary}>
         {getMaskTypeName(maskType)}
       </Text>

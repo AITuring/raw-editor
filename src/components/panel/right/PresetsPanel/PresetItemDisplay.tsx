@@ -1,10 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Layers, Crop, Wrench, Palette, ImageOff } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { Loader2, Layers, Crop, Wrench, ImageOff } from 'lucide-react';
 import Text from '../../../ui/Text';
-import Slider from '../../../ui/Slider';
-import { TextColors, TextVariants, TextWeights } from '../../../../types/typography';
+import { TextColors, TextWeights } from '../../../../types/typography';
 import { ADJUSTMENT_GROUPS } from '../../../../utils/adjustments';
 import { Preset } from '../../../ui/AppProperties';
 
@@ -14,9 +12,6 @@ interface PresetItemDisplayProps {
   previewUrl?: string | null;
   onApply?(): void;
   isActive?: boolean;
-  intensity?: number;
-  onIntensityChange?: (val: number) => void;
-  onDragStateChange?: (isDragging: boolean) => void;
 }
 
 interface ImageLayer {
@@ -60,9 +55,9 @@ function PreviewImage({ src, alt }: { src: string; alt: string }) {
   }, []);
 
   return (
-    <div className="absolute inset-0 w-full h-full overflow-hidden rounded-md">
+    <span className="absolute inset-0 w-full h-full overflow-hidden rounded-md">
       {layers.map((layer) => (
-        <div
+        <span
           key={layer.id}
           className="absolute inset-0 w-full h-full"
           style={{
@@ -72,9 +67,9 @@ function PreviewImage({ src, alt }: { src: string; alt: string }) {
           onTransitionEnd={() => handleTransitionEnd(layer.id)}
         >
           <img src={layer.url} alt={alt} className="w-full h-full object-cover rounded-md pointer-events-none" />
-        </div>
+        </span>
       ))}
-    </div>
+    </span>
   );
 }
 
@@ -84,9 +79,6 @@ export function PresetItemDisplay({
   isGeneratingPreviews,
   onApply,
   isActive,
-  intensity,
-  onIntensityChange,
-  onDragStateChange,
 }: PresetItemDisplayProps) {
   const { t } = useTranslation();
   const geometryKeys = ADJUSTMENT_GROUPS.geometry.flatMap((g) => g.keys);
@@ -106,98 +98,35 @@ export function PresetItemDisplay({
     return t('editor.presets.supports.label', { features: features.join(' + ') });
   }, [supportsMasks, supportsGeometry, t]);
 
+  const Row = onApply ? 'button' : 'div';
   return (
-    <div className={`flex flex-col rounded-lg p-2 ${isActive ? 'bg-accent/10' : 'bg-surface'}`}>
-      <div
-        aria-description={onApply ? previewUnavailableLabel : undefined}
-        aria-label={onApply ? preset.name : undefined}
-        aria-pressed={onApply ? Boolean(isActive) : undefined}
-        className="flex min-w-0 items-center gap-3 rounded-md focus-visible:outline focus-visible:outline-accent"
-        onClick={onApply}
-        onKeyDown={
-          onApply
-            ? (event) => {
-                if (event.key !== 'Enter' && event.key !== ' ') return;
-                event.preventDefault();
-                event.stopPropagation();
-                onApply();
-              }
-            : undefined
-        }
-        role={onApply ? 'button' : undefined}
-        tabIndex={onApply ? 0 : undefined}
-      >
-        <div
-          className="w-20 h-14 bg-bg-tertiary rounded-md flex items-center justify-center shrink-0 relative overflow-hidden"
-          data-tooltip={previewUnavailableLabel ?? tooltipContent}
-        >
-          {previewUrl ? (
-            <PreviewImage src={previewUrl} alt="" />
-          ) : previewUrl === undefined && isGeneratingPreviews ? (
-            <Loader2 aria-hidden="true" size={20} className="animate-spin text-status-info" />
-          ) : (
-            <ImageOff aria-label={t('library.items.thumbnailError')} size={18} className="text-text-secondary" />
-          )}
-
-          {(supportsMasks || supportsGeometry) && (
-            <>
-              <div className="absolute top-0 right-0 w-1/2 h-1/2 bg-linear-to-bl from-black/30 via-black/0 to-transparent pointer-events-none z-0" />
-
-              <div className="absolute top-1 right-1 bg-primary rounded-full px-1.5 py-0.5 flex items-center gap-1.5 backdrop-blur-xs shadow-xs z-10 pointer-events-none">
-                {supportsMasks && <Layers size={11} className="text-white" />}
-                {supportsGeometry && <Crop size={11} className="text-white" />}
-              </div>
-            </>
-          )}
-        </div>
-
-        <div className="grow min-w-0 flex flex-col justify-center">
-          <Text color={TextColors.primary} weight={TextWeights.medium} className="truncate">
-            {preset.name}
-          </Text>
-          <div className="flex items-center gap-1.5 mt-0.5">
-            {isTool ? (
-              <Wrench size={12} className="text-text-secondary" />
-            ) : (
-              <Palette size={12} className="text-text-secondary" />
-            )}
-            <Text
-              variant={TextVariants.small}
-              color={TextColors.secondary}
-              className="text-[10px] uppercase tracking-wider"
-            >
-              {isTool ? t('editor.presets.types.tool') : t('editor.presets.types.style')}
-            </Text>
-          </div>
-        </div>
-      </div>
-
-      <AnimatePresence initial={false}>
-        {isActive && onIntensityChange && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.25, ease: 'easeInOut' }}
-            className="w-full cursor-auto overflow-hidden"
-            onClick={(e: any) => e.stopPropagation()}
-            onPointerDown={(e: any) => e.stopPropagation()}
-          >
-            <div className="mt-3 px-1 pb-1">
-              <Slider
-                min={0}
-                max={200}
-                defaultValue={100}
-                value={intensity ?? 100}
-                onChange={(e: any) => onIntensityChange(Number(e.target.value))}
-                onDragStateChange={onDragStateChange}
-                label={t('editor.presets.amount')}
-                step={1}
-              />
-            </div>
-          </motion.div>
+    <Row
+      aria-description={onApply ? previewUnavailableLabel : undefined}
+      aria-label={onApply ? preset.name : undefined}
+      aria-pressed={onApply ? Boolean(isActive) : undefined}
+      className={`develop-preset-row${isActive ? ' is-active' : ''}`}
+      onClick={onApply}
+      type={onApply ? 'button' : undefined}
+    >
+      <span className="develop-preset-thumbnail" data-tooltip={previewUnavailableLabel ?? tooltipContent}>
+        {previewUrl ? (
+          <PreviewImage src={previewUrl} alt="" />
+        ) : previewUrl === undefined && isGeneratingPreviews ? (
+          <Loader2 aria-hidden="true" size={15} className="animate-spin text-status-info" />
+        ) : (
+          <ImageOff aria-label={t('library.items.thumbnailError')} size={15} className="text-text-secondary" />
         )}
-      </AnimatePresence>
-    </div>
+      </span>
+      <Text as="span" color={TextColors.primary} weight={TextWeights.medium} className="min-w-0 flex-1 truncate text-left">
+        {preset.name}
+      </Text>
+      {(isTool || supportsMasks || supportsGeometry) && (
+        <span className="develop-preset-attributes" data-tooltip={tooltipContent ?? t('editor.presets.types.tool')}>
+          {isTool && <Wrench size={12} aria-label={t('editor.presets.types.tool')} />}
+          {supportsMasks && <Layers size={12} aria-label={t('editor.presets.supports.masks')} />}
+          {supportsGeometry && <Crop size={12} aria-label={t('editor.presets.supports.cropTransform')} />}
+        </span>
+      )}
+    </Row>
   );
 }

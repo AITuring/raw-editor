@@ -393,7 +393,10 @@ export default function AIPanel({ localCleanupOnly = false }: { localCleanupOnly
       }
     }
 
-    showContextMenu(rect.left, rect.bottom + 5, options);
+    const keyboardAnchor = event.detail === 0 && event.currentTarget instanceof HTMLButtonElement
+      ? event.currentTarget
+      : undefined;
+    showContextMenu(rect.left, rect.bottom + 5, options, keyboardAnchor);
   };
 
   const updatePatch = (id: string, data: any) =>
@@ -754,16 +757,28 @@ export default function AIPanel({ localCleanupOnly = false }: { localCleanupOnly
       <div className="ui-panel-root select-none overflow-hidden" onContextMenu={handlePanelContextMenu}>
         <div className="ui-panel-header">
           <Text variant={TextVariants.heading}>{t('editor.ai.inpaintingTitle')}</Text>
-          <button
-            aria-label={t('editor.ai.resetInpaintingTooltip')}
-            className="ui-icon-button"
-            disabled={!selectedImage?.isReady || !panelPatches.length || isGeneratingAi}
-            onClick={handleResetAllAiEdits}
-            data-tooltip={t('editor.ai.resetInpaintingTooltip')}
-            type="button"
-          >
-            <RotateCcw size={18} />
-          </button>
+          <div className="ui-panel-header-actions">
+            <button
+              aria-label={t('editor.ai.addNewEdit')}
+              className="ui-icon-button"
+              data-tooltip={t('editor.ai.addNewEdit')}
+              disabled={!selectedImage?.isReady || isGeneratingAi}
+              onClick={handleAddAiContextMenu}
+              type="button"
+            >
+              <Plus aria-hidden="true" size={16} strokeWidth={1.8} />
+            </button>
+            <button
+              aria-label={t('editor.ai.resetInpaintingTooltip')}
+              className="ui-icon-button"
+              disabled={!selectedImage?.isReady || !panelPatches.length || isGeneratingAi}
+              onClick={handleResetAllAiEdits}
+              data-tooltip={t('editor.ai.resetInpaintingTooltip')}
+              type="button"
+            >
+              <RotateCcw size={18} />
+            </button>
+          </div>
         </div>
 
         <div className="ui-panel-body flex flex-col overflow-x-hidden">
@@ -817,7 +832,7 @@ export default function AIPanel({ localCleanupOnly = false }: { localCleanupOnly
                     <Text variant={TextVariants.heading} className="mb-2 mt-6">
                       {t('editor.ai.manualCleanupTitle')}
                     </Text>
-                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,3.75rem),1fr))] gap-2 mb-6" onClick={(e) => e.stopPropagation()}>
+                    <div className="develop-creation-grid" onClick={(e) => e.stopPropagation()}>
                       {AI_MANUAL_CLEANUP_TYPES.map((maskType: MaskType) => (
                         <DraggableGridItem
                           key={maskType.type}
@@ -890,17 +905,6 @@ export default function AIPanel({ localCleanupOnly = false }: { localCleanupOnly
                       ))}
                     </AnimatePresence>
 
-                    <Text
-                      as="div"
-                      weight={TextWeights.medium}
-                      className="flex items-center gap-2 p-2 rounded-md transition-colors transition-opacity opacity-70 hover:opacity-100 hover:bg-card-active cursor-pointer hover:text-text-primary"
-                      onClick={(e) => handleAddAiContextMenu(e, null)}
-                    >
-                      <div className="p-0.5">
-                        <Plus size={18} />
-                      </div>
-                      <span>{t('editor.ai.addNewEdit')}</span>
-                    </Text>
                   </AiListRoot>
                 )}
               </AnimatePresence>

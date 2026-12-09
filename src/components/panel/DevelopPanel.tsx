@@ -1,5 +1,6 @@
+import { useId } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Crop, Eraser, Info, Layers, SlidersHorizontal, Sun, SwatchBook, type LucideIcon } from 'lucide-react';
+import { Crop, Eraser, Info, Layers, PanelRightClose, PanelRightOpen, SlidersHorizontal, Sun, SwatchBook, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 
@@ -12,8 +13,10 @@ interface DevelopPanelProps {
   activePanel: Panel | null;
   isResizing: boolean;
   onPanelSelect(panel: Panel): void;
+  onTogglePanel?(): void;
   onWidthChange(event: React.PointerEvent<HTMLDivElement>): void;
   renderPanel(panel: Panel): React.ReactNode;
+  stacked?: boolean;
   width: number;
 }
 
@@ -69,11 +72,14 @@ export default function DevelopPanel({
   activePanel,
   isResizing,
   onPanelSelect,
+  onTogglePanel,
   onWidthChange,
   renderPanel,
+  stacked = false,
   width,
 }: DevelopPanelProps) {
   const { t } = useTranslation();
+  const panelContentId = useId();
   const isFullScreen = useUIStore((state) => state.isFullScreen);
   const isInstantTransition = useUIStore((state) => state.isInstantTransition);
   const isImageReady = useEditorStore((state) => state.selectedImage?.isReady ?? false);
@@ -84,6 +90,8 @@ export default function DevelopPanel({
       ? (activePanel ?? Panel.Adjustments)
       : Panel.Adjustments;
   const showsHistogram = renderedPanel !== Panel.Metadata;
+  const panelToggleLabel = t(isCollapsed ? 'editor.toolbar.expandPanel' : 'editor.toolbar.collapsePanel');
+  const PanelToggleIcon = isCollapsed ? PanelRightOpen : PanelRightClose;
   const animatePanel = !isInstantTransition && !isResizing && !prefersReducedMotion;
 
   return (
@@ -92,17 +100,21 @@ export default function DevelopPanel({
       className={clsx(
         'develop-panel-shell',
         isCollapsed && 'is-collapsed',
+        stacked && 'is-stacked',
         isFullScreen && 'is-hidden',
         animatePanel && 'is-animated',
       )}
       inert={isFullScreen}
-      style={{ width: isFullScreen ? 0 : isCollapsed ? undefined : width }}
+      style={{ width: stacked ? undefined : isFullScreen ? 0 : isCollapsed ? undefined : width }}
     >
-      <div aria-hidden="true" className="develop-panel-resizer" onPointerDown={onWidthChange} />
+      {!stacked && <div aria-hidden="true" className="develop-panel-resizer" onPointerDown={onWidthChange} />}
 
-      <div className="develop-panel-content" inert={isCollapsed}>
+      <div className="develop-panel-content" id={panelContentId} inert={isCollapsed}>
         <div hidden={!showsHistogram}>
-          <DevelopHistogram />
+          <DevelopHistogram
+            compact={renderedPanel !== Panel.Adjustments || stacked}
+            showSampler={renderedPanel === Panel.Adjustments}
+          />
         </div>
         <div className="relative min-h-0 flex-1 overflow-hidden">
           <motion.div
@@ -132,6 +144,8 @@ export default function DevelopPanel({
         ))}
         <div className="develop-tool-group develop-tool-group-secondary">
           <DevelopToolButton activePanel={renderedPanel} definition={INFO_TOOL} onSelect={onPanelSelect} />
+        </div>
+        <div className="develop-tool-group develop-tool-group-utilities">
           <button
             aria-label={t('brightnessTool.open')}
             className="develop-tool-button"
@@ -141,8 +155,21 @@ export default function DevelopPanel({
             type="button"
           >
             <Sun aria-hidden="true" size={17} strokeWidth={1.7} />
-            <span className="develop-tool-label">{t('brightnessTool.adjustment')}</span>
+            <span className="develop-tool-label">{t('brightnessTool.railLabel')}</span>
           </button>
+          {onTogglePanel && (
+            <button
+              aria-controls={panelContentId}
+              aria-expanded={!isCollapsed}
+              aria-label={panelToggleLabel}
+              className="develop-tool-button develop-tool-panel-toggle"
+              data-tooltip={panelToggleLabel}
+              onClick={onTogglePanel}
+              type="button"
+            >
+              <PanelToggleIcon aria-hidden="true" size={16} strokeWidth={1.7} />
+            </button>
+          )}
         </div>
       </nav>
     </aside>

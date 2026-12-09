@@ -23,6 +23,7 @@ import ConfigurePresetModal from '../../modals/ConfigurePresetModal';
 import CreateFolderModal from '../../modals/CreateFolderModal';
 import RenameFolderModal from '../../modals/RenameFolderModal';
 import Text from '../../ui/Text';
+import Slider from '../../ui/Slider';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
 import { Adjustments, INITIAL_ADJUSTMENTS } from '../../../utils/adjustments';
 import { Invokes, OPTION_SEPARATOR, Preset } from '../../ui/AppProperties';
@@ -180,6 +181,8 @@ export default function PresetsPanel() {
     });
     return map;
   }, [presets]);
+
+  const activePreset: Preset | undefined = activePresetId ? allItemsMap.get(activePresetId)?.data : undefined;
 
   const itemParentMap = useMemo(() => {
     const map = new Map();
@@ -826,9 +829,6 @@ export default function PresetsPanel() {
                                   preset={preset}
                                   previewUrl={previews[preset.id]}
                                   isActive={preset.id === activePresetId}
-                                  intensity={preset.id === activePresetId ? presetIntensity : 100}
-                                  onIntensityChange={(val) => handleIntensityChange(preset, val)}
-                                  onDragStateChange={handleDragStateChange}
                                 />
                               </motion.div>
                             ))}
@@ -857,8 +857,6 @@ export default function PresetsPanel() {
                         preset={item.preset}
                         previewUrl={item.preset?.id ? previews[item.preset.id] : undefined}
                         isActive={item.preset?.id === activePresetId}
-                        intensity={item.preset?.id === activePresetId ? presetIntensity : 100}
-                        onIntensityChange={(val) => handleIntensityChange(item.preset as Preset, val)}
                       />
                     </motion.div>
                   ))}
@@ -866,6 +864,22 @@ export default function PresetsPanel() {
             </>
           )}
         </RootDroppableArea>
+
+        {activePreset && canGeneratePreviews && (
+          <div className="develop-preset-amount">
+            <Text as="div" className="truncate" variant={TextVariants.label}>{activePreset.name}</Text>
+            <Slider
+              defaultValue={100}
+              label={t('editor.presets.amount')}
+              max={200}
+              min={0}
+              onChange={(event) => handleIntensityChange(activePreset, Number(event.target.value))}
+              onDragStateChange={handleDragStateChange}
+              step={1}
+              value={presetIntensity}
+            />
+          </div>
+        )}
 
         <ConfigurePresetModal
           isOpen={configureModalState.isOpen}

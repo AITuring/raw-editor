@@ -517,6 +517,9 @@ export default function BottomBar({
       <span className="editor-status-selection-label" aria-live="polite" data-tooltip={selectionLabel}>
         {selectionLabel}
       </span>
+      <span aria-hidden="true" className="editor-status-selection-compact" data-tooltip={selectionLabel}>
+        {numSelected}/{total}
+      </span>
     </div>
   );
 

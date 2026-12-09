@@ -22,9 +22,6 @@ interface DraggablePresetItemProps {
   preset: any;
   previewUrl?: string | null;
   isActive?: boolean;
-  intensity?: number;
-  onIntensityChange?: (val: number) => void;
-  onDragStateChange?: (isDragging: boolean) => void;
 }
 
 interface FolderProps {
@@ -54,9 +51,6 @@ export function DraggablePresetItem({
   previewUrl,
   isGeneratingPreviews,
   isActive,
-  intensity,
-  onIntensityChange,
-  onDragStateChange,
 }: DraggablePresetItemProps) {
   const {
     listeners,
@@ -102,9 +96,6 @@ export function DraggablePresetItem({
           onApply={() => onApply(preset)}
           isGeneratingPreviews={isGeneratingPreviews}
           isActive={isActive}
-          intensity={intensity}
-          onIntensityChange={onIntensityChange}
-          onDragStateChange={onDragStateChange}
         />
       </motion.div>
     </div>
@@ -204,7 +195,7 @@ export function RootDroppableArea({
 
   return (
     <div
-      className={`ui-panel-body space-y-2 transition-colors ${isOver ? 'bg-surface-hover' : ''}`}
+      className={`ui-panel-body develop-preset-list transition-colors ${isOver ? 'bg-surface-hover' : ''}`}
       onContextMenu={onContextMenu}
       ref={setNodeRef}
     >

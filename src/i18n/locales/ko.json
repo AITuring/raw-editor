@@ -248,6 +248,7 @@
     "adaptive": "적응형 보정",
     "adjustment": "Brightness adjustment",
     "back": "Back to library",
+    "backToEditor": "편집기로 돌아가기",
     "bright": "Bright",
     "candidateLabel": "#{{id}} · Δ {{delta}} log₂ · 점수 {{score}}",
     "changeImage": "Change image",
@@ -280,6 +281,7 @@
     "original": "Original average",
     "preview": "Brightness adjustment preview",
     "protectRegion": "이 영역을 자동 조정에서 보호",
+    "railLabel": "영역 밝기",
     "range": "Region range",
     "rangeMax": "+100",
     "rangeMin": "−100",
@@ -598,7 +600,7 @@
     },
     "colorSampler": {
       "clearAll": "Clear All",
-      "label": "Sampler",
+      "label": "색상 값",
       "pinsTitle": "Color Samplers",
       "removePin": "Remove sampler",
       "toggleTooltip": "Toggle Color Sampler (click image to pin up to 9 points)"
@@ -957,6 +959,8 @@
       }
     },
     "toolbar": {
+      "collapsePanel": "편집 패널 접기",
+      "expandPanel": "편집 패널 펼치기",
       "switchToVariant": "Switch to {{label}}",
       "tools": "편집 도구",
       "tooltips": {

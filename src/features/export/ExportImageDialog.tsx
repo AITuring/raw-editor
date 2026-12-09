@@ -33,10 +33,7 @@ interface ExportImageDialogProps {
 const fieldClassName =
   'h-8 w-full rounded-md border border-border-color bg-bg-primary/55 px-2.5 text-xs text-text-primary outline-none transition-colors placeholder:text-text-secondary/55 focus:border-accent focus:ring-1 focus:ring-accent/30 disabled:opacity-50';
 
-const selectFieldClassName =
-  'h-8 w-full rounded-md border border-border-color bg-bg-primary/55 text-xs text-text-primary outline-none transition-colors focus:border-accent focus:ring-1 focus:ring-accent/30 disabled:opacity-50 ui-native-select';
-
-const sectionClassName = 'rounded-lg border border-border-color bg-bg-primary/26 p-3';
+const sectionClassName = 'border-b border-border-color/70 pb-3';
 
 const formatMetadataKey = (key: string): string =>
   key
@@ -77,26 +74,30 @@ function NumberField({
   };
 
   return (
-    <label className="grid grid-cols-[4rem_minmax(0,1fr)_2.5rem] items-center gap-2 text-xs text-text-secondary">
+    <label className="grid min-w-0 gap-1 text-xs text-text-secondary">
       <span>{label}</span>
-      <input
-        className={fieldClassName}
-        data-export-dimension
-        inputMode="numeric"
-        min={1}
-        onBlur={commitValue}
-        onChange={(event) => setDraftValue(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter' && event.key !== 'Escape') return;
-          event.preventDefault();
-          event.stopPropagation();
-          discardOnBlur.current = event.key === 'Escape';
-          event.currentTarget.blur();
-        }}
-        type="number"
-        value={draftValue}
-      />
-      <span className="text-[11px]">{suffix}</span>
+      <span className="relative min-w-0">
+        <input
+          className={`${fieldClassName} pr-7 tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+          data-export-dimension
+          inputMode="numeric"
+          min={1}
+          onBlur={commitValue}
+          onChange={(event) => setDraftValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            discardOnBlur.current = event.key === 'Escape';
+            event.currentTarget.blur();
+          }}
+          type="number"
+          value={draftValue}
+        />
+        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-[10px]">
+          {suffix}
+        </span>
+      </span>
     </label>
   );
 }
@@ -206,7 +207,7 @@ function ExportImageDialogContent({
       }
       if (event.key !== 'Tab') return;
       const focusable = Array.from(
-        dialogRef.current?.querySelectorAll<HTMLElement>('button, input, select, textarea, [tabindex]') ?? [],
+        dialogRef.current?.querySelectorAll<HTMLElement>('button, input, select, summary, textarea, [tabindex]') ?? [],
       ).filter((control) => !control.matches(':disabled, [tabindex="-1"]') && control.getClientRects().length > 0);
       if (focusable.length === 0) {
         event.preventDefault();
@@ -227,8 +228,6 @@ function ExportImageDialogContent({
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isExporting, onClose]);
-
-  const sourcePixels = source.width * source.height;
 
   const updateSettings = (patch: Partial<ExportDialogSettings>) =>
     setSettings((current) => ({ ...current, ...patch }));
@@ -310,8 +309,6 @@ function ExportImageDialogContent({
   if (settings.metadataMode === 'all') {
     copyrightFields.push({ field: 'description', label: t('export.exportDialog.description'), maxLength: 2_048 });
   }
-  const outputPixels = settings.resizeWidth * settings.resizeHeight;
-  const pixelRatio = sourcePixels > 0 ? outputPixels / sourcePixels : 1;
   const supports16Bit = supports16BitExport(settings.format);
   const metadataEntries = buildExportMetadataEntries(metadata, settings);
   const estimatedFileSizes = Object.fromEntries(
@@ -377,7 +374,7 @@ function ExportImageDialogContent({
           </button>
         </header>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(6rem,2fr)_minmax(0,3fr)] lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-1">
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[clamp(5rem,22dvh,11rem)_minmax(0,1fr)] min-[900px]:grid-cols-[minmax(0,1fr)_22rem] min-[900px]:grid-rows-1">
           <section className="relative min-h-0 overflow-hidden bg-bg-primary/80">
             <ZoomableImagePreview
               alt={source.fileName}
@@ -397,7 +394,7 @@ function ExportImageDialogContent({
             </div>
           </section>
 
-          <aside className="min-h-0 overflow-y-auto border-t border-border-color bg-surface p-3 custom-scrollbar lg:border-l lg:border-t-0">
+          <aside className="min-h-0 overflow-y-auto border-t border-border-color bg-surface p-3 custom-scrollbar min-[900px]:border-l min-[900px]:border-t-0">
             <fieldset className="min-w-0 space-y-3 disabled:opacity-70" disabled={isExporting}>
               <section className={sectionClassName}>
                 <h3 className="mb-2 text-xs font-semibold text-text-primary">{t('export.sections.fileSettings')}</h3>
@@ -412,7 +409,7 @@ function ExportImageDialogContent({
                       aria-label={`${format.label}, ${t('export.status.estimatedSize', {
                         size: formatEstimatedBytes(estimatedFileSizes[format.id]),
                       })}`}
-                      className={`ui-surface-button flex min-h-12 flex-col items-center justify-center rounded-md px-1 py-1.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
+                      className={`ui-surface-button flex min-h-10 flex-col items-center justify-center rounded-md px-1 py-1.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
                         settings.format === format.id
                           ? 'bg-accent/13 text-text-primary'
                           : 'bg-bg-primary/45 text-text-secondary hover:bg-card-active hover:text-text-primary'
@@ -433,8 +430,38 @@ function ExportImageDialogContent({
                     </button>
                   ))}
                 </div>
+              </section>
+
+              <section className={sectionClassName}>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-text-primary">{t('export.sections.imageSizing')}</h3>
+                  <Link2 aria-hidden="true" className="text-text-secondary" size={14} />
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <NumberField
+                    label={t('export.exportDialog.width')}
+                    onChange={updateWidth}
+                    suffix="px"
+                    value={settings.resizeWidth}
+                  />
+                  <NumberField
+                    label={t('export.exportDialog.height')}
+                    onChange={updateHeight}
+                    suffix="px"
+                    value={settings.resizeHeight}
+                  />
+                  <NumberField
+                    label={t('export.exportDialog.scale')}
+                    onChange={updatePercent}
+                    suffix="%"
+                    value={settings.resizePercent}
+                  />
+                </div>
+              </section>
+
+              <section className={sectionClassName}>
                 {settings.format === 'jpeg' && (
-                  <label className="mt-3 block text-xs text-text-secondary">
+                  <label className="block text-xs text-text-secondary">
                     <span className="mb-1.5 flex items-center justify-between">
                       {t('export.file.quality')}
                       <strong className="font-medium text-text-primary">{settings.jpegQuality}</strong>
@@ -489,165 +516,134 @@ function ExportImageDialogContent({
                 </div>
               </section>
 
-              <section className={sectionClassName}>
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold text-text-primary">{t('export.sections.imageSizing')}</h3>
-                  <span className="text-[10px] text-text-secondary">
-                    {pixelRatio >= 1 ? `${pixelRatio.toFixed(2)}×` : `${Math.round(pixelRatio * 100)}%`}{' '}
-                    {t('export.exportDialog.pixels')}
+              <details className="group/export-advanced">
+                <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 rounded px-1 text-xs font-medium text-text-primary focus-visible:outline focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+                  <span>{t('export.sections.advanced')}</span>
+                  <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-text-secondary">
+                    <span className="truncate">{metadataModeOptions.find((option) => option.id === settings.metadataMode)?.label}</span>
+                    <ChevronDown aria-hidden="true" className="shrink-0 group-open/export-advanced:rotate-180" size={14} />
                   </span>
-                </div>
-                <div className="relative space-y-2">
-                  <NumberField
-                    label={t('export.exportDialog.width')}
-                    onChange={updateWidth}
-                    suffix="px"
-                    value={settings.resizeWidth}
-                  />
-                  <div className="pointer-events-none absolute right-[2.8rem] top-[1.75rem] flex h-5 w-5 items-center justify-center rounded-full border border-border-color bg-surface text-text-secondary">
-                    <Link2 aria-hidden="true" size={11} />
-                  </div>
-                  <NumberField
-                    label={t('export.exportDialog.height')}
-                    onChange={updateHeight}
-                    suffix="px"
-                    value={settings.resizeHeight}
-                  />
-                  <NumberField
-                    label={t('export.exportDialog.scale')}
-                    onChange={updatePercent}
-                    suffix="%"
-                    value={settings.resizePercent}
-                  />
-                  <label className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-2 text-xs text-text-secondary">
-                    <span>{t('export.exportDialog.resample')}</span>
-                    <span className="relative">
-                      <select className={`${selectFieldClassName} appearance-none`} disabled value="lanczos3">
-                        <option value="lanczos3">{t('export.exportDialog.resampleLanczos')}</option>
-                      </select>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className="pointer-events-none absolute right-4 top-2.5"
-                        size={14}
+                </summary>
+                <div className="space-y-3 pt-2">
+                  <section className={sectionClassName}>
+                    <h3 className="mb-2 text-xs font-semibold text-text-primary">{t('export.sections.metadata')}</h3>
+                    <div aria-label={t('export.sections.metadata')} className="grid gap-1.5" role="radiogroup">
+                      {metadataModeOptions.map((option) => (
+                        <MetadataModeButton
+                          checked={settings.metadataMode === option.id}
+                          key={option.id}
+                          label={option.label}
+                          onClick={() => updateSettings({ metadataMode: option.id })}
+                        />
+                      ))}
+                    </div>
+                    {settings.metadataMode === 'all' && (
+                      <Switch
+                        checked={settings.stripGps}
+                        className="mt-3"
+                        id="export-dialog-strip-gps"
+                        label={t('export.metadata.removeGps')}
+                        onChange={(stripGps) => updateSettings({ stripGps })}
                       />
-                    </span>
-                  </label>
-                </div>
-              </section>
-
-              <section className={sectionClassName}>
-                <h3 className="mb-2 text-xs font-semibold text-text-primary">{t('export.sections.metadata')}</h3>
-                <div aria-label={t('export.sections.metadata')} className="grid gap-1.5" role="radiogroup">
-                  {metadataModeOptions.map((option) => (
-                    <MetadataModeButton
-                      checked={settings.metadataMode === option.id}
-                      key={option.id}
-                      label={option.label}
-                      onClick={() => updateSettings({ metadataMode: option.id })}
-                    />
-                  ))}
-                </div>
-                {settings.metadataMode === 'all' && (
-                  <Switch
-                    checked={settings.stripGps}
-                    className="mt-3"
-                    id="export-dialog-strip-gps"
-                    label={t('export.metadata.removeGps')}
-                    onChange={(stripGps) => updateSettings({ stripGps })}
-                  />
-                )}
-                <div className="mt-3 border-t border-border-color/75 pt-1.5">
-                  <button
-                    aria-controls="export-dialog-metadata-details"
-                    aria-expanded={isMetadataExpanded}
-                    className="flex min-h-8 w-full items-center justify-between gap-3 rounded-md px-1.5 text-left text-xs text-text-secondary transition-colors hover:bg-card-active hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-                    onClick={() => setIsMetadataExpanded((expanded) => !expanded)}
-                    type="button"
-                  >
-                    <span className="font-medium">{t('editor.metadata.extendedExif.title')}</span>
-                    <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
-                      <span>{metadataEntries.length}</span>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className={`transition-transform duration-150 motion-reduce:transition-none ${
-                          isMetadataExpanded ? 'rotate-180' : ''
-                        }`}
-                        size={14}
-                      />
-                    </span>
-                  </button>
-                  {isMetadataExpanded && (
-                    <div className="pt-1.5" id="export-dialog-metadata-details">
-                      {metadataEntries.length > 0 ? (
-                        <dl className="max-h-52 overflow-y-auto rounded-md bg-bg-primary/32 px-2 custom-scrollbar">
-                          {metadataEntries.map((entry) => (
-                            <div
-                              className="grid grid-cols-[minmax(5.75rem,0.8fr)_minmax(0,1.2fr)] gap-3 border-b border-border-color/55 py-2 last:border-b-0"
-                              key={entry.key}
-                            >
-                              <dt className="break-words text-[10px] font-medium leading-4 text-text-secondary">
-                                {formatMetadataKey(entry.key)}
-                              </dt>
-                              <dd className="min-w-0 whitespace-pre-wrap break-words text-[10px] leading-4 text-text-primary [overflow-wrap:anywhere]">
-                                {entry.value}
-                              </dd>
-                            </div>
-                          ))}
-                        </dl>
-                      ) : (
-                        <p className="rounded-md bg-bg-primary/32 px-2.5 py-2 text-[10px] text-text-secondary">
-                          {t('export.exportDialog.metadataNone')}
-                        </p>
+                    )}
+                    <div className="mt-3 border-t border-border-color/75 pt-1.5">
+                      <button
+                        aria-controls="export-dialog-metadata-details"
+                        aria-expanded={isMetadataExpanded}
+                        className="flex min-h-8 w-full items-center justify-between gap-3 rounded-md px-1.5 text-left text-xs text-text-secondary transition-colors hover:bg-card-active hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                        onClick={() => setIsMetadataExpanded((expanded) => !expanded)}
+                        type="button"
+                      >
+                        <span className="font-medium">{t('editor.metadata.extendedExif.title')}</span>
+                        <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
+                          <span>{metadataEntries.length}</span>
+                          <ChevronDown
+                            aria-hidden="true"
+                            className={`transition-transform duration-150 motion-reduce:transition-none ${
+                              isMetadataExpanded ? 'rotate-180' : ''
+                            }`}
+                            size={14}
+                          />
+                        </span>
+                      </button>
+                      {isMetadataExpanded && (
+                        <div className="pt-1.5" id="export-dialog-metadata-details">
+                          {metadataEntries.length > 0 ? (
+                            <dl className="max-h-52 overflow-y-auto rounded-md bg-bg-primary/32 px-2 custom-scrollbar">
+                              {metadataEntries.map((entry) => (
+                                <div
+                                  className="grid grid-cols-[minmax(5.75rem,0.8fr)_minmax(0,1.2fr)] gap-3 border-b border-border-color/55 py-2 last:border-b-0"
+                                  key={entry.key}
+                                >
+                                  <dt className="break-words text-[10px] font-medium leading-4 text-text-secondary">
+                                    {formatMetadataKey(entry.key)}
+                                  </dt>
+                                  <dd className="min-w-0 whitespace-pre-wrap break-words text-[10px] leading-4 text-text-primary [overflow-wrap:anywhere]">
+                                    {entry.value}
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
+                          ) : (
+                            <p className="rounded-md bg-bg-primary/32 px-2.5 py-2 text-[10px] text-text-secondary">
+                              {t('export.exportDialog.metadataNone')}
+                            </p>
+                          )}
+                        </div>
                       )}
                     </div>
+                  </section>
+
+                  {settings.metadataMode !== 'none' && (
+                    <section className={sectionClassName}>
+                      <h3 className="mb-2 text-xs font-semibold text-text-primary">
+                        {t('export.exportDialog.copyrightTitle')}
+                      </h3>
+                      <div className="grid gap-2">
+                        {copyrightFields.map(({ field, label, maxLength }) => (
+                          <label className="grid gap-1 text-[11px] text-text-secondary" key={field}>
+                            <span>{label}</span>
+                            {field === 'description' ? (
+                              <textarea
+                                className={`${fieldClassName} h-16 resize-y py-2`}
+                                maxLength={maxLength}
+                                onChange={(event) => updateMetadataField(field, event.target.value)}
+                                value={settings[field]}
+                              />
+                            ) : (
+                              <input
+                                className={fieldClassName}
+                                maxLength={maxLength}
+                                onChange={(event) => updateMetadataField(field, event.target.value)}
+                                type="text"
+                                value={settings[field]}
+                              />
+                            )}
+                          </label>
+                        ))}
+                      </div>
+                    </section>
                   )}
-                </div>
-              </section>
 
-              {settings.metadataMode !== 'none' && (
-                <section className={sectionClassName}>
-                  <h3 className="mb-2 text-xs font-semibold text-text-primary">
-                    {t('export.exportDialog.copyrightTitle')}
-                  </h3>
-                  <div className="grid gap-2">
-                    {copyrightFields.map(({ field, label, maxLength }) => (
-                      <label className="grid gap-1 text-[11px] text-text-secondary" key={field}>
-                        <span>{label}</span>
-                        {field === 'description' ? (
-                          <textarea
-                            className={`${fieldClassName} h-16 resize-y py-2`}
-                            maxLength={maxLength}
-                            onChange={(event) => updateMetadataField(field, event.target.value)}
-                            value={settings[field]}
-                          />
-                        ) : (
-                          <input
-                            className={fieldClassName}
-                            maxLength={maxLength}
-                            onChange={(event) => updateMetadataField(field, event.target.value)}
-                            type="text"
-                            value={settings[field]}
-                          />
-                        )}
-                      </label>
-                    ))}
+                  <section className={sectionClassName}>
+                    <h3 className="mb-2 text-xs font-semibold text-text-primary">{t('export.exportDialog.colorSpace')}</h3>
+                    <div className="mb-2 flex h-8 items-center justify-between rounded-md border border-border-color bg-bg-primary/35 px-2.5 text-xs">
+                      <span className="text-text-secondary">{t('export.exportDialog.convertTo')}</span>
+                      <strong className="font-medium text-text-primary">{t('export.exportDialog.srgb')}</strong>
+                    </div>
+                    <Switch
+                      checked={settings.embedColorProfile}
+                      id="export-dialog-embed-profile"
+                      label={t('export.exportDialog.embedProfile')}
+                      onChange={(embedColorProfile) => updateSettings({ embedColorProfile })}
+                    />
+                  </section>
+                  <div className="flex items-center justify-between gap-3 px-1 text-[11px] text-text-secondary">
+                    <span>{t('export.exportDialog.resample')}</span>
+                    <span className="text-text-primary">{t('export.exportDialog.resampleLanczos')}</span>
                   </div>
-                </section>
-              )}
-
-              <section className={sectionClassName}>
-                <h3 className="mb-2 text-xs font-semibold text-text-primary">{t('export.exportDialog.colorSpace')}</h3>
-                <div className="mb-2 flex h-8 items-center justify-between rounded-md border border-border-color bg-bg-primary/35 px-2.5 text-xs">
-                  <span className="text-text-secondary">{t('export.exportDialog.convertTo')}</span>
-                  <strong className="font-medium text-text-primary">{t('export.exportDialog.srgb')}</strong>
                 </div>
-                <Switch
-                  checked={settings.embedColorProfile}
-                  id="export-dialog-embed-profile"
-                  label={t('export.exportDialog.embedProfile')}
-                  onChange={(embedColorProfile) => updateSettings({ embedColorProfile })}
-                />
-              </section>
+              </details>
             </fieldset>
           </aside>
         </div>
@@ -659,8 +655,12 @@ function ExportImageDialogContent({
                 {error}
               </p>
             ) : (
-              <p className="text-[11px] text-text-secondary">
-                {settings.bitDepth === 16 ? t('export.exportDialog.bitDepth16') : t('export.exportDialog.bitDepth8')}
+              <p className="flex flex-wrap gap-x-2 text-[11px] text-text-secondary tabular-nums" aria-live="polite">
+                <span className="font-medium text-text-primary">
+                  {EXPORT_DIALOG_FORMATS.find((format) => format.id === settings.format)?.label}
+                </span>
+                <span>{settings.resizeWidth} × {settings.resizeHeight}</span>
+                <span>≈ {formatEstimatedBytes(estimatedFileSizes[settings.format])}</span>
               </p>
             )}
           </div>

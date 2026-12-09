@@ -1,4 +1,4 @@
-import { ChartArea, ChevronUp, Pipette, X } from 'lucide-react';
+import { ChartArea, ChevronUp, Crosshair, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -9,10 +9,13 @@ import { isCanvasToolPanel, useUIStore } from '../../store/useUIStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { DisplayMode } from '../../utils/adjustments';
 import { getClippingWarnings, toggleClippingWarning } from '../../utils/adjustments/clippingWarnings';
-import { formatExposureTime } from '../../utils/exifFormatting';
+import { formatExifAperture, formatExifFocalLength, formatExposureTime } from '../../utils/exifFormatting';
 import Waveform from './editor/Waveform';
 
-export default function DevelopHistogram() {
+export default function DevelopHistogram({ compact = false, showSampler = true }: {
+  compact?: boolean;
+  showSampler?: boolean;
+}) {
   const { t } = useTranslation();
   const isCanvasToolActive = useUIStore((state) => isCanvasToolPanel(state.activeRightPanel));
   const theme = useSettingsStore((state) => state.theme);
@@ -45,14 +48,15 @@ export default function DevelopHistogram() {
 
   const exif = selectedImage?.exif || {};
   const iso = exif.PhotographicSensitivity || exif.ISOSpeed;
-  const lens = exif.LensSpecification || exif.LensModel || (exif.FocalLength ? `${exif.FocalLength} mm` : null);
+  const lens = exif.LensModel || exif.LensSpecification || formatExifFocalLength(exif.FocalLength);
   const captureDetails = [
     { id: 'iso', value: iso && `ISO ${iso}` },
     { id: 'lens', value: lens },
-    { id: 'aperture', value: exif.FNumber || exif.ApertureValue },
+    { id: 'aperture', value: formatExifAperture(exif.FNumber) },
     { id: 'shutter', value: formatExposureTime(exif.ExposureTime) },
   ].filter(({ value }) => Boolean(value));
 
+  const showSamples = showSampler || isColorSamplerActive || pinnedColorSamplers.length > 0;
   const toggleLabel = t('editor.adjustments.tooltips.toggleAnalytics');
 
   if (!isWaveformVisible) {
@@ -70,7 +74,7 @@ export default function DevelopHistogram() {
   }
 
   return (
-    <div className={`develop-histogram${pinnedColorSamplers.length > 0 ? ' has-samples' : ''}`}>
+    <div className={`develop-histogram${compact ? ' is-compact' : ''}${pinnedColorSamplers.length > 0 ? ' has-samples' : ''}`}>
       <div className="develop-histogram-graph">
         <Waveform
           displayMode={BASIC_MODE ? DisplayMode.Histogram : activeWaveformChannel || DisplayMode.Histogram}
@@ -97,39 +101,39 @@ export default function DevelopHistogram() {
           <span className="text-fuchsia-400">{'+4 EV'}</span>
         </div>
       )}
-      <div className="develop-capture-strip">
-        {captureDetails.length > 0 ? (
-          captureDetails.map(({ id, value }) => (
+      {!compact && captureDetails.length > 0 && (
+        <div className="develop-capture-strip">
+          {captureDetails.map(({ id, value }) => (
             <span className="truncate" data-capture-detail={id} key={id} title={value}>
               {value}
             </span>
-          ))
-        ) : (
-          <span aria-hidden="true">—</span>
-        )}
-      </div>
-      <div className="flex items-center justify-between gap-1.5 px-2.5 py-1 text-[10px] font-mono text-text-secondary">
-        <span className="truncate">
-          {cursorColorSample
-            ? `R:${cursorColorSample.r} G:${cursorColorSample.g} B:${cursorColorSample.b} · L:${cursorColorSample.l} a:${cursorColorSample.a} b:${cursorColorSample.bLab}`
-            : 'R:— G:— B:—'}
-        </span>
-        <button
-          aria-pressed={isColorSamplerActive}
-          className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] transition-colors disabled:opacity-40 ${
-            isColorSamplerActive
-              ? 'bg-accent text-button-text'
-              : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
-          }`}
-          disabled={isCanvasToolActive || !selectedImage?.isReady}
-          onClick={() => setEditor((st) => ({ isColorSamplerActive: !st.isColorSamplerActive }))}
-          title={t('editor.colorSampler.toggleTooltip')}
-          type="button"
-        >
-          <Pipette aria-hidden="true" size={11} />
-          <span>{t('editor.colorSampler.label')}</span>
-        </button>
-      </div>
+          ))}
+        </div>
+      )}
+      {showSamples && (
+        <div className="develop-sampling-strip">
+          {cursorColorSample && (
+            <span className="min-w-0 truncate">
+              {`R:${cursorColorSample.r} G:${cursorColorSample.g} B:${cursorColorSample.b} · L:${cursorColorSample.l} a:${cursorColorSample.a} b:${cursorColorSample.bLab}`}
+            </span>
+          )}
+          <button
+            aria-pressed={isColorSamplerActive}
+            className={`ml-auto inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] transition-colors disabled:opacity-40 ${
+              isColorSamplerActive
+                ? 'bg-accent text-button-text'
+                : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
+            }`}
+            disabled={isCanvasToolActive || !selectedImage?.isReady}
+            onClick={() => setEditor((state) => ({ isColorSamplerActive: !state.isColorSamplerActive }))}
+            data-tooltip={t('editor.colorSampler.toggleTooltip')}
+            type="button"
+          >
+            <Crosshair aria-hidden="true" size={11} />
+            <span>{t('editor.colorSampler.label')}</span>
+          </button>
+        </div>
+      )}
       {pinnedColorSamplers.length > 0 && (
         <div className="develop-histogram-samples custom-scrollbar px-2.5 pb-1.5 flex flex-col gap-0.5 text-[10px] font-mono text-text-secondary">
           <div className="flex items-center justify-between">

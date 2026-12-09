@@ -51,6 +51,7 @@ import Button from '../ui/Button';
 import { analyzeBrightnessRegions, applyBrightnessOffsets, type BrightnessGrid } from '../../utils/brightnessMap';
 
 interface BrightnessToolViewProps {
+  returnTo: 'editor' | 'library';
   onBack(): void;
   initialImage?: {
     metadata?: Record<string, unknown> | null;
@@ -87,7 +88,7 @@ function heatColor(value: number, minimum: number, maximum: number) {
   return `hsla(${hue}, 88%, 58%, 0.32)`;
 }
 
-export default function BrightnessToolView({ onBack, initialImage }: BrightnessToolViewProps) {
+export default function BrightnessToolView({ onBack, initialImage, returnTo }: BrightnessToolViewProps) {
   const { t } = useTranslation();
   const translateRef = useRef(t);
   useEffect(() => {
@@ -709,7 +710,7 @@ export default function BrightnessToolView({ onBack, initialImage }: BrightnessT
       <header className="brightness-tool-header">
         <div className="brightness-tool-header-leading">
           <button
-            aria-label={t('brightnessTool.back', { defaultValue: '返回图库' })}
+            aria-label={t(returnTo === 'editor' ? 'brightnessTool.backToEditor' : 'brightnessTool.back')}
             className="brightness-tool-back"
             onClick={onBack}
             type="button"

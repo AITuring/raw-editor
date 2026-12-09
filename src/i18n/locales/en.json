@@ -248,6 +248,7 @@
     "adaptive": "Adaptive correction",
     "adjustment": "Brightness adjustment",
     "back": "Back to library",
+    "backToEditor": "Back to editor",
     "bright": "Bright",
     "candidateLabel": "#{{id}} · Δ {{delta}} log₂ · Score {{score}}",
     "changeImage": "Change image",
@@ -280,6 +281,7 @@
     "original": "Original average",
     "preview": "Brightness adjustment preview",
     "protectRegion": "Protect this region from automatic adjustments",
+    "railLabel": "Regional light",
     "range": "Region range",
     "rangeMax": "+100",
     "rangeMin": "−100",
@@ -600,7 +602,7 @@
     },
     "colorSampler": {
       "clearAll": "Clear All",
-      "label": "Sampler",
+      "label": "Color readout",
       "pinsTitle": "Color Samplers",
       "removePin": "Remove sampler",
       "toggleTooltip": "Toggle Color Sampler (click image to pin up to 9 points)"
@@ -970,6 +972,8 @@
       }
     },
     "toolbar": {
+      "collapsePanel": "Collapse editing panel",
+      "expandPanel": "Expand editing panel",
       "switchToVariant": "Switch to {{label}}",
       "tools": "Editing tools",
       "tooltips": {

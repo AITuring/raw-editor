@@ -852,6 +852,10 @@
     opacity: 0.4;
   }
 
+  .editor-status-selection-compact {
+    display: none;
+  }
+
   @container (min-width: 851px) {
     .editor-status-bar.is-editor {
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -874,7 +878,17 @@
 
   @container (max-width: 720px) {
     .is-editor .editor-status-selection-label {
-      max-width: 130px;
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .is-editor .editor-status-selection-compact {
+      display: inline;
+      font-variant-numeric: tabular-nums;
     }
 
     .is-editor .editor-zoom-slider {
@@ -904,8 +918,6 @@
   }
 
   @container (max-width: 480px) {
-    .is-editor .editor-status-selection,
-    .is-editor .editor-zoom-value,
     .is-editor .editor-dock-export .editor-dock-action-label {
       display: none;
     }
@@ -929,7 +941,7 @@
     }
   }
 
-  @container (max-width: 330px) {
+  @container (max-width: 360px) {
     .is-editor .editor-status-primary,
     .is-editor .editor-status-center {
       grid-column: 1 / -1;

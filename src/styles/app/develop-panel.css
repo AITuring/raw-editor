@@ -28,6 +28,25 @@
     opacity: 1;
   }
 
+  .develop-panel-shell.is-stacked {
+    height: min(42dvh, 330px);
+    flex-direction: column-reverse;
+  }
+
+  .develop-panel-shell.is-stacked.is-collapsed {
+    height: auto;
+  }
+
+  .develop-panel-shell.is-stacked.is-hidden {
+    display: none;
+  }
+
+  .develop-panel-shell.is-stacked::before {
+    inset: 0 0 auto;
+    width: auto;
+    height: var(--ui-border-width);
+  }
+
   .develop-panel-shell::before {
     position: absolute;
     inset-block: 0;
@@ -92,6 +111,8 @@
     position: relative;
     display: flex;
     width: calc(var(--develop-tool-rail-size) + var(--ui-space-4));
+    height: 100%;
+    min-height: 0;
     flex-shrink: 0;
     flex-direction: column;
     align-items: center;
@@ -100,7 +121,6 @@
     overflow-y: auto;
     border-left: var(--ui-border-width) solid var(--editor-structural-border);
     background: color-mix(in srgb, var(--app-bg-secondary) 80%, var(--develop-panel-surface));
-    padding: var(--ui-tool-rail-inset);
   }
 
   .develop-tool-group {
@@ -115,10 +135,6 @@
   .develop-tool-group + .develop-tool-group {
     padding-top: var(--ui-space-1-5);
     box-shadow: inset 0 var(--ui-border-width) 0 var(--develop-divider);
-  }
-
-  .develop-tool-group-secondary {
-    margin-top: auto;
   }
 
   .develop-tool-button {
@@ -276,6 +292,35 @@
     outline-offset: 1px;
   }
 
+  .develop-panel-shell.is-stacked .develop-tool-rail {
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-left: 0;
+    border-top: var(--ui-border-width) solid var(--develop-divider);
+  }
+
+  .develop-panel-shell.is-stacked .develop-tool-group {
+    width: auto;
+    flex-direction: row;
+  }
+
+  .develop-panel-shell.is-stacked .develop-tool-group + .develop-tool-group {
+    box-shadow: inset var(--ui-border-width) 0 0 var(--develop-divider);
+  }
+
+  .develop-panel-shell.is-stacked .develop-tool-button {
+    width: auto;
+    min-width: var(--ui-panel-header-height);
+    padding-inline: var(--ui-space-1);
+  }
+
+  .develop-tool-button.develop-tool-panel-toggle {
+    min-height: var(--ui-size-control);
+  }
+
   .develop-histogram {
     position: relative;
     display: flex;
@@ -285,14 +330,33 @@
     overflow: hidden;
     border-bottom: var(--ui-border-width) solid var(--develop-divider);
     background: var(--develop-panel-surface);
-    padding: var(--ui-space-2) var(--ui-editor-panel-inset) 0;
+  }
+
+  .develop-histogram.is-compact {
+    height: auto;
+  }
+
+  .develop-histogram.is-compact .develop-histogram-graph {
+    flex: none;
+    height: 58px;
+  }
+
+  .develop-sampling-strip {
+    display: flex;
+    min-height: var(--ui-size-control-compact);
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-2);
+    color: var(--app-text-secondary);
+    font-size: var(--ui-font-size-label);
+    font-variant-numeric: tabular-nums;
   }
 
   .develop-histogram.has-samples {
     height: auto;
   }
 
-  .develop-histogram.has-samples .develop-histogram-graph {
+  .develop-histogram.has-samples:not(.is-compact) .develop-histogram-graph {
     min-height: 78px;
   }
 
@@ -611,4 +675,125 @@
   .develop-collapsible-content {
     padding: 0 var(--ui-panel-inset) 10px;
   }
+
+  .develop-preset-row {
+    display: flex;
+    width: 100%;
+    min-height: var(--ui-panel-header-height);
+    align-items: center;
+    gap: var(--ui-space-2);
+    padding: var(--ui-space-1);
+    border: var(--ui-border-width) solid transparent;
+    border-radius: var(--ui-radius-control);
+    color: var(--app-text-primary);
+    text-align: start;
+  }
+
+  .develop-preset-row:hover {
+    background: var(--app-card-active);
+  }
+
+  .develop-preset-row.is-active {
+    border-color: color-mix(in srgb, var(--app-accent) 48%, transparent);
+    background: color-mix(in srgb, var(--app-accent) 13%, var(--app-surface));
+  }
+
+  .develop-preset-row:focus-visible,
+  .develop-creation-button:focus-visible {
+    outline: 1px solid var(--app-accent);
+    outline-offset: -1px;
+  }
+
+  .develop-preset-thumbnail {
+    position: relative;
+    display: grid;
+    width: var(--ui-size-control-large);
+    height: var(--ui-size-control-compact);
+    flex-shrink: 0;
+    place-items: center;
+    overflow: hidden;
+    border-radius: var(--ui-radius-control);
+    background: var(--app-bg-primary);
+  }
+
+  .develop-preset-attributes {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: var(--ui-space-1);
+    color: var(--app-text-secondary);
+  }
+
+  .develop-preset-amount {
+    display: grid;
+    flex-shrink: 0;
+    gap: var(--ui-space-1);
+    border-top: var(--ui-border-width) solid var(--develop-divider, var(--ui-border-control));
+    background: var(--develop-panel-surface, var(--app-surface));
+  }
+
+  .develop-creation-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 92px), 1fr));
+    gap: var(--ui-space-1);
+  }
+
+  .develop-creation-button {
+    display: flex;
+    min-height: var(--ui-size-control-large);
+    align-items: center;
+    gap: var(--ui-space-1-5);
+    border: var(--ui-border-width) solid var(--ui-border-control);
+    border-radius: var(--ui-radius-control);
+    background: var(--app-surface);
+    color: var(--app-text-primary);
+    text-align: start;
+  }
+
+  .develop-creation-button svg {
+    flex-shrink: 0;
+  }
+
+  .develop-creation-button:hover:not(:disabled) {
+    background: var(--app-card-active);
+  }
+
+  .develop-creation-button:disabled,
+  .develop-creation-button.is-dragging {
+    opacity: 0.5;
+  }
+}
+
+
+/* Match the panel's safe area even when Tailwind preflight resets margins or padding. */
+.develop-tool-rail {
+  padding: var(--ui-tool-rail-inset);
+}
+
+.develop-tool-group-secondary {
+  margin-block-start: auto;
+}
+
+.develop-panel-shell.is-stacked .develop-tool-rail {
+  padding-block: var(--ui-space-0-5);
+}
+
+.develop-panel-shell.is-stacked .develop-tool-group + .develop-tool-group {
+  margin-block: 0;
+  padding-inline-start: var(--ui-space-1-5);
+}
+
+.develop-histogram {
+  padding: var(--ui-space-2) var(--ui-editor-panel-inset) 0;
+}
+
+.develop-histogram.is-compact {
+  padding-block: var(--ui-space-1);
+}
+
+.develop-preset-amount {
+  padding: var(--ui-space-2) var(--ui-editor-panel-inset, var(--ui-space-4));
+}
+
+.develop-creation-button {
+  padding: var(--ui-space-1) var(--ui-space-2);
 }

@@ -369,6 +369,72 @@ export default function MasksPanel() {
     showContextMenu(rect.left, rect.bottom + 5, options);
   };
 
+  const handleCreateMask = (maskType: MaskType) => {
+    if (maskType.id === 'ai-background') {
+      handleAddMaskContainer(Mask.AiForeground, true, t('masks.types.background'));
+    } else if (maskType.id === 'ai-people-skin') {
+      const fgMask = createMaskLogic(Mask.AiForeground);
+      fgMask.name = t('masks.types.peopleSkin');
+      const skinColor = createMaskLogic(Mask.Color, SubMaskMode.Intersect);
+      skinColor.parameters = {
+        ...skinColor.parameters,
+        isInitialDraw: false,
+        targetHue: 18,
+        targetSat: 40,
+        targetLum: 62,
+        tolerance: 24,
+        feather: 40,
+      };
+      const count = (adjustments.masks?.length || 0) + 1;
+      const newContainer = {
+        ...INITIAL_MASK_CONTAINER,
+        id: uuidv4(),
+        name: `${t('masks.types.peopleSkin')} ${count}`,
+        subMasks: [fgMask, skinColor],
+      };
+      setAdjustments((prev: Adjustments) => ({
+        ...prev,
+        masks: [...(prev.masks || []), newContainer],
+      }));
+      onSelectContainer(newContainer.id);
+      onSelectMask(fgMask.id);
+      setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
+      handleGenerateAiForegroundMask(fgMask.id);
+    } else if (maskType.id === 'ai-landscape-vegetation' || maskType.id === 'ai-landscape-water') {
+      const isVeg = maskType.id === 'ai-landscape-vegetation';
+      const label = t(isVeg ? 'masks.types.landscapeVegetation' : 'masks.types.landscapeWater');
+      const rangeMask = createMaskLogic(Mask.Color);
+      rangeMask.name = label;
+      rangeMask.parameters = {
+        ...rangeMask.parameters,
+        isInitialDraw: false,
+        targetHue: isVeg ? 112 : 205,
+        targetSat: isVeg ? 48 : 45,
+        targetLum: isVeg ? 46 : 52,
+        tolerance: isVeg ? 42 : 35,
+        feather: 45,
+      };
+      const count = (adjustments.masks?.length || 0) + 1;
+      const newContainer = {
+        ...INITIAL_MASK_CONTAINER,
+        id: uuidv4(),
+        name: `${label} ${count}`,
+        subMasks: [rangeMask],
+      };
+      setAdjustments((prev: Adjustments) => ({
+        ...prev,
+        masks: [...(prev.masks || []), newContainer],
+      }));
+      onSelectContainer(newContainer.id);
+      onSelectMask(rangeMask.id);
+      setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
+    } else if (maskType.id === 'ai-object') {
+      handleAddMaskContainer(Mask.AiSubject, false, t('masks.types.objectSelect'));
+    } else {
+      handleAddMaskContainer(maskType.type);
+    }
+  };
+
   const handleAddMaskContextMenu = (event: React.MouseEvent, targetContainerId?: string | null) => {
     event.preventDefault();
     event.stopPropagation();
@@ -383,7 +449,7 @@ export default function MasksPanel() {
           if (targetContainerId) {
             handleAddSubMask(targetContainerId, maskType.type, mode);
           } else {
-            handleAddMaskContainer(maskType.type);
+            handleCreateMask(maskType);
           }
         },
       }));
@@ -432,7 +498,10 @@ export default function MasksPanel() {
       );
     }
 
-    showContextMenu(rect.left, rect.bottom + 5, options);
+    const keyboardAnchor = event.detail === 0 && event.currentTarget instanceof HTMLButtonElement
+      ? event.currentTarget
+      : undefined;
+    showContextMenu(rect.left, rect.bottom + 5, options, keyboardAnchor);
   };
 
   const updateContainer = (id: string, data: any) =>
@@ -778,7 +847,17 @@ export default function MasksPanel() {
       <div className="ui-panel-root select-none overflow-hidden" onContextMenu={handlePanelContextMenu}>
         <div className="ui-panel-header">
           <Text variant={TextVariants.heading}>{t('editor.masks.maskingTitle')}</Text>
-          <div className="flex items-center gap-0.5">
+          <div className="ui-panel-header-actions">
+            <button
+              aria-label={t('editor.masks.addNewMask')}
+              className="ui-icon-button"
+              data-tooltip={t('editor.masks.addNewMask')}
+              disabled={!selectedImage?.isReady}
+              onClick={handleAddMaskContextMenu}
+              type="button"
+            >
+              <Plus aria-hidden="true" size={16} strokeWidth={1.8} />
+            </button>
             <button
               aria-label={t('editor.masks.resetMaskingTooltip')}
               className="ui-icon-button"
@@ -862,81 +941,14 @@ export default function MasksPanel() {
                     <Text variant={TextVariants.heading} className="mb-2">
                       {t('editor.masks.createNewTitle')}
                     </Text>
-                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,3.75rem),1fr))] gap-2" onClick={(e) => e.stopPropagation()}>
+                    <div className="develop-creation-grid" onClick={(e) => e.stopPropagation()}>
                       {MASK_PANEL_CREATION_TYPES.map((maskType: MaskType) => (
                         <DraggableGridItem
                           key={maskType.id || maskType.type}
                           maskType={maskType}
-                          onClick={(e: any) => {
-                            if (maskType.id === 'others') {
-                              handleAddOthersMask(e);
-                            } else if (maskType.id === 'ai-background') {
-                              handleAddMaskContainer(Mask.AiForeground, true, t('masks.types.background'));
-                            } else if (maskType.id === 'ai-people-skin') {
-                              const fgMask = createMaskLogic(Mask.AiForeground);
-                              fgMask.name = t('masks.types.peopleSkin');
-                              const skinColor = createMaskLogic(Mask.Color, SubMaskMode.Intersect);
-                              skinColor.parameters = {
-                                ...skinColor.parameters,
-                                isInitialDraw: false,
-                                targetHue: 18,
-                                targetSat: 40,
-                                targetLum: 62,
-                                tolerance: 24,
-                                feather: 40,
-                              };
-                              const count = (adjustments.masks?.length || 0) + 1;
-                              const newContainer = {
-                                ...INITIAL_MASK_CONTAINER,
-                                id: uuidv4(),
-                                name: `${t('masks.types.peopleSkin')} ${count}`,
-                                subMasks: [fgMask, skinColor],
-                              };
-                              setAdjustments((prev: Adjustments) => ({
-                                ...prev,
-                                masks: [...(prev.masks || []), newContainer],
-                              }));
-                              onSelectContainer(newContainer.id);
-                              onSelectMask(fgMask.id);
-                              setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
-                              handleGenerateAiForegroundMask(fgMask.id);
-                            } else if (
-                              maskType.id === 'ai-landscape-vegetation' ||
-                              maskType.id === 'ai-landscape-water'
-                            ) {
-                              const isVeg = maskType.id === 'ai-landscape-vegetation';
-                              const label = t(isVeg ? 'masks.types.landscapeVegetation' : 'masks.types.landscapeWater');
-                              const rangeMask = createMaskLogic(Mask.Color);
-                              rangeMask.name = label;
-                              rangeMask.parameters = {
-                                ...rangeMask.parameters,
-                                isInitialDraw: false,
-                                targetHue: isVeg ? 112 : 205,
-                                targetSat: isVeg ? 48 : 45,
-                                targetLum: isVeg ? 46 : 52,
-                                tolerance: isVeg ? 42 : 35,
-                                feather: 45,
-                              };
-                              const count = (adjustments.masks?.length || 0) + 1;
-                              const newContainer = {
-                                ...INITIAL_MASK_CONTAINER,
-                                id: uuidv4(),
-                                name: `${label} ${count}`,
-                                subMasks: [rangeMask],
-                              };
-                              setAdjustments((prev: Adjustments) => ({
-                                ...prev,
-                                masks: [...(prev.masks || []), newContainer],
-                              }));
-                              onSelectContainer(newContainer.id);
-                              onSelectMask(rangeMask.id);
-                              setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
-                            } else if (maskType.id === 'ai-object') {
-                              handleAddMaskContainer(Mask.AiSubject, false, t('masks.types.objectSelect'));
-                            } else {
-                              handleGridClick(maskType.type);
-                            }
-                          }}
+                          onClick={(event: React.MouseEvent) =>
+                            maskType.id === 'others' ? handleAddOthersMask(event) : handleCreateMask(maskType)
+                          }
                           onRightClick={(e: React.MouseEvent) => handleGridRightClick(e, maskType.type)}
                           isDraggable={maskType.id !== 'others'}
                           activeMaskContainerId={activeMaskContainerId}
@@ -1009,17 +1021,6 @@ export default function MasksPanel() {
                       )}
                     </AnimatePresence>
 
-                    <Text
-                      as="div"
-                      weight={TextWeights.medium}
-                      className="flex items-center gap-2 p-2 rounded-md transition-colors transition-opacity opacity-70 hover:opacity-100 hover:bg-card-active cursor-pointer hover:text-text-primary"
-                      onClick={(e) => handleAddMaskContextMenu(e, null)}
-                    >
-                      <div className="p-0.5">
-                        <Plus size={18} />
-                      </div>
-                      <span>{t('editor.masks.addNewMask')}</span>
-                    </Text>
                   </MasksListRoot>
                 )}
               </AnimatePresence>

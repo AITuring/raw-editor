@@ -248,6 +248,7 @@
     "adaptive": "自適應校正",
     "adjustment": "亮度調整",
     "back": "返回圖庫",
+    "backToEditor": "返回編輯",
     "bright": "亮",
     "candidateLabel": "#{{id}} · Δ {{delta}} log₂ · 評分 {{score}}",
     "changeImage": "更換影像",
@@ -280,6 +281,7 @@
     "original": "原始平均",
     "preview": "亮度調整預覽",
     "protectRegion": "目前區域不參與自動調整",
+    "railLabel": "區域亮度",
     "range": "區域範圍",
     "rangeMax": "+100",
     "rangeMin": "−100",
@@ -509,7 +511,7 @@
         "switchToIntersect": "切換到相交",
         "switchToSubtract": "切換到減去"
       },
-      "addNewEdit": "新增新編輯",
+      "addNewEdit": "新增移除操作",
       "brush": {
         "add": "新增",
         "erase": "擦除",
@@ -598,7 +600,7 @@
     },
     "colorSampler": {
       "clearAll": "全部清除",
-      "label": "取樣器",
+      "label": "讀取色值",
       "pinsTitle": "固定取樣點",
       "removePin": "移除取樣點",
       "toggleTooltip": "開啟顏色取樣器（點擊影像最多固定 9 個點）"
@@ -909,7 +911,7 @@
       "title": "後設資料"
     },
     "presets": {
-      "amount": "數量",
+      "amount": "強度",
       "dialog": {
         "allPresetFiles": "所有預設檔案",
         "exportAllTitle": "匯出所有預設",
@@ -968,6 +970,8 @@
       }
     },
     "toolbar": {
+      "collapsePanel": "收合編輯面板",
+      "expandPanel": "展開編輯面板",
       "switchToVariant": "Switch to {{label}}",
       "tools": "編輯工具",
       "tooltips": {

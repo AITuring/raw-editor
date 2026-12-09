@@ -236,6 +236,21 @@ function App() {
   const isPortraitViewport = viewportSize.width > 0 && viewportSize.height > viewportSize.width;
   const isCompactPortrait =
     viewportSize.width > 0 && viewportSize.width <= COMPACT_EDITOR_MAX_WIDTH && isPortraitViewport;
+  const isDevelopPanelStacked = viewportSize.width > 0 && viewportSize.width <= 560;
+  const maxDevelopPanelWidth = viewportSize.width
+    ? Math.min(600, Math.max(248, Math.min(viewportSize.width - 440, Math.round(viewportSize.width * 0.4))))
+    : 600;
+  const developPanelWidth = Math.min(rightPanelWidth, maxDevelopPanelWidth);
+  const expandedDevelopWidth = useRef(rightPanelWidth >= 200 ? rightPanelWidth : 368);
+
+  const toggleDevelopPanel = () => {
+    if (rightPanelWidth < 200) {
+      setUI({ rightPanelWidth: expandedDevelopWidth.current });
+    } else {
+      expandedDevelopWidth.current = rightPanelWidth;
+      setUI({ rightPanelWidth: 48 });
+    }
+  };
 
   const compactEditorPanelMinHeight = 220;
   const compactEditorPanelMaxHeight =
@@ -513,7 +528,7 @@ function App() {
     }
   }, [activeRightPanel, activeMaskContainerId, activeAiPatchContainerId, setEditor]);
 
-  const createResizeHandler = (stateKey: string, startSize: number) => (e: ReactPointerEvent<HTMLDivElement>) => {
+  const createResizeHandler = (stateKey: string, startSize: number, maxWidth = 600) => (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
@@ -543,7 +558,7 @@ function App() {
       } else if (stateKey === 'right') {
         let w = startSize - (moveEvent.clientX - startX);
         if (w < 200) w = 48;
-        else if (w > 600) w = 600;
+        else if (w > maxWidth) w = maxWidth;
         setUI({ rightPanelWidth: Math.round(w) });
       } else if (stateKey === 'bottom') {
         const newHeight = startSize - (moveEvent.clientY - startY);
@@ -859,7 +874,8 @@ function App() {
           <DndContext sensors={layoutSensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
             <div
               className={clsx(
-                'flex flex-row grow h-full min-h-0',
+                'flex grow h-full min-h-0',
+                isDevelopWorkspace && !isAndroid && isDevelopPanelStacked ? 'flex-col' : 'flex-row',
                 isDevelopWorkspace && 'develop-workspace',
                 isDevelopWorkspace && isWgpuActive && 'is-wgpu-active',
                 !isDevelopWorkspace && hasMainContent && 'ui-library-workspace',
@@ -931,6 +947,7 @@ function App() {
                   <div className="flex-1 flex flex-col min-w-0 h-full">
                     <BrightnessToolView
                       initialImage={brightnessToolImage}
+                      returnTo={brightnessReturnViewRef.current}
                       onBack={() => setUI({ activeView: brightnessReturnViewRef.current })}
                     />
                   </div>
@@ -997,9 +1014,11 @@ function App() {
                     activePanel={activeRightPanel}
                     isResizing={isResizing}
                     onPanelSelect={setRightPanel}
-                    onWidthChange={createResizeHandler('right', rightPanelWidth)}
+                    onWidthChange={createResizeHandler('right', developPanelWidth, maxDevelopPanelWidth)}
+                    onTogglePanel={toggleDevelopPanel}
                     renderPanel={renderAppPanel}
-                    width={rightPanelWidth}
+                    stacked={isDevelopPanelStacked}
+                    width={developPanelWidth}
                   />
                 ) : libraryContextPanel ? (
                   <LibraryContextPanel

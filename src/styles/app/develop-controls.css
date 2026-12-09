@@ -711,7 +711,7 @@
   }
 }
 
-@container develop-panel (max-width: 220px) {
+@container develop-panel (max-width: 255px) {
   .develop-controls-panel .camera-raw-white-balance-field {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--ui-space-0-5);

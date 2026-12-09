@@ -248,6 +248,7 @@
     "adaptive": "適応補正",
     "adjustment": "Brightness adjustment",
     "back": "Back to library",
+    "backToEditor": "編集画面に戻る",
     "bright": "Bright",
     "candidateLabel": "#{{id}} · Δ {{delta}} log₂ · スコア {{score}}",
     "changeImage": "Change image",
@@ -280,6 +281,7 @@
     "original": "Original average",
     "preview": "Brightness adjustment preview",
     "protectRegion": "この領域を自動調整から保護",
+    "railLabel": "領域の明るさ",
     "range": "Region range",
     "rangeMax": "+100",
     "rangeMin": "−100",
@@ -598,7 +600,7 @@
     },
     "colorSampler": {
       "clearAll": "Clear All",
-      "label": "Sampler",
+      "label": "カラー値",
       "pinsTitle": "Color Samplers",
       "removePin": "Remove sampler",
       "toggleTooltip": "Toggle Color Sampler (click image to pin up to 9 points)"
@@ -957,6 +959,8 @@
       }
     },
     "toolbar": {
+      "collapsePanel": "編集パネルを折りたたむ",
+      "expandPanel": "編集パネルを展開",
       "switchToVariant": "Switch to {{label}}",
       "tools": "編集ツール",
       "tooltips": {
