@@ -6,6 +6,7 @@ use crate::color_management::{encode_srgb_png_bytes, save_srgb_tagged_image};
 use crate::file_management::parse_virtual_path;
 use crate::hdr_deghosting::align_hdr_frames;
 use crate::hdr_deghosting::assert_uniform_dimensions;
+use crate::hdr_deghosting::deghost_hdr_frames;
 use crate::hdr_deghosting::load_hdr_frames;
 use crate::image_processing::apply_linear_to_srgb;
 use base64::Engine as _;
@@ -19,6 +20,9 @@ use tauri::Emitter;
 #[tauri::command]
 pub(super) async fn merge_hdr(
     paths: Vec<String>,
+    auto_align: Option<bool>,
+    auto_tone: Option<bool>,
+    deghost_amount: Option<String>,
     app_handle: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
@@ -29,9 +33,16 @@ pub(super) async fn merge_hdr(
     let hdr_result_handle = state.hdr_result.clone();
     let settings = load_settings(app_handle.clone()).unwrap_or_default();
 
+    let use_auto_align = auto_align.unwrap_or(true);
+    let use_auto_tone = auto_tone.unwrap_or(true);
+    let deghost = deghost_amount.as_deref().unwrap_or("low");
+
     let mut frames = load_hdr_frames(&paths, &app_handle, &settings)?;
     assert_uniform_dimensions(&frames)?;
-    align_hdr_frames(&mut frames, &app_handle);
+    if use_auto_align {
+        align_hdr_frames(&mut frames, &app_handle);
+    }
+    deghost_hdr_frames(&mut frames, deghost, &app_handle);
 
     let images: Vec<HDRInput> = frames
         .iter()
@@ -45,8 +56,10 @@ pub(super) async fn merge_hdr(
     let _ = app_handle.emit("hdr-progress", "Merging exposures...");
     let mut hdr_merged = hdr_merge_images(&mut images.into()).map_err(|e| e.to_string())?;
     let _ = app_handle.emit("hdr-progress", "Tone mapping...");
-    hdr_merged =
-        image_hdr::stretch::apply_histogram_stretch(&hdr_merged).map_err(|e| e.to_string())?;
+    if use_auto_tone {
+        hdr_merged =
+            image_hdr::stretch::apply_histogram_stretch(&hdr_merged).map_err(|e| e.to_string())?;
+    }
     hdr_merged = apply_linear_to_srgb(hdr_merged);
     log::info!("HDR merge completed");
 

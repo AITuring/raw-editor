@@ -820,6 +820,10 @@ const MAX_RETAINED_STACK_PIXELS: u64 = 120_000_000;
 #[tauri::command]
 pub async fn stitch_panorama(
     paths: Vec<String>,
+    projection: Option<String>,
+    boundary_warp: Option<f32>,
+    fill_edges: Option<bool>,
+    auto_crop: Option<bool>,
     app_handle: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
@@ -834,18 +838,31 @@ pub async fn stitch_panorama(
 
     let panorama_result_handle = state.panorama_result.clone();
 
+    let alignment_mode = projection
+        .as_deref()
+        .map(AlignmentMode::from_wire)
+        .unwrap_or(AlignmentMode::Auto);
+    let warp_pct = boundary_warp.unwrap_or(0.0).clamp(0.0, 100.0);
+    let do_fill_edges = fill_edges.unwrap_or(false);
+    let do_auto_crop = auto_crop.unwrap_or(true);
+
     let task = tokio::task::spawn_blocking(move || {
         let panorama_result = stitch_images_with_options(
             source_paths,
             app_handle.clone(),
-            AlignmentMode::Auto,
+            alignment_mode,
             BlendMode::Panorama,
             "panorama-progress",
         );
 
         match panorama_result {
             Ok(outcome) => {
-                let panorama_image = outcome.image;
+                let panorama_image = apply_panorama_postprocess(
+                    outcome.image,
+                    warp_pct,
+                    do_fill_edges,
+                    do_auto_crop,
+                );
                 let _ = app_handle.emit("panorama-progress", "Creating preview...");
 
                 let (w, h) = panorama_image.dimensions();
@@ -996,3 +1013,158 @@ mod virtual_tile_pyramid_tests;
 #[cfg(test)]
 #[path = "panorama_structural_oracle.rs"]
 mod structural_oracle;
+
+fn is_valid_panorama_pixel(px: &image::Rgb<f32>) -> bool {
+    px[0] > 1e-4 || px[1] > 1e-4 || px[2] > 1e-4
+}
+
+fn apply_panorama_postprocess(
+    image: DynamicImage,
+    boundary_warp: f32,
+    fill_edges: bool,
+    auto_crop: bool,
+) -> DynamicImage {
+    if boundary_warp <= 0.0 && !fill_edges && !auto_crop {
+        return image;
+    }
+    let mut rgb = image.to_rgb32f();
+    let (w, h) = rgb.dimensions();
+    if w < 4 || h < 4 {
+        return DynamicImage::ImageRgb32F(rgb);
+    }
+
+    // 1. Boundary Warp: stretch each column's valid vertical span toward full height.
+    if boundary_warp > 0.0 {
+        let t = (boundary_warp / 100.0).clamp(0.0, 1.0);
+        let src = rgb.clone();
+        let mut warped = image::Rgb32FImage::new(w, h);
+        for x in 0..w {
+            let mut top = h;
+            let mut bottom = 0u32;
+            for y in 0..h {
+                if is_valid_panorama_pixel(src.get_pixel(x, y)) {
+                    top = top.min(y);
+                    bottom = bottom.max(y);
+                }
+            }
+            if top >= bottom {
+                continue;
+            }
+            let span = (bottom - top) as f32;
+            for y in 0..h {
+                let v = y as f32 / (h - 1) as f32;
+                let warped_y = top as f32 + v * span;
+                let sy = (y as f32 * (1.0 - t) + warped_y * t).clamp(0.0, (h - 1) as f32);
+                let y0 = sy.floor() as u32;
+                let y1 = (y0 + 1).min(h - 1);
+                let frac = sy - y0 as f32;
+                let p0 = src.get_pixel(x, y0);
+                let p1 = src.get_pixel(x, y1);
+                warped.put_pixel(
+                    x,
+                    y,
+                    image::Rgb([
+                        p0[0] + (p1[0] - p0[0]) * frac,
+                        p0[1] + (p1[1] - p0[1]) * frac,
+                        p0[2] + (p1[2] - p0[2]) * frac,
+                    ]),
+                );
+            }
+        }
+        rgb = warped;
+    }
+
+    // 2. Fill Edges: extend nearest valid interior pixels into empty border wedges.
+    if fill_edges {
+        for y in 0..h {
+            let mut first_valid: Option<u32> = None;
+            let mut last_valid: Option<u32> = None;
+            for x in 0..w {
+                if is_valid_panorama_pixel(rgb.get_pixel(x, y)) {
+                    if first_valid.is_none() {
+                        first_valid = Some(x);
+                    }
+                    last_valid = Some(x);
+                }
+            }
+            if let (Some(lx), Some(rx)) = (first_valid, last_valid) {
+                let left_px = *rgb.get_pixel(lx, y);
+                for x in 0..lx {
+                    rgb.put_pixel(x, y, left_px);
+                }
+                let right_px = *rgb.get_pixel(rx, y);
+                for x in (rx + 1)..w {
+                    rgb.put_pixel(x, y, right_px);
+                }
+            }
+        }
+        for x in 0..w {
+            let mut first_valid: Option<u32> = None;
+            let mut last_valid: Option<u32> = None;
+            for y in 0..h {
+                if is_valid_panorama_pixel(rgb.get_pixel(x, y)) {
+                    if first_valid.is_none() {
+                        first_valid = Some(y);
+                    }
+                    last_valid = Some(y);
+                }
+            }
+            if let (Some(ty), Some(by)) = (first_valid, last_valid) {
+                let top_px = *rgb.get_pixel(x, ty);
+                for y in 0..ty {
+                    rgb.put_pixel(x, y, top_px);
+                }
+                let bottom_px = *rgb.get_pixel(x, by);
+                for y in (by + 1)..h {
+                    rgb.put_pixel(x, y, bottom_px);
+                }
+            }
+        }
+        return DynamicImage::ImageRgb32F(rgb);
+    }
+
+    // 3. Auto Crop: trim irregular empty borders to the inner valid bounding box.
+    if auto_crop {
+        let mut col_top = vec![0u32; w as usize];
+        let mut col_bot = vec![h - 1; w as usize];
+        let mut min_x = w;
+        let mut max_x = 0u32;
+        for x in 0..w {
+            let mut top = h;
+            let mut bot = 0u32;
+            for y in 0..h {
+                if is_valid_panorama_pixel(rgb.get_pixel(x, y)) {
+                    top = top.min(y);
+                    bot = bot.max(y);
+                }
+            }
+            if top < bot {
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                col_top[x as usize] = top;
+                col_bot[x as usize] = bot;
+            }
+        }
+        if min_x < max_x {
+            let span_x = max_x - min_x + 1;
+            let inset_x = (span_x / 40).min(span_x / 4);
+            let x0 = min_x + inset_x;
+            let x1 = max_x.saturating_sub(inset_x);
+            if x0 < x1 {
+                let mut y0 = 0u32;
+                let mut y1 = h - 1;
+                for x in x0..=x1 {
+                    y0 = y0.max(col_top[x as usize]);
+                    y1 = y1.min(col_bot[x as usize]);
+                }
+                if y0 < y1 && (x1 - x0 + 1) >= w / 4 && (y1 - y0 + 1) >= h / 4 {
+                    let cropped = image::imageops::crop_imm(&rgb, x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+                        .to_image();
+                    return DynamicImage::ImageRgb32F(cropped);
+                }
+            }
+        }
+    }
+
+    DynamicImage::ImageRgb32F(rgb)
+}

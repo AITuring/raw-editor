@@ -305,3 +305,65 @@ fn max_corner_displacement(transform: &Matrix3<f64>, width: u32, height: u32) ->
     }
     max_displacement
 }
+
+/// Suppresses moving-object ghosts across exposure-bracketed HDR frames before merge.
+/// `amount` is one of `"none"`, `"low"`, `"medium"`, or `"high"`.
+pub fn deghost_hdr_frames(frames: &mut [HdrFrame], amount: &str, app_handle: &AppHandle) {
+    let threshold = match amount {
+        "none" => return,
+        "high" => 0.16_f32,
+        "medium" => 0.28_f32,
+        _ => 0.45_f32,
+    };
+    if frames.len() < 2 {
+        return;
+    }
+
+    let _ = app_handle.emit("hdr-progress", "Deghosting frames...");
+
+    // Use the middle-exposure frame as the motion reference.
+    let mut order: Vec<usize> = (0..frames.len()).collect();
+    order.sort_by(|&a, &b| {
+        let ev_a = frames[a].2.as_secs_f32() * frames[a].3.max(1e-4);
+        let ev_b = frames[b].2.as_secs_f32() * frames[b].3.max(1e-4);
+        ev_a.total_cmp(&ev_b)
+    });
+    let ref_idx = order[order.len() / 2];
+    let ref_ev = (frames[ref_idx].2.as_secs_f32() * frames[ref_idx].3).max(1e-6);
+    let ref_rgb = frames[ref_idx].1.to_rgb32f();
+    let (w, h) = ref_rgb.dimensions();
+
+    for (idx, frame) in frames.iter_mut().enumerate() {
+        if idx == ref_idx {
+            continue;
+        }
+        let frame_ev = (frame.2.as_secs_f32() * frame.3).max(1e-6);
+        let ratio = frame_ev / ref_ev;
+        let mut rgb = frame.1.to_rgb32f();
+        if rgb.dimensions() != (w, h) {
+            continue;
+        }
+
+        let mut modified = false;
+        for (px, rpx) in rgb.pixels_mut().zip(ref_rgb.pixels()) {
+            let r_luma = 0.2126 * rpx[0] + 0.7152 * rpx[1] + 0.0722 * rpx[2];
+            let f_luma = 0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2];
+            if !(0.02..=0.95).contains(&r_luma) || !(0.02..=0.95).contains(&f_luma) {
+                continue;
+            }
+            let expected = (r_luma * ratio).clamp(0.0, 1.0);
+            let rel_diff = (f_luma - expected).abs() / expected.max(f_luma).max(0.05);
+            if rel_diff > threshold {
+                let blend = ((rel_diff - threshold) / (1.0 - threshold).max(0.05)).clamp(0.0, 1.0);
+                for c in 0..3 {
+                    let target = (rpx[c] * ratio).clamp(0.0, 1.0);
+                    px[c] = px[c] + (target - px[c]) * blend;
+                }
+                modified = true;
+            }
+        }
+        if modified {
+            frame.1 = DynamicImage::ImageRgb32F(rgb);
+        }
+    }
+}

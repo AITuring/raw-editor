@@ -1,3 +1,5 @@
+import type { HdrMergeOptions } from '../components/modals/HdrModal';
+import type { PanoramaStitchOptions } from '../components/modals/PanoramaModal';
 import { useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { confirm, save } from '@tauri-apps/plugin-dialog';
@@ -41,7 +43,7 @@ export function useProductivityActions(refreshImageList: () => Promise<void>, pa
   const setUI = useUIStore((state) => state.setUI);
 
   const handleStartPanorama = useCallback(
-    (paths: string[]) => {
+    (paths: string[], options?: PanoramaStitchOptions) => {
       pauseThumbnailQueue();
       setUI((state) => ({
         panoramaModalState: {
@@ -52,7 +54,13 @@ export function useProductivityActions(refreshImageList: () => Promise<void>, pa
           progressMessage: 'Starting panorama process...',
         },
       }));
-      invoke(Invokes.StitchPanorama, { paths }).catch((err) => {
+      invoke(Invokes.StitchPanorama, {
+        paths,
+        projection: options?.projection ?? 'spherical',
+        boundaryWarp: options?.boundaryWarp ?? 0,
+        fillEdges: options?.fillEdges ?? false,
+        autoCrop: options?.autoCrop ?? true,
+      }).catch((err) => {
         setUI((state) => ({
           panoramaModalState: { ...state.panoramaModalState, isProcessing: false, error: String(err) },
         }));
@@ -234,7 +242,7 @@ export function useProductivityActions(refreshImageList: () => Promise<void>, pa
   );
 
   const handleStartHdr = useCallback(
-    (paths: string[]) => {
+    (paths: string[], options?: HdrMergeOptions) => {
       setUI((state) => ({
         hdrModalState: {
           ...state.hdrModalState,
@@ -244,7 +252,12 @@ export function useProductivityActions(refreshImageList: () => Promise<void>, pa
           progressMessage: 'Starting HDR process...',
         },
       }));
-      invoke(Invokes.MergeHdr, { paths }).catch((err) => {
+      invoke(Invokes.MergeHdr, {
+        paths,
+        autoAlign: options?.autoAlign ?? true,
+        autoTone: options?.autoTone ?? true,
+        deghostAmount: options?.deghostAmount ?? 'low',
+      }).catch((err) => {
         setUI((state) => ({ hdrModalState: { ...state.hdrModalState, isProcessing: false, error: String(err) } }));
       });
     },

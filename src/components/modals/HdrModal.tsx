@@ -9,6 +9,12 @@ import Text from '../ui/Text';
 import { TextColors, TextVariants } from '../../types/typography';
 import { getMessageTaskProgress } from '../../utils/taskProgress';
 
+export interface HdrMergeOptions {
+  autoAlign: boolean;
+  autoTone: boolean;
+  deghostAmount: 'none' | 'low' | 'medium' | 'high';
+}
+
 interface HdrModalProps {
   error: string | null;
   finalImageBase64: string | null;
@@ -19,7 +25,7 @@ interface HdrModalProps {
   onClose(): void;
   onOpenFile(path: string): void;
   onSave(): Promise<string>;
-  onMerge(): void;
+  onMerge(options: HdrMergeOptions): void;
   progressMessage: string | null;
 }
 
@@ -244,7 +250,7 @@ export default function HdrModal({
           {finalImageBase64 ? t('modals.hdr.close') : t('modals.hdr.cancel')}
         </Button>
 
-        <Button onClick={onMerge} disabled={isProcessing} variant={finalImageBase64 ? 'secondary' : 'primary'}>
+        <Button onClick={() => onMerge({ autoAlign, autoTone, deghostAmount })} disabled={isProcessing} variant={finalImageBase64 ? 'secondary' : 'primary'}>
           {isProcessing ? (
             <Loader2 className="animate-spin mr-2" size={16} />
           ) : finalImageBase64 ? (

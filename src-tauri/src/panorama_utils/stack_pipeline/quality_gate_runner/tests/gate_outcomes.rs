@@ -45,6 +45,7 @@ fn owner_shortfall_quantisation_keeps_the_criterion_boundary() {
 
 #[test]
 fn missing_local_scale_never_supplies_unit_scale_to_mtf_or_gradient() {
+    let _run_scope = degradation::begin_run_scope();
     let output = Rgb32FImage::from_pixel(1024, 1024, Rgb([0.5; 3]));
     let coverage = GrayImage::from_pixel(1024, 1024, Luma([255]));
     let ownership = vec![1; 1024 * 1024];

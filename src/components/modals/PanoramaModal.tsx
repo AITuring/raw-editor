@@ -10,6 +10,13 @@ import Text from '../ui/Text';
 import { TextColors, TextVariants } from '../../types/typography';
 import { getMessageTaskProgress } from '../../utils/taskProgress';
 
+export interface PanoramaStitchOptions {
+  projection: 'spherical' | 'cylindrical' | 'perspective';
+  boundaryWarp: number;
+  fillEdges: boolean;
+  autoCrop: boolean;
+}
+
 interface PanoramaModalProps {
   error: string | null;
   finalImageBase64: string | null;
@@ -20,7 +27,7 @@ interface PanoramaModalProps {
   onClose(): void;
   onOpenFile(path: string): void;
   onSave(): Promise<string>;
-  onStitch(): void;
+  onStitch(options: PanoramaStitchOptions): void;
   progressMessage: string | null;
 }
 
@@ -260,7 +267,7 @@ export default function PanoramaModal({
           {finalImageBase64 ? t('modals.panorama.close') : t('modals.panorama.cancel')}
         </Button>
 
-        <Button onClick={onStitch} disabled={isProcessing} variant={finalImageBase64 ? 'secondary' : 'primary'}>
+        <Button onClick={() => onStitch({ projection, boundaryWarp, fillEdges, autoCrop })} disabled={isProcessing} variant={finalImageBase64 ? 'secondary' : 'primary'}>
           {isProcessing ? (
             <Loader2 className="animate-spin mr-2" size={16} />
           ) : finalImageBase64 ? (

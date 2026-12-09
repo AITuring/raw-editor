@@ -9,8 +9,8 @@ import { useSettingsStore } from '../../store/useSettingsStore';
 import { useProcessStore } from '../../store/useProcessStore';
 import { useEditorStore } from '../../store/useEditorStore';
 import CopyPasteSettingsModal from './CopyPasteSettingsModal';
-import PanoramaModal from './PanoramaModal';
-import HdrModal from './HdrModal';
+import PanoramaModal, { type PanoramaStitchOptions } from './PanoramaModal';
+import HdrModal, { type HdrMergeOptions } from './HdrModal';
 import NegativeConversionModal from './NegativeConversionModal';
 import DenoiseModal from './DenoiseModal';
 import BatchGeometryModal from './BatchGeometryModal';
@@ -40,7 +40,7 @@ export interface AppModalsProps {
   requestThumbnails: (paths: string[]) => void;
   handleImageSelect: (path: string) => void;
   handleSavePanorama: () => Promise<string>;
-  handleStartPanorama: (paths: string[]) => void;
+  handleStartPanorama: (paths: string[], options?: PanoramaStitchOptions) => void;
   handleSaveImageStack: (blendMode: ImageStackBlendMode, settings: ExportDialogSettings) => Promise<string | null>;
   handleStartImageStack: (
     paths: string[],
@@ -48,7 +48,7 @@ export interface AppModalsProps {
     alignmentMode: ImageStackAlignmentMode,
   ) => void;
   handleSaveHdr: () => Promise<string>;
-  handleStartHdr: (paths: string[]) => void;
+  handleStartHdr: (paths: string[], options?: HdrMergeOptions) => void;
   refreshImageList: () => Promise<void>;
   handleApplyDenoise: (intensity: number, method: 'ai' | 'bm3d') => Promise<void>;
   handleBatchDenoise: (intensity: number, method: 'ai' | 'bm3d', paths: string[]) => Promise<string[]>;
@@ -339,7 +339,7 @@ export default function AppModals(props: AppModalsProps) {
         }
         onOpenFile={(path: string) => props.handleImageSelect(path)}
         onSave={props.handleSavePanorama}
-        onStitch={() => props.handleStartPanorama(panoramaModalState.stitchingSourcePaths)}
+        onStitch={(options) => props.handleStartPanorama(panoramaModalState.stitchingSourcePaths, options)}
         progressMessage={panoramaModalState.progressMessage}
       />
       <ImageStackModal
@@ -417,7 +417,7 @@ export default function AppModals(props: AppModalsProps) {
         }
         onOpenFile={(path: string) => props.handleImageSelect(path)}
         onSave={props.handleSaveHdr}
-        onMerge={() => props.handleStartHdr(hdrModalState.stitchingSourcePaths)}
+        onMerge={(options) => props.handleStartHdr(hdrModalState.stitchingSourcePaths, options)}
         progressMessage={hdrModalState.progressMessage}
       />
       <NegativeConversionModal
