@@ -1,4 +1,4 @@
-import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ChangeEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
   FlipHorizontal,
@@ -46,11 +46,7 @@ import {
 import { mapOrientedUprightCorrection, snapUprightGuides, solveGuidedUpright } from '../../../utils/upright';
 import { BASE_RATIO, ORIGINAL_RATIO, RATIO_TOLERANCE, orientRatio, type CropPreset } from './CropPanel/aspectRatios';
 import { type StraightenAnalysisResult, type UprightAnalysisResult } from './CropPanel/analysisResults';
-import {
-  type CropSessionSnapshot,
-  createCropSessionSnapshot,
-  createCropResetSnapshot,
-} from './CropPanel/cropSnapshots';
+import { createCropResetSnapshot } from './CropPanel/cropSnapshots';
 
 export default function CropPanel() {
   const { t } = useTranslation();
@@ -63,6 +59,8 @@ export default function CropPanel() {
   const isGuidedUprightActive = useEditorStore((s) => s.isGuidedUprightActive);
   const isCropPreviewUpdating = useEditorStore((s) => s.isCropPreviewUpdating);
   const setEditor = useEditorStore((s) => s.setEditor);
+  const beginCropEdit = useEditorStore((s) => s.beginCropEdit);
+  const finishCropEdit = useEditorStore((s) => s.finishCropEdit);
   const setRightPanel = useUIStore((s) => s.setRightPanel);
   const setCustomEscapeHandler = useUIStore((s) => s.setCustomEscapeHandler);
   const { setAdjustments } = useEditorActions();
@@ -72,7 +70,7 @@ export default function CropPanel() {
   const [preferPortrait, setPreferPortrait] = useState(false);
   const [isEditingCustom, setIsEditingCustom] = useState(false);
   const [displayPresetId, setDisplayPresetId] = useState('free');
-  const [isGeometryExpanded, setIsGeometryExpanded] = useState(true);
+  const [isGeometryExpanded, setIsGeometryExpanded] = useState(false);
   const [isAutoStraightening, setIsAutoStraightening] = useState(false);
   const [isAnalyzingUpright, setIsAnalyzingUpright] = useState(false);
 
@@ -84,11 +82,6 @@ export default function CropPanel() {
   const autoStraightenRequestRef = useRef(0);
   const uprightRequestRef = useRef(0);
   const lastSolvedGuideCountRef = useRef(0);
-  const cropSessionRef = useRef<{ path: string | null; snapshot: CropSessionSnapshot }>({
-    path: selectedImage?.path ?? null,
-    snapshot: createCropSessionSnapshot(adjustments),
-  });
-
   const PRESETS = useMemo<Array<CropPreset>>(
     () => [
       {
@@ -162,17 +155,9 @@ export default function CropPanel() {
     orientationSteps = 0,
   } = adjustments;
 
-  useEffect(() => {
-    const imagePath = selectedImage?.path ?? null;
-    if (cropSessionRef.current.path === imagePath) return;
-    cropSessionRef.current = { path: imagePath, snapshot: createCropSessionSnapshot(adjustments) };
-    lastSolvedGuideCountRef.current = 0;
-    setEditor({
-      isGuidedUprightActive: false,
-      uprightGuides: [],
-      uprightMode: 'off',
-    });
-  }, [adjustments, selectedImage?.path, setEditor]);
+  useLayoutEffect(() => {
+    if (selectedImage?.isReady) beginCropEdit();
+  }, [beginCropEdit, selectedImage?.isReady, selectedImage?.path]);
 
   useEffect(() => {
     if (isStraightenActive) {
@@ -182,6 +167,8 @@ export default function CropPanel() {
 
   useEffect(() => {
     return () => {
+      uprightRequestRef.current += 1;
+      autoStraightenRequestRef.current += 1;
       setEditor({ isRotationActive: false, isSliderDragging: false, liveRotation: null });
     };
   }, [setEditor]);
@@ -969,6 +956,9 @@ export default function CropPanel() {
 
   const handleFinishCrop = useCallback(() => {
     uprightRequestRef.current += 1;
+    autoStraightenRequestRef.current += 1;
+    const finalRotation = localRotationRef.current;
+    if (finalRotation !== null) setAdjustments({ rotation: finalRotation });
     updateLocalRotation(null);
     setEditor({
       isGuidedUprightActive: false,
@@ -977,14 +967,13 @@ export default function CropPanel() {
       uprightMode: uprightMode === 'guided' ? 'off' : uprightMode,
     });
     setRightPanel(Panel.Adjustments);
-  }, [setEditor, setRightPanel, updateLocalRotation, uprightMode]);
+  }, [setAdjustments, setEditor, setRightPanel, updateLocalRotation, uprightMode]);
 
   const handleCancelCrop = useCallback(() => {
     uprightRequestRef.current += 1;
     autoStraightenRequestRef.current += 1;
     updateLocalRotation(null);
-    const snapshot = cropSessionRef.current.snapshot;
-    setAdjustments((prev: Adjustments) => ({ ...prev, ...snapshot }));
+    finishCropEdit(false);
     setEditor({
       isGuidedUprightActive: false,
       isStraightenActive: false,
@@ -992,7 +981,7 @@ export default function CropPanel() {
       uprightMode: 'off',
     });
     setRightPanel(Panel.Adjustments);
-  }, [setAdjustments, setEditor, setRightPanel, updateLocalRotation]);
+  }, [finishCropEdit, setEditor, setRightPanel, updateLocalRotation]);
 
   const handleCropEscape = useCallback(() => {
     if (isGuidedUprightActive) {
@@ -1048,7 +1037,7 @@ export default function CropPanel() {
       }
       if (!event.altKey && !event.shiftKey && event.code === 'KeyX') {
         event.preventDefault();
-        handleAspectConstraintToggle();
+        handleOrientationToggle();
         return;
       }
       if (!event.altKey && isArrowKey) {
@@ -1059,7 +1048,7 @@ export default function CropPanel() {
         nudgeCrop(deltaX, deltaY);
         return;
       }
-      if (event.key === 'Enter') {
+      if (event.key === 'Enter' && !target?.closest('button, a[href], [role="button"]')) {
         event.preventDefault();
         handleFinishCrop();
         return;
@@ -1076,6 +1065,7 @@ export default function CropPanel() {
     cropGuideMode,
     handleAspectConstraintToggle,
     handleFinishCrop,
+    handleOrientationToggle,
     handleResetCrop,
     isStraightenActive,
     nudgeCrop,

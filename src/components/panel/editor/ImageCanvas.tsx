@@ -23,6 +23,8 @@ import CropGuideOverlay from './overlays/CropGuideOverlay';
 import { BASIC_MODE } from '../../../basic/runtime';
 import type { CursorPreview, DrawnLine, ImageCanvasProps } from './ImageCanvas/types';
 import { getEdgeFadeStyle } from './ImageCanvas/edgeFade';
+import { useUIStore } from '../../../store/useUIStore';
+import { Panel } from '../../ui/AppProperties';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { prepareSamplerCanvas, sampleColorAtNormalized } from '../../../utils/colorSampler';
 import { generateVisualizeSpotsUrl, sampleDepthAtNormalized } from '../../../utils/spotVisualizer';
@@ -84,7 +86,8 @@ const ImageCanvas = memo(
     transformState,
     hasRenderedFirstFrame,
   }: ImageCanvasProps) => {
-    const [isCropViewVisible, setIsCropViewVisible] = useState(false);
+    const [decodedCropPreview, setDecodedCropPreview] = useState(false);
+    const isCropViewVisible = isCropping && decodedCropPreview;
     const cropImageRef = useRef<HTMLImageElement>(null);
     const [displayedMaskUrl, setDisplayedMaskUrl] = useState<string | null>(null);
     const [originalLoaded, setOriginalLoaded] = useState<boolean>(false);
@@ -590,13 +593,8 @@ const ImageCanvas = memo(
     }, [adjustments, isAiEditing, isMasking]);
 
     useEffect(() => {
-      if (isCropping && uncroppedAdjustedPreviewUrl) {
-        const timer = setTimeout(() => setIsCropViewVisible(true), 10);
-        return () => clearTimeout(timer);
-      } else {
-        setIsCropViewVisible(false);
-      }
-    }, [isCropping, uncroppedAdjustedPreviewUrl]);
+      if (!isCropping) setDecodedCropPreview(false);
+    }, [isCropping, selectedImage.path]);
 
     const handleWbClick = useCallback(
       (e: any) => {
@@ -1523,7 +1521,7 @@ const ImageCanvas = memo(
       setUprightGuideDraft(null);
     }, [isGuidedUprightActive]);
 
-    const cropPreviewUrl = uncroppedAdjustedPreviewUrl || selectedImage.thumbnailUrl;
+    const cropPreviewUrl = uncroppedAdjustedPreviewUrl;
     const originalSrc = transformedOriginalUrl;
     const isShowingOriginal = showOriginal && !!originalSrc;
 
@@ -2267,6 +2265,12 @@ const ImageCanvas = memo(
             <div
               className="crop-preview-canvas"
               onContextMenu={handleCropContextMenu}
+              onDoubleClick={(event) => {
+                if (isStraightenActive || isGuidedUprightActive) return;
+                if (!(event.target instanceof Element) || !event.target.closest('.ReactCrop__crop-selection')) return;
+                event.stopPropagation();
+                useUIStore.getState().setRightPanel(Panel.Adjustments);
+              }}
               style={{
                 height: uncroppedImageRenderSize.height,
                 position: 'relative',
@@ -2300,7 +2304,8 @@ const ImageCanvas = memo(
                 }}
               >
                 <img
-                  alt="Crop preview"
+                  alt={t('editor.crop.title')}
+                  onLoad={() => setDecodedCropPreview(true)}
                   ref={cropImageRef}
                   src={cropPreviewUrl}
                   style={{

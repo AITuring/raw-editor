@@ -483,7 +483,7 @@
       },
       "title": "Adjustments",
       "tooltips": {
-        "autoAdjust": "Auto Adjust Image",
+        "autoAdjust": "Auto Adjust Light",
         "resetAdjustments": "Reset Adjustments",
         "toggleAnalytics": "Toggle Analytics Display"
       }

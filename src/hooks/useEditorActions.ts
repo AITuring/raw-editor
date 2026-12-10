@@ -24,7 +24,10 @@ import { cameraRawTintToRelative, inferAsShotKelvin, kelvinToRelativeTemperature
 import { LEGACY_DEFAULT_IMAGE_STATE, legacyStateToAdjustments } from '../basic/legacyAdjustmentAdapter';
 
 export const debouncedSetHistory = debounce((newAdj: Adjustments) => {
-  useEditorStore.getState().pushHistory(newAdj);
+  const editor = useEditorStore.getState();
+  if ((editor.cropEditBase ?? editor.adjustments) === newAdj && editor.history[editor.historyIndex] !== newAdj) {
+    editor.pushHistory(newAdj);
+  }
 }, 500);
 
 export const debouncedSave = debounce((path: string, adjustmentsToSave: Adjustments) => {
@@ -43,7 +46,7 @@ export function useEditorActions() {
         const prev = state.adjustments;
         const newAdjustments = typeof value === 'function' ? value(prev) : { ...prev, ...value };
         if (newAdjustments === prev) return state;
-        debouncedSetHistory(newAdjustments);
+        if (!state.cropEditBase) debouncedSetHistory(newAdjustments);
         return { adjustments: newAdjustments };
       });
     },
@@ -98,13 +101,25 @@ export function useEditorActions() {
       return editor.selectedImage?.path === selectedImage.path && editor.imageLoadRevision === imageLoadRevision;
     };
     try {
-      const autoAdjustments: Adjustments = await invoke(Invokes.CalculateAutoAdjustments, { path: selectedImage.path });
-      if (!isCurrentImage() || useEditorStore.getState().adjustments !== adjustments) return;
-      setAdjustments((prev: Adjustments) => ({
-        ...prev,
-        ...autoAdjustments,
-        sectionVisibility: { ...prev.sectionVisibility, ...autoAdjustments.sectionVisibility },
-      }));
+      const autoAdjustments = await invoke<Pick<Adjustments, 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks'>>(
+        Invokes.CalculateAutoAdjustments,
+        { path: selectedImage.path },
+      );
+      const current = useEditorStore.getState();
+      if (!isCurrentImage() || current.adjustments !== adjustments || current.cropEditBase) return;
+      const light = {
+        exposure: autoAdjustments.exposure,
+        contrast: autoAdjustments.contrast,
+        highlights: autoAdjustments.highlights,
+        shadows: autoAdjustments.shadows,
+        whites: autoAdjustments.whites,
+        blacks: autoAdjustments.blacks,
+      };
+      const keys = Object.keys(light) as Array<keyof typeof light>;
+      if (keys.every((key) => adjustments[key] === light[key])) return;
+      debouncedSetHistory.flush();
+      setAdjustments(light);
+      debouncedSetHistory.flush();
     } catch (err) {
       if (isCurrentImage()) message.error(`Failed to apply auto adjustments: ${err}`);
     }

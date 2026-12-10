@@ -31,6 +31,7 @@ interface EditorState {
   selectedImage: SelectedImage | null;
   adjustments: Adjustments;
   previewOverride: Adjustments | null;
+  cropEditBase: Adjustments | null;
 
   // History & Snapshots
   history: Adjustments[];
@@ -113,6 +114,8 @@ interface EditorState {
 
   // Actions
   setEditor: (updater: Partial<EditorState> | ((state: EditorState) => Partial<EditorState>)) => void;
+  beginCropEdit: () => void;
+  finishCropEdit: (commit: boolean) => boolean;
   toggleOriginalPreview: () => void;
   toggleSplitCompare: () => void;
   pushHistory: (newAdjustments: Adjustments) => void;
@@ -129,6 +132,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   selectedImage: null,
   adjustments: BASIC_INITIAL_ADJUSTMENTS,
   previewOverride: null,
+  cropEditBase: null,
   history: [BASIC_INITIAL_ADJUSTMENTS],
   historyIndex: 0,
   openedAdjustments: null,
@@ -210,6 +214,37 @@ export const useEditorStore = create<EditorState>((set) => ({
       return update;
     }),
 
+  beginCropEdit: () =>
+    set((state) => (state.selectedImage?.isReady && !state.cropEditBase ? { cropEditBase: state.adjustments } : state)),
+
+  finishCropEdit: (commit) => {
+    let committed = false;
+    set((state) => {
+      const { cropEditBase, adjustments, history, historyIndex } = state;
+      if (!cropEditBase) return state;
+
+      const changed = adjustments !== cropEditBase && JSON.stringify(adjustments) !== JSON.stringify(cropEditBase);
+      committed = commit && changed;
+      const nextHistory = committed
+        ? [
+            ...history.slice(0, historyIndex + 1),
+            ...(history[historyIndex] === cropEditBase ? [] : [cropEditBase]),
+            adjustments,
+          ].slice(-50)
+        : history;
+      return {
+        cropEditBase: null,
+        adjustments: committed ? adjustments : cropEditBase,
+        history: nextHistory,
+        historyIndex: committed ? nextHistory.length - 1 : historyIndex,
+        isSliderDragging: false,
+        isRotationActive: false,
+        liveRotation: null,
+      };
+    });
+    return committed;
+  },
+
   toggleOriginalPreview: () => set((state) => ({ showOriginal: !state.showOriginal, splitCompare: false })),
 
   toggleSplitCompare: () => set((state) => ({ showOriginal: false, splitCompare: !state.splitCompare })),
@@ -224,6 +259,9 @@ export const useEditorStore = create<EditorState>((set) => ({
 
   undo: () =>
     set((state) => {
+      if (state.cropEditBase) {
+        return { adjustments: state.cropEditBase, liveRotation: null, isRotationActive: false, isSliderDragging: false };
+      }
       if (state.historyIndex > 0) {
         const newIndex = state.historyIndex - 1;
         return { historyIndex: newIndex, adjustments: state.history[newIndex] };
@@ -233,6 +271,7 @@ export const useEditorStore = create<EditorState>((set) => ({
 
   redo: () =>
     set((state) => {
+      if (state.cropEditBase) return state;
       if (state.historyIndex < state.history.length - 1) {
         const newIndex = state.historyIndex + 1;
         return { historyIndex: newIndex, adjustments: state.history[newIndex] };
@@ -242,6 +281,7 @@ export const useEditorStore = create<EditorState>((set) => ({
 
   resetHistory: (initialState) =>
     set((state) => ({
+      cropEditBase: null,
       history: [initialState],
       historyIndex: 0,
       adjustments: initialState,

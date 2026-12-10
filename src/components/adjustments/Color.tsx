@@ -438,7 +438,7 @@ export default function ColorPanel({
     const cached = autoWhiteBalance.current;
     if (cached?.source === source) return cached.promise;
 
-    const promise = invoke<WhiteBalanceValues>(Invokes.CalculateAutoAdjustments, { path })
+    const promise = invoke<WhiteBalanceValues>(Invokes.CalculateAutoAdjustments, { path, whiteBalance: true })
       .then(({ temperature, tint }) => ({
         temperature: Number(temperature) || 0,
         tint: Number(tint) || 0,

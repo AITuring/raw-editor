@@ -421,12 +421,18 @@ export const useUIStore = create<UIState>((set, get) => ({
     if (state.activeView === 'editor') {
       const editor = useEditorStore.getState();
       if (panelId === Panel.Export) {
-        if (editor.selectedImage?.isReady) set({ isEditorExportDialogOpen: true });
+        if (editor.selectedImage?.isReady) {
+          if (state.activeRightPanel === Panel.Crop) state.setRightPanel(Panel.Adjustments);
+          set({ isEditorExportDialogOpen: true });
+        }
         return;
       }
       if (panelId === Panel.FolderTree) return;
 
       if (state.activeRightPanel !== panelId) {
+        if (state.activeRightPanel === Panel.Crop) editor.finishCropEdit(true);
+        if (panelId === Panel.Crop) editor.beginCropEdit();
+
         editor.setEditor({
           activeMaskContainerId: null,
           activeMaskId: null,

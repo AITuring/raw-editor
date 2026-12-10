@@ -483,7 +483,7 @@
       },
       "title": "编辑",
       "tooltips": {
-        "autoAdjust": "自动调整图像",
+        "autoAdjust": "自动调整光线",
         "resetAdjustments": "重置调整",
         "toggleAnalytics": "显示或隐藏直方图"
       }

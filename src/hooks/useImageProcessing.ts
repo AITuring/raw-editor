@@ -19,6 +19,7 @@ interface UncroppedPreviewRequest {
   adjustments: Adjustments;
   key: string;
   path: string;
+  revision: number;
 }
 
 interface PendingApplyRequest {
@@ -47,6 +48,8 @@ export function useImageProcessing(
   const selectedImage = useEditorStore((state) => state.selectedImage);
   const adjustments = useEditorStore((state) => state.adjustments);
   const previewOverride = useEditorStore((state) => state.previewOverride);
+  const cropEditBase = useEditorStore((state) => state.cropEditBase);
+  const imageLoadRevision = useEditorStore((state) => state.imageLoadRevision);
   const isWaveformVisible = useEditorStore((state) => state.isWaveformVisible);
   const activeWaveformChannel = useEditorStore((state) => state.activeWaveformChannel);
   const displaySize = useEditorStore((state) => state.displaySize);
@@ -422,6 +425,7 @@ export function useImageProcessing(
         execute: (request) =>
           invoke(Invokes.GenerateUncroppedPreview, {
             jsAdjustments: request.adjustments,
+            path: request.path,
           }),
         getKey: (request) => request.key,
         onBusyChange: (busy) => setEditor({ isCropPreviewUpdating: busy }),
@@ -431,7 +435,10 @@ export function useImageProcessing(
           }
         },
         onResult: (buffer, request) => {
-          if (request.path !== selectedImagePathRef.current) return;
+          if (
+            request.path !== selectedImagePathRef.current ||
+            request.revision !== useEditorStore.getState().imageLoadRevision
+          ) return;
           const url = createImageObjectUrl(buffer, 'image/jpeg');
           if (!url) {
             console.error('Failed to generate uncropped preview: native command returned no image data');
@@ -450,13 +457,14 @@ export function useImageProcessing(
 
   const generateUncroppedPreview = useCallback(() => {
     const currentPath = selectedImage?.path;
-    if (!selectedImage?.isReady || !currentPath) return;
+    if (!selectedImage?.isReady || selectedImage.isNativeReady === false || !currentPath) return;
     uncroppedPreviewQueue.submit({
       adjustments: uncroppedPreviewAdjustmentsRef.current,
-      key: `${currentPath}:${uncroppedPreviewKey}`,
+      key: `${currentPath}:${imageLoadRevision}:${uncroppedPreviewKey}`,
       path: currentPath,
+      revision: imageLoadRevision,
     });
-  }, [selectedImage?.isReady, selectedImage?.path, uncroppedPreviewKey, uncroppedPreviewQueue]);
+  }, [imageLoadRevision, selectedImage?.isNativeReady, selectedImage?.isReady, selectedImage?.path, uncroppedPreviewKey, uncroppedPreviewQueue]);
 
   const calculateTargetRes = useCallback(() => {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
@@ -496,12 +504,18 @@ export function useImageProcessing(
       const currentPath = selectedImagePathRef.current;
       if (!currentPath) return false;
 
+      const imageRevision = useEditorStore.getState().imageLoadRevision;
       const jobId = ++originalPreviewJobIdRef.current;
       const buffer: ArrayBuffer = await invoke(Invokes.GenerateOriginalTransformedPreview, {
         jsAdjustments: currentAdjustments,
+        path: currentPath,
         targetResolution: targetRes,
       });
-      if (jobId !== originalPreviewJobIdRef.current || currentPath !== selectedImagePathRef.current) {
+      if (
+        jobId !== originalPreviewJobIdRef.current ||
+        currentPath !== selectedImagePathRef.current ||
+        imageRevision !== useEditorStore.getState().imageLoadRevision
+      ) {
         return false;
       }
 
@@ -586,11 +600,9 @@ export function useImageProcessing(
     const targetRes = calculateTargetRes();
     const renderAdjustments = previewOverride ?? adjustments;
 
-    // The crop workspace renders the uncropped geometry preview through its own
-    // latest-only queue. Starting the hidden main preview for every pointer move
-    // would make both native jobs compete and is especially noticeable on large
-    // RAW files. A final main preview is still rendered when the pointer is released.
-    if (activeView === 'editor' && activeRightPanel === Panel.Crop && isSliderDragging) {
+    // The crop workspace renders its draft through the uncropped queue.
+    // Render and save the main preview once the crop is committed.
+    if (activeView === 'editor' && activeRightPanel === Panel.Crop) {
       return;
     }
 
@@ -608,7 +620,7 @@ export function useImageProcessing(
 
         applyAdjustments(renderAdjustments, false, targetRes);
 
-        if (previewOverride) return;
+        if (previewOverride || useEditorStore.getState().cropEditBase) return;
 
         debouncedSave(selectedImage.path, adjustments);
 
@@ -644,6 +656,7 @@ export function useImageProcessing(
     activeView,
     activeRightPanel,
     adjustments,
+    cropEditBase,
     previewOverride,
     selectedImage?.path,
     selectedImage?.isReady,
@@ -659,7 +672,7 @@ export function useImageProcessing(
     originalPreviewJobIdRef.current += 1;
     setEditor({ transformedOriginalUrl: null });
     currentOriginalResRef.current = 0;
-  }, [geometricAdjustmentsKey, selectedImage?.path, setEditor]);
+  }, [geometricAdjustmentsKey, imageLoadRevision, selectedImage?.path, setEditor]);
 
   useEffect(() => {
     if (

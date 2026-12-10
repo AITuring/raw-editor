@@ -35,6 +35,16 @@ const loadSupportedImageTypes = async (): Promise<SupportedTypes> => {
   return supportedTypes;
 };
 
+function finishCropBeforeNavigation() {
+  const editor = useEditorStore.getState();
+  if (!editor.cropEditBase && useUIStore.getState().activeRightPanel !== Panel.Crop) return;
+  const changed = editor.finishCropEdit(true);
+  if (changed && editor.selectedImage?.path) {
+    debouncedSave(editor.selectedImage.path, useEditorStore.getState().adjustments);
+  }
+  useUIStore.getState().setRightPanel(Panel.Adjustments);
+}
+
 export interface AppNavigationProps {
   clearThumbnailQueue: () => void;
   refs: {
@@ -92,8 +102,12 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
     const { setLibrary } = useLibraryStore.getState();
     const { setUI } = useUIStore.getState();
 
+    finishCropBeforeNavigation();
     if (selectedImage?.path && cachedEditStateRef.current) {
-      globalImageCache.set(selectedImage.path, cachedEditStateRef.current);
+      globalImageCache.set(selectedImage.path, {
+        ...cachedEditStateRef.current,
+        adjustments: useEditorStore.getState().adjustments,
+      });
     }
     if (transformWrapperRef.current) {
       transformWrapperRef.current.resetTransform(0);
@@ -139,12 +153,16 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
         return;
       }
 
+      finishCropBeforeNavigation();
       useEditorStore.getState().patchesSentToBackend.clear();
       debouncedSave.flush();
       debouncedSetHistory.cancel();
 
       if (selectedImage?.path && cachedEditStateRef.current) {
-        globalImageCache.set(selectedImage.path, cachedEditStateRef.current);
+        globalImageCache.set(selectedImage.path, {
+          ...cachedEditStateRef.current,
+          adjustments: useEditorStore.getState().adjustments,
+        });
       }
 
       const cached = globalImageCache.get(path);

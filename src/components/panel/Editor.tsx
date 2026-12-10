@@ -11,7 +11,6 @@ import {
   areCropsApproximatelyEqual,
   calculateCenteredCrop,
   isCropWithinBounds,
-  rotateCropCenter,
 } from '../../utils/cropUtils';
 import EditorToolbar from './editor/EditorToolbar';
 import ImageCanvas from './editor/ImageCanvas';
@@ -121,8 +120,9 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
   const goToHistoryIndex = useEditorStore((s) => s.goToHistoryIndex);
-  const canUndo = adjustmentsHistoryIndex > 0;
-  const canRedo = adjustmentsHistoryIndex < adjustmentsHistory.length - 1;
+  const cropEditBase = useEditorStore((s) => s.cropEditBase);
+  const canUndo = cropEditBase ? adjustments !== cropEditBase : adjustmentsHistoryIndex > 0;
+  const canRedo = !cropEditBase && adjustmentsHistoryIndex < adjustmentsHistory.length - 1;
 
   const isAndroid = osPlatform === 'android';
 
@@ -1746,7 +1746,6 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       let nextPixelCrop = currentAdjCrop;
       const aspectChanged = prevCropParams.current?.aspectRatio !== aspectRatio;
       const orientationChanged = prevCropParams.current?.orientationSteps !== orientationSteps;
-      const rotationChanged = prevCropParams.current?.rotation !== rotation;
 
       let isMaximized = prevCropParams.current?.wasMaximized ?? false;
       if (currentAdjCrop && !prevCropParams.current) {
@@ -1832,26 +1831,20 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
           adjustments,
         );
       } else {
-        const referenceRotation = prevCropParams.current?.rotation ?? rotation;
-        const rotationDelta = effectiveRotation - referenceRotation;
-        const followedCrop =
-          rotationChanged && rotationDelta !== 0
-            ? rotateCropCenter(currentAdjCrop, W, H, rotationDelta)
-            : currentAdjCrop;
 
-        if (isCropWithinBounds(followedCrop, W, H, effectiveRotation, constrainCrop, adjustments)) {
-          nextPixelCrop = followedCrop;
+        if (isCropWithinBounds(currentAdjCrop, W, H, effectiveRotation, constrainCrop, adjustments)) {
+          nextPixelCrop = currentAdjCrop;
         } else {
           let low = 0.1;
           let high = 1.0;
-          let bestCrop = followedCrop;
+          let bestCrop = currentAdjCrop;
 
           for (let i = 0; i < 10; i++) {
             const mid = (low + high) / 2;
-            const cx = followedCrop.x + followedCrop.width / 2;
-            const cy = followedCrop.y + followedCrop.height / 2;
-            const nw = followedCrop.width * mid;
-            const nh = followedCrop.height * mid;
+            const cx = currentAdjCrop.x + currentAdjCrop.width / 2;
+            const cy = currentAdjCrop.y + currentAdjCrop.height / 2;
+            const nw = currentAdjCrop.width * mid;
+            const nh = currentAdjCrop.height * mid;
             const testCrop = {
               unit: 'px' as const,
               x: cx - nw / 2,
@@ -1910,6 +1903,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
 
       if (
         nextPixelCrop &&
+        (currentAdjCrop || !areCropsApproximatelyEqual(nextPixelCrop, { unit: 'px', x: 0, y: 0, width: W, height: H }, 0)) &&
         (!currentAdjCrop ||
           Math.abs(currentAdjCrop.x - nextPixelCrop.x) > 1 ||
           Math.abs(currentAdjCrop.y - nextPixelCrop.y) > 1 ||
@@ -1950,17 +1944,17 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
 
     const { crop: pixelCrop } = adjustments;
 
-    if (pixelCrop) {
-      const pct: PercentCrop = {
-        unit: '%',
-        x: (pixelCrop.x / cropBaseWidth) * 100,
-        y: (pixelCrop.y / cropBaseHeight) * 100,
-        width: (pixelCrop.width / cropBaseWidth) * 100,
-        height: (pixelCrop.height / cropBaseHeight) * 100,
-      };
-      setCrop(pct);
-      lastValidCropRef.current = pct;
-    }
+    const pct: PercentCrop = pixelCrop
+      ? {
+          unit: '%',
+          x: (pixelCrop.x / cropBaseWidth) * 100,
+          y: (pixelCrop.y / cropBaseHeight) * 100,
+          width: (pixelCrop.width / cropBaseWidth) * 100,
+          height: (pixelCrop.height / cropBaseHeight) * 100,
+        }
+      : { unit: '%', x: 0, y: 0, width: 100, height: 100 };
+    setCrop(pct);
+    lastValidCropRef.current = pct;
   }, [isCropping, adjustments.crop, adjustments.orientationSteps, selectedImage, liveRotation]);
 
   const handleCropChange = useCallback(
@@ -2238,10 +2232,9 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   );
 
   const handleCropComplete = useCallback(
-    (_: any, pc: PercentCrop) => {
-      if (!pc.width || !pc.height || !selectedImage?.width) {
-        return;
-      }
+    () => {
+      const pc = lastValidCropRef.current;
+      if (!pc?.width || !pc.height || !selectedImage?.width || !selectedImage.height) return;
       if (liveRotation !== null && liveRotation !== undefined) {
         return;
       }
@@ -2252,14 +2245,14 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       const baseW = isSwapped ? selectedImage.height : selectedImage.width;
       const baseH = isSwapped ? selectedImage.width : selectedImage.height;
 
-      const newPixelCrop: Crop = {
-        unit: 'px',
-        x: Math.ceil((pc.x / 100) * baseW),
-        y: Math.ceil((pc.y / 100) * baseH),
-        width: Math.floor((pc.width / 100) * baseW),
-        height: Math.floor((pc.height / 100) * baseH),
-      };
-
+      const left = Math.round((pc.x / 100) * baseW);
+      const top = Math.round((pc.y / 100) * baseH);
+      const width = Math.round(((pc.x + pc.width) / 100) * baseW) - left;
+      const height = Math.round(((pc.y + pc.height) / 100) * baseH) - top;
+      if (width < 1 || height < 1) return;
+      const newPixelCrop: Crop | null = left === 0 && top === 0 && width === baseW && height === baseH
+        ? null
+        : { unit: 'px', x: left, y: top, width, height };
       if (prevCropParams.current) {
         prevCropParams.current.wasMaximized = false;
       }
@@ -2336,7 +2329,13 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
           selectedImage={selectedImage}
           adjustmentsHistory={adjustmentsHistory}
           adjustmentsHistoryIndex={adjustmentsHistoryIndex}
-          goToAdjustmentsHistoryIndex={goToHistoryIndex}
+          goToAdjustmentsHistoryIndex={(index) => {
+            if (cropEditBase) {
+              useEditorStore.getState().finishCropEdit(false);
+              useUIStore.getState().setRightPanel(Panel.Adjustments);
+            }
+            goToHistoryIndex(index);
+          }}
         />
       </div>
 

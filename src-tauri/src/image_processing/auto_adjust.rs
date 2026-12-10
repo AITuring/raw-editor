@@ -1,7 +1,6 @@
 //! Automatic adjustment analysis.
 //!
-//! Estimates exposure, tone and white balance from a downscaled image and
-//! reports them as adjustment values.
+//! Estimates tone and white balance independently from a downscaled image.
 
 use image::DynamicImage;
 use image::RgbImage;
@@ -14,24 +13,22 @@ use super::downscale_f32_image;
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct AutoAdjustmentResults {
     pub exposure: f64,
-    pub brightness: f64,
     pub contrast: f64,
     pub highlights: f64,
     pub shadows: f64,
-    pub vibrancy: f64,
-    pub vignette_amount: f64,
-    pub temperature: f64,
-    pub tint: f64,
-    pub dehaze: f64,
-    pub clarity: f64,
-    pub centre: f64,
     pub blacks: f64,
     pub whites: f64,
 }
 
-pub fn perform_auto_analysis(image: &DynamicImage) -> AutoAdjustmentResults {
-    const ANALYSIS_MAX_DIM: u32 = 1024;
+const ANALYSIS_MAX_DIM: u32 = 1024;
 
+pub(super) fn auto_white_balance_for_image(image: &DynamicImage) -> serde_json::Value {
+    let preview = downscale_f32_image(image, ANALYSIS_MAX_DIM, ANALYSIS_MAX_DIM);
+    let (temperature, tint) = estimate_auto_white_balance(&preview.to_rgb8());
+    json!({ "temperature": temperature, "tint": tint })
+}
+
+pub fn perform_auto_analysis(image: &DynamicImage) -> AutoAdjustmentResults {
     const LUMA_R: f32 = 0.2126;
     const LUMA_G: f32 = 0.7152;
     const LUMA_B: f32 = 0.0722;
@@ -56,79 +53,22 @@ pub fn perform_auto_analysis(image: &DynamicImage) -> AutoAdjustmentResults {
     const HIGHLIGHT_BOOST_SCALE: f64 = 120.0;
     const HIGHLIGHT_MAX: f64 = 70.0;
 
-    const VIBRANCY_SAT_THRESHOLD: f32 = 0.2;
-    const VIBRANCY_SCALE: f64 = 120.0;
-
-    const DEHAZE_RANGE_THRESHOLD: f64 = 120.0;
-    const DEHAZE_SAT_THRESHOLD: f32 = 0.15;
-    const DEHAZE_SCALE: f64 = 35.0;
-    const CLARITY_RANGE_THRESHOLD: f64 = 180.0;
-    const CLARITY_SCALE: f64 = 50.0;
-
-    const VIGNETTE_CENTER_LOW: f32 = 0.25;
-    const VIGNETTE_CENTER_HIGH: f32 = 0.75;
-
-    const VIGNETTE_SCALE: f64 = 100.0;
-    const VIGNETTE_CENTRE_DIFF_THRESHOLD: f32 = 0.05;
-    const CENTRE_SCALE: f64 = 100.0;
-    const CENTRE_MAX: f64 = 60.0;
-
     const MID_GRAY: f64 = 128.0;
     const BLACKS_SCALE: f64 = 0.5;
     const WHITES_SCALE: f64 = 0.2;
     const EXPOSURE_OUTPUT_SCALE: f64 = 20.0;
-    const BRIGHTNESS_SCALE: f64 = 0.007;
 
     let analysis_preview = downscale_f32_image(image, ANALYSIS_MAX_DIM, ANALYSIS_MAX_DIM);
     let rgb_image = analysis_preview.to_rgb8();
-    let (auto_temperature, auto_tint) = estimate_auto_white_balance(&rgb_image);
     let total_pixels = (rgb_image.width() * rgb_image.height()) as f64;
-
-    let (width, height) = rgb_image.dimensions();
-    let cx0 = (width as f32 * VIGNETTE_CENTER_LOW) as u32;
-    let cx1 = (width as f32 * VIGNETTE_CENTER_HIGH) as u32;
-    let cy0 = (height as f32 * VIGNETTE_CENTER_LOW) as u32;
-    let cy1 = (height as f32 * VIGNETTE_CENTER_HIGH) as u32;
-
     let mut luma_hist = vec![0u32; 256];
-    let mut mean_saturation = 0.0f32;
-    let mut center_sum = 0.0f32;
-    let mut edge_sum = 0.0f32;
-    let mut center_n = 0u32;
-    let mut edge_n = 0u32;
-
-    for (x, y, pixel) in rgb_image.enumerate_pixels() {
-        let r = pixel[0] as f32;
-        let g = pixel[1] as f32;
-        let b = pixel[2] as f32;
-
-        let luma_f = LUMA_R * r + LUMA_G * g + LUMA_B * b;
-        luma_hist[(luma_f.round() as usize).min(255)] += 1;
-
-        let r_n = r / 255.0;
-        let g_n = g / 255.0;
-        let b_n = b / 255.0;
-        let max_c = r_n.max(g_n).max(b_n);
-        let min_c = r_n.min(g_n).min(b_n);
-        if max_c > 0.0 {
-            let s = (max_c - min_c) / max_c;
-            mean_saturation += s;
-        }
-
-        let luma_norm = luma_f / 255.0;
-        if x >= cx0 && x < cx1 && y >= cy0 && y < cy1 {
-            center_sum += luma_norm;
-            center_n += 1;
-        } else {
-            edge_sum += luma_norm;
-            edge_n += 1;
-        }
+    for pixel in rgb_image.pixels() {
+        let luma = LUMA_R * pixel[0] as f32 + LUMA_G * pixel[1] as f32 + LUMA_B * pixel[2] as f32;
+        luma_hist[(luma.round() as usize).min(255)] += 1;
     }
 
-    mean_saturation /= total_pixels as f32;
-
     let percentile = |hist: &Vec<u32>, p: f64| -> usize {
-        let target = (total_pixels * p) as u32;
+        let target = (total_pixels * p).ceil() as u32;
         let mut cumulative = 0u32;
         for (i, &v) in hist.iter().enumerate() {
             cumulative += v;
@@ -185,38 +125,6 @@ pub fn perform_auto_analysis(image: &DynamicImage) -> AutoAdjustmentResults {
         highlights = -(highlight_percent * HIGHLIGHT_BOOST_SCALE).min(HIGHLIGHT_MAX);
     }
 
-    let mut vibrancy = 0.0f64;
-    if mean_saturation < VIBRANCY_SAT_THRESHOLD {
-        vibrancy = (VIBRANCY_SAT_THRESHOLD - mean_saturation) as f64 * VIBRANCY_SCALE;
-    }
-
-    let mut dehaze = 0.0f64;
-    if range < DEHAZE_RANGE_THRESHOLD && mean_saturation < DEHAZE_SAT_THRESHOLD {
-        dehaze = (1.0 - range / DEHAZE_RANGE_THRESHOLD) * DEHAZE_SCALE;
-    }
-
-    let mut clarity = 0.0f64;
-    if range < CLARITY_RANGE_THRESHOLD {
-        clarity = (1.0 - range / CLARITY_RANGE_THRESHOLD) * CLARITY_SCALE;
-    }
-
-    let mut vignette_amount = 0.0f64;
-    let mut centre = 0.0f64;
-
-    if center_n > 0 && edge_n > 0 {
-        let c_avg = center_sum / center_n as f32;
-        let e_avg = edge_sum / edge_n as f32;
-
-        if e_avg < c_avg {
-            let diff = c_avg - e_avg;
-            vignette_amount = -(diff as f64 * VIGNETTE_SCALE);
-
-            if diff > VIGNETTE_CENTRE_DIFF_THRESHOLD {
-                centre = (diff as f64 * CENTRE_SCALE).min(CENTRE_MAX);
-            }
-        }
-    }
-
     let mut adjusted_luma_hist = vec![0u32; 256];
     for pixel in rgb_image.pixels() {
         let r = pixel[0] as f64;
@@ -229,54 +137,48 @@ pub fn perform_auto_analysis(image: &DynamicImage) -> AutoAdjustmentResults {
     }
 
     let adj_p1 = percentile(&adjusted_luma_hist, 0.01);
-    let adj_p50 = percentile(&adjusted_luma_hist, 0.50);
     let adj_p99 = percentile(&adjusted_luma_hist, 0.99);
     let blacks: f64 = -(adj_p1 as f64 * BLACKS_SCALE);
     let whites: f64 = (adj_p99 as f64 - 255.0) * WHITES_SCALE;
-    let brightness: f64 = (MID_GRAY - adj_p50 as f64) * BRIGHTNESS_SCALE;
 
     AutoAdjustmentResults {
-        exposure: (exposure / EXPOSURE_OUTPUT_SCALE).clamp(-5.0, 5.0),
-        brightness: brightness.clamp(-5.0, 5.0),
-        contrast: contrast.clamp(-100.0, 100.0),
-        highlights: highlights.clamp(-100.0, 100.0),
-        shadows: shadows.clamp(-100.0, 100.0),
-        vibrancy: vibrancy.clamp(-100.0, 100.0),
-        vignette_amount: vignette_amount.clamp(-100.0, 100.0),
-        temperature: auto_temperature,
-        tint: auto_tint,
-        dehaze: dehaze.clamp(-100.0, 100.0),
-        clarity: clarity.clamp(-100.0, 100.0),
-        centre: centre.clamp(-100.0, 100.0),
-        whites: whites.clamp(-100.0, 100.0),
-        blacks: blacks.clamp(-100.0, 100.0),
+        exposure: ((exposure / EXPOSURE_OUTPUT_SCALE).clamp(-5.0, 5.0) * 100.0).round() / 100.0,
+        contrast: contrast.clamp(-100.0, 100.0).round(),
+        highlights: highlights.clamp(-100.0, 100.0).round(),
+        shadows: shadows.clamp(-100.0, 100.0).round(),
+        whites: whites.clamp(-100.0, 100.0).round(),
+        blacks: blacks.clamp(-100.0, 100.0).round(),
     }
 }
 
 pub fn auto_results_to_json(results: &AutoAdjustmentResults) -> serde_json::Value {
-    json!({
-        "exposure": results.exposure,
-        "brightness": results.brightness,
-        "contrast": results.contrast,
-        "highlights": results.highlights,
-        "shadows": results.shadows,
-        "vibrance": results.vibrancy,
-        "vignetteAmount": results.vignette_amount,
-        "temperature": results.temperature,
-        "tint": results.tint,
-        "whiteBalanceMode": "auto",
-        "clarity": results.clarity,
-        "centré": results.centre,
+    json!(results)
+}
 
-        "dehaze": results.dehaze,
-        "sectionVisibility": {
-            "basic": true,
-            "color": true,
-            "effects": true
-        },
-        "whites": results.whites,
-        "blacks": results.blacks
-    })
+#[cfg(test)]
+#[test]
+fn auto_tone_writes_only_the_six_visible_tone_controls() {
+    let image = DynamicImage::ImageRgb8(RgbImage::from_fn(40, 32, |x, y| {
+        image::Rgb([32 + x as u8, 18 + y as u8, 9])
+    }));
+    let payload = auto_results_to_json(&perform_auto_analysis(&image));
+    let fields = payload.as_object().unwrap();
+    assert_eq!(fields.len(), 6);
+    for name in [
+        "exposure",
+        "contrast",
+        "highlights",
+        "shadows",
+        "whites",
+        "blacks",
+    ] {
+        assert!(fields[name].is_number(), "{name}");
+    }
+    assert_ne!(fields["exposure"], json!(0.0));
+    let wb_payload = auto_white_balance_for_image(&image);
+    assert_eq!(wb_payload.as_object().unwrap().len(), 2);
+    assert!(wb_payload["temperature"].is_number());
+    assert!(wb_payload["tint"].is_number());
 }
 
 pub(super) fn white_balance_multipliers(temperature: f64, tint: f64) -> (f64, f64, f64) {

@@ -3,7 +3,6 @@
 //! Uncropped, original-transformed and geometry-transform previews, straighten
 //! and Upright analysis, and access to the loaded original image.
 
-use crate::adjustment_utils::apply_all_transformations;
 use crate::adjustment_utils::hydrate_adjustments;
 use crate::app_settings::load_settings;
 use crate::app_state::AppState;
@@ -39,17 +38,20 @@ use imageproc::drawing::draw_line_segment_mut;
 use imageproc::edges::canny;
 use imageproc::hough::LineDetectionOptions;
 use imageproc::hough::detect_lines;
+use imgref::ImgRef;
 use mozjpeg_rs::Preset;
 use mozjpeg_rs::Subsampling;
+use rgb::{FromSlice, RGBA8};
 use std::borrow::Cow;
 use tauri::Manager;
 use tauri::ipc::Response;
 
-use super::{crop_analysis, lut_processing};
+use super::{crop_analysis, lut_processing, preview_cache::compute_full_transformed_res};
 
 #[tauri::command]
 pub(super) async fn generate_uncropped_preview(
     js_adjustments: serde_json::Value,
+    path: String,
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<Response, String> {
@@ -61,8 +63,10 @@ pub(super) async fn generate_uncropped_preview(
         .original_image
         .lock()
         .unwrap()
-        .clone()
-        .ok_or("No original image loaded")?;
+        .as_ref()
+        .filter(|loaded| loaded.path == path)
+        .cloned()
+        .ok_or("The selected image is still loading")?;
 
     let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
         let state = app_handle.state::<AppState>();
@@ -286,75 +290,106 @@ pub(super) async fn analyze_crop_upright(
     .map_err(|error| format!("Upright analysis worker failed: {error}"))?
 }
 
+fn original_preview_geometry(edits: &serde_json::Value) -> serde_json::Value {
+    let geometry = GEOMETRY_KEYS.iter().copied().chain([
+        "crop",
+        "rotation",
+        "orientationSteps",
+        "flipHorizontal",
+        "flipVertical",
+    ]);
+    let values: serde_json::Map<String, serde_json::Value> = geometry
+        .filter_map(|key| edits.get(key).map(|value| (key.to_owned(), value.clone())))
+        .collect();
+    serde_json::Value::Object(values)
+}
+
+#[cfg(test)]
+#[test]
+fn original_preview_keeps_framing_without_tone_or_local_edits() {
+    let edits = serde_json::json!({
+        "orientationSteps": 1, "rotation": 5.0, "crop": {"x": 2, "y": 3, "width": 40, "height": 60},
+        "lensDistortionAmount": 72, "exposure": 1.25, "temperature": 20, "vignetteAmount": -50,
+        "aiPatches": [{"id": "patch"}], "masks": [{"id": "mask"}], "lutPath": "test.cube",
+    });
+    let before = original_preview_geometry(&edits);
+    assert_eq!(
+        before,
+        serde_json::json!({
+            "orientationSteps": 1, "rotation": 5.0, "crop": {"x": 2, "y": 3, "width": 40, "height": 60},
+            "lensDistortionAmount": 72
+        }),
+    );
+    let rendered = get_all_adjustments_from_json(&before, true, None);
+    assert_eq!(
+        bytemuck::bytes_of(&rendered.global),
+        bytemuck::bytes_of(
+            &get_all_adjustments_from_json(&serde_json::json!({}), true, None).global
+        ),
+    );
+}
+
 #[tauri::command]
-pub(super) fn generate_original_transformed_preview(
+pub(super) async fn generate_original_transformed_preview(
     js_adjustments: serde_json::Value,
+    path: String,
     target_resolution: Option<u32>,
-    state: tauri::State<AppState>,
+    state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<Response, String> {
     let loaded_image = state
         .original_image
         .lock()
         .unwrap()
-        .clone()
-        .ok_or("No original image loaded")?;
+        .as_ref()
+        .filter(|loaded| loaded.path == path)
+        .cloned()
+        .ok_or("The selected image is still loading")?;
+    let context = get_or_init_gpu_context(&state, &app_handle)?;
+    let geometry = original_preview_geometry(&js_adjustments);
 
-    let mut adjustments_clone = js_adjustments.clone();
-
-    if let Some(obj) = adjustments_clone.as_object_mut() {
-        obj.insert(
-            "lensBlurEnabled".to_string(),
-            serde_json::Value::Bool(false),
-        );
-    }
-
-    hydrate_adjustments(&state, &mut adjustments_clone);
-
-    let image_for_preview = if loaded_image.is_raw {
-        let mut raw_preview = loaded_image.image.as_ref().clone();
-        apply_cpu_default_raw_processing(&mut raw_preview);
-        Cow::Owned(raw_preview)
-    } else {
-        Cow::Borrowed(loaded_image.image.as_ref())
-    };
-
-    let (transformed_full_res, _unscaled_crop_offset) =
-        apply_all_transformations(image_for_preview, &adjustments_clone);
-
-    let settings = load_settings(app_handle).unwrap_or_default();
-    let default_dim = settings.editor_preview_resolution.unwrap_or(1920);
-    let preview_dim = target_resolution.unwrap_or(default_dim);
-
-    let (w, h) = transformed_full_res.dimensions();
-    let transformed_image = if w > preview_dim || h > preview_dim {
-        Cow::Owned(downscale_f32_image(
-            transformed_full_res.as_ref(),
-            preview_dim,
-            preview_dim,
-        ))
-    } else {
-        transformed_full_res
-    };
-
-    let (width, height) = transformed_image.dimensions();
-    let rgb_pixels = transformed_image.to_rgb8().into_vec();
-
-    let is_full_resolution = preview_dim >= w.max(h);
-    let encode_quality = if is_full_resolution { 100 } else { 94 };
-    let chroma_subsampling = if is_full_resolution {
-        Subsampling::S444
-    } else {
-        Subsampling::S420
-    };
-
-    let bytes = srgb_preview_encoder(Preset::BaselineFastest)
-        .quality(encode_quality)
-        .subsampling(chroma_subsampling)
-        .fast_color(true)
-        .encode_rgb(&rgb_pixels, width, height)
-        .map_err(|e| format!("Failed to encode with mozjpeg-rs: {}", e))?;
-
+    let bytes = tokio::task::spawn_blocking(move || {
+        let state = app_handle.state::<AppState>();
+        let settings = crate::app_settings::get_cached_settings(&app_handle);
+        let preview_dim =
+            target_resolution.unwrap_or(settings.editor_preview_resolution.unwrap_or(1920));
+        let (source, _) = compute_full_transformed_res(&loaded_image, &geometry)?;
+        let preview = if source.width() > preview_dim || source.height() > preview_dim {
+            Cow::Owned(downscale_f32_image(&source, preview_dim, preview_dim))
+        } else {
+            Cow::Borrowed(source.as_ref())
+        };
+        let tm_override = resolve_tonemapper_override_from_handle(&app_handle, loaded_image.is_raw);
+        let adjustments =
+            get_all_adjustments_from_json(&geometry, loaded_image.is_raw, tm_override);
+        let image = process_and_get_dynamic_image(
+            &context,
+            &state,
+            preview.as_ref(),
+            calculate_full_job_hash(&loaded_image.path, &geometry),
+            RenderRequest {
+                adjustments,
+                mask_layers: MaskLayerProvider::CachedFull(&[]),
+                lut: None,
+                roi: None,
+            },
+            "generate_original_transformed_preview",
+        )?;
+        let rgba = image.as_rgba8().ok_or("Expected RGBA8 original preview")?;
+        let pixels: &[RGBA8] = rgba.as_raw().as_rgba();
+        srgb_preview_encoder(Preset::BaselineFastest)
+            .quality(94)
+            .subsampling(Subsampling::S420)
+            .fast_color(true)
+            .encode_imgref(ImgRef::new(
+                pixels,
+                rgba.width() as usize,
+                rgba.height() as usize,
+            ))
+            .map_err(|error| format!("Failed to encode original preview: {error}"))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     Ok(Response::new(bytes))
 }
 

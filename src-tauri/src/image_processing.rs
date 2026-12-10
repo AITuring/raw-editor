@@ -143,9 +143,10 @@ use auto_adjust::{estimate_auto_white_balance, white_balance_multipliers};
 mod raw_enhancement_tests;
 
 #[tauri::command]
-pub fn calculate_auto_adjustments(
+pub async fn calculate_auto_adjustments(
     path: String,
-    state: tauri::State<AppState>,
+    white_balance: Option<bool>,
+    state: tauri::State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     let original_image = state
         .original_image
@@ -157,9 +158,15 @@ pub fn calculate_auto_adjustments(
         .image
         .clone();
 
-    let results = perform_auto_analysis(&original_image);
-
-    Ok(auto_results_to_json(&results))
+    tokio::task::spawn_blocking(move || {
+        if white_balance.unwrap_or(false) {
+            auto_adjust::auto_white_balance_for_image(&original_image)
+        } else {
+            auto_results_to_json(&perform_auto_analysis(&original_image))
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

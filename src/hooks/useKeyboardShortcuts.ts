@@ -376,7 +376,7 @@ export const useKeyboardShortcuts = ({
         shouldFire: () => true,
         execute: (e: any, s: any) => {
           e.preventDefault();
-          s.ui.setRightPanel(Panel.Crop);
+          s.ui.setRightPanel(s.ui.activeRightPanel === Panel.Crop ? Panel.Adjustments : Panel.Crop);
         },
       },
       toggle_masks: {
