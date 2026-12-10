@@ -182,15 +182,16 @@ pub(crate) fn deterministic_mean(values: &[f64]) -> Option<f64> {
 pub(crate) const RANDOM_SEED_SOURCE_SITE_CONSTANTS: &str = "site_constants_without_run_seed";
 
 /// Recorded in `resources.random_seed_source` when the run seed comes from the
-/// Virtual_Tile `cache_key`.
+/// pipeline version and the content digests of the sources.
 ///
-/// The `cache_key` is
-/// `SHA-256(STACK_PIPELINE_VERSION ‖ sorted_paths ‖ sorted_source_sha256)`
-/// (需求 4.5, `stack_pipeline::virtual_tile::CacheKeyInputs`), so the seed is a
-/// function of the pipeline version, the selection **and the content** of every
-/// Source_RAW. Editing a source without renaming it therefore reseeds the run,
-/// which the earlier path-only derivation could not see.
-pub(crate) const RANDOM_SEED_SOURCE_SHA256_CACHE_KEY: &str = "sha256_cache_key";
+/// The seed is `SHA-256(pipeline_version ‖ sorted source SHA-256 digests)`
+/// ([`derive_run_seed_from_source_content`]).  File paths and names are not
+/// part of it (需求 14.6 revision 2026-12-10, task 22): renaming the photos or
+/// moving their folder must not reseed RANSAC.  Before this revision the seed
+/// was hashed from the Virtual_Tile `cache_key`, which binds the absolute
+/// paths, and a renamed copy of 睡觉9张 produced a different output
+/// (`docs/artwork-lanes/22-determinism-matrix.md`).
+pub(crate) const RANDOM_SEED_SOURCE_SHA256_SOURCE_CONTENT: &str = "sha256_source_content";
 
 /// Sentinel for "no run seed installed". Mixing zero is the identity, so the
 /// RANSAC sites fall back to their site constant alone.
@@ -217,8 +218,7 @@ static RUN_RANDOM_SEED: AtomicU64 = AtomicU64::new(RUN_SEED_UNSET);
 /// identity and would make the seed depend on container padding.
 ///
 /// This is **not** the production derivation any more:
-/// [`derive_run_seed_from_cache_key`] replaced it once the Virtual_Tile
-/// `cache_key` existed. It is kept for the synthetic property tests, which have
+/// [`derive_run_seed_from_source_content`] replaced it. It is kept for the synthetic property tests, which have
 /// no files on disk to digest, and as the reference for what the seed looked
 /// like before the content digests joined it.
 #[allow(dead_code)]
@@ -242,22 +242,32 @@ pub(crate) fn derive_run_seed_from_paths(pipeline_version: &str, source_paths: &
     u64::from_be_bytes(leading)
 }
 
-/// Derive the run seed from the Virtual_Tile `cache_key` (需求 14.6).
+/// Derive the run seed from the pipeline version and the source content (需求 14.6).
 ///
-/// The `cache_key` already binds the pipeline version, the sorted absolute
-/// paths and the sorted per-source content digests (需求 4.5), which is exactly
-/// the input identity the sampling sequence must follow. Hashing it once more
-/// keeps the seed from being a truncation of a value that also names a
-/// directory on disk.
-pub(crate) fn derive_run_seed_from_cache_key(cache_key: &[u8; 32]) -> u64 {
+/// Only the SHA-256 digest of every Source_RAW enters the seed, sorted by raw
+/// bytes so that neither the import order nor the file names or folder can
+/// reach it.  The digests are length-free fixed 32-byte values; the count is
+/// hashed first so that lists of different length cannot collide.  A source
+/// whose digest is unavailable contributes 32 zero bytes, exactly as in the
+/// Virtual_Tile cache key.
+pub(crate) fn derive_run_seed_from_source_content(
+    pipeline_version: &str,
+    source_digests: &[[u8; 32]],
+) -> u64 {
+    let mut sorted = source_digests.to_vec();
+    sorted.sort_unstable();
     let mut hasher = Sha256::new();
-    hasher.update(cache_key);
+    hasher.update((pipeline_version.len() as u64).to_be_bytes());
+    hasher.update(pipeline_version.as_bytes());
+    hasher.update((sorted.len() as u64).to_be_bytes());
+    for digest in &sorted {
+        hasher.update(digest);
+    }
     let digest = hasher.finalize();
     let mut leading = [0u8; 8];
     leading.copy_from_slice(&digest[..8]);
     u64::from_be_bytes(leading)
 }
-
 /// Install the seed of the run that is about to start.
 ///
 /// A seed that happens to hash to [`RUN_SEED_UNSET`] is nudged to 1 so that
@@ -289,7 +299,7 @@ pub(crate) fn run_random_seed_source() -> &'static str {
     if run_random_seed_mix() == RUN_SEED_UNSET {
         RANDOM_SEED_SOURCE_SITE_CONSTANTS
     } else {
-        RANDOM_SEED_SOURCE_SHA256_CACHE_KEY
+        RANDOM_SEED_SOURCE_SHA256_SOURCE_CONTENT
     }
 }
 
@@ -537,17 +547,36 @@ mod tests {
     }
 
     #[test]
-    fn cache_key_seed_is_a_pure_function_of_the_cache_key() {
-        let reference = derive_run_seed_from_cache_key(&[0u8; 32]);
-        assert_eq!(reference, derive_run_seed_from_cache_key(&[0u8; 32]));
-        let mut flipped = [0u8; 32];
-        flipped[31] = 1;
-        assert_ne!(reference, derive_run_seed_from_cache_key(&flipped));
+    fn content_seed_ignores_paths_and_order_but_follows_content() {
+        let a = [0x11u8; 32];
+        let b = [0x22u8; 32];
+        let reference = derive_run_seed_from_source_content("stack-v", &[a, b]);
+        // Import order and file names never reach the seed: only digests do.
+        assert_eq!(
+            reference,
+            derive_run_seed_from_source_content("stack-v", &[b, a])
+        );
+        // Changed content, version or source count reseeds the run.
+        let mut edited = b;
+        edited[31] ^= 1;
+        assert_ne!(
+            reference,
+            derive_run_seed_from_source_content("stack-v", &[a, edited])
+        );
+        assert_ne!(
+            reference,
+            derive_run_seed_from_source_content("stack-w", &[a, b])
+        );
+        assert_ne!(
+            reference,
+            derive_run_seed_from_source_content("stack-v", &[a, b, b])
+        );
         // A literal expectation, so a change to the derivation shows up here
         // rather than as an unexplained pixel diff.
-        assert_eq!(reference, 0x6668_7aad_f862_bd77);
-        // The seed is not a truncation of the cache key itself.
-        assert_ne!(reference, u64::from_be_bytes([0u8; 8]));
+        assert_eq!(
+            derive_run_seed_from_source_content("stack-v", &[[0u8; 32]]),
+            0xe2bf_936c_2ba9_1a26
+        );
     }
 
     /// This test owns the process wide run seed, so it exercises the install,
@@ -558,12 +587,12 @@ mod tests {
         assert_eq!(run_random_seed_mix(), RUN_SEED_UNSET);
         assert_eq!(run_random_seed_source(), RANDOM_SEED_SOURCE_SITE_CONSTANTS);
 
-        let seed = derive_run_seed_from_cache_key(&[0x5Au8; 32]);
+        let seed = derive_run_seed_from_source_content("stack-v", &[[0x5Au8; 32]]);
         set_run_random_seed(seed);
         assert_eq!(run_random_seed_mix(), seed);
         assert_eq!(
             run_random_seed_source(),
-            RANDOM_SEED_SOURCE_SHA256_CACHE_KEY
+            RANDOM_SEED_SOURCE_SHA256_SOURCE_CONTENT
         );
 
         // A digest of zero must stay distinguishable from "not installed".
@@ -571,7 +600,7 @@ mod tests {
         assert_eq!(run_random_seed_mix(), 1);
         assert_eq!(
             run_random_seed_source(),
-            RANDOM_SEED_SOURCE_SHA256_CACHE_KEY
+            RANDOM_SEED_SOURCE_SHA256_SOURCE_CONTENT
         );
 
         clear_run_random_seed();

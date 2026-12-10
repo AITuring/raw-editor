@@ -37,7 +37,7 @@
 //!   an error that could abort a run.
 //!
 //! The cache key is also the run's RANSAC seed source, see
-//! [`super::determinism::derive_run_seed_from_cache_key`].
+//! [`super::determinism::derive_run_seed_from_source_content`] (content digests only, not the paths).
 
 // The cache is declared complete up front so its unit tests can pin the layout,
 // the key derivation and every verification branch, while the fusion call site
