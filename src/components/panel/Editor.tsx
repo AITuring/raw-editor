@@ -10,6 +10,8 @@ import { Adjustments, AiPatch, MaskContainer } from '../../utils/adjustments';
 import {
   areCropsApproximatelyEqual,
   calculateCenteredCrop,
+  finalizeCropBounds,
+  getOrientedDimensions,
   isCropWithinBounds,
 } from '../../utils/cropUtils';
 import EditorToolbar from './editor/EditorToolbar';
@@ -273,8 +275,9 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const handleStraighten = useCallback(
     (angleCorrection: number) => {
       setAdjustments((prev: Adjustments) => {
-        const newRotation = Math.max(-45, Math.min(45, (prev.rotation || 0) + angleCorrection));
-        return { ...prev, rotation: newRotation };
+        const rotation = prev.rotation || 0;
+        const newRotation = Math.max(-45, Math.min(45, rotation + angleCorrection));
+        return newRotation === rotation ? prev : { ...prev, rotation: newRotation };
       });
       setEditor({ isStraightenActive: false });
     },
@@ -1684,6 +1687,11 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         lensDistortionAmount: adjustments.lensDistortionAmount,
         lensDistortionEnabled: adjustments.lensDistortionEnabled,
         lensDistortionParams: adjustments.lensDistortionParams,
+        lensTcaAmount: adjustments.lensTcaAmount,
+        lensTcaEnabled: adjustments.lensTcaEnabled,
+        lensVignetteAmount: adjustments.lensVignetteAmount,
+        lensVignetteEnabled: adjustments.lensVignetteEnabled,
+        sectionVisibility: adjustments.sectionVisibility,
         transformAspect: adjustments.transformAspect,
         transformDistortion: adjustments.transformDistortion,
         transformProjection: adjustments.transformProjection,
@@ -1700,6 +1708,11 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       adjustments.lensDistortionAmount,
       adjustments.lensDistortionEnabled,
       adjustments.lensDistortionParams,
+      adjustments.lensTcaAmount,
+      adjustments.lensTcaEnabled,
+      adjustments.lensVignetteAmount,
+      adjustments.lensVignetteEnabled,
+      adjustments.sectionVisibility,
       adjustments.transformAspect,
       adjustments.transformDistortion,
       adjustments.transformProjection,
@@ -1837,7 +1850,6 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
           adjustments,
         );
       } else {
-
         if (isCropWithinBounds(currentAdjCrop, W, H, effectiveRotation, constrainCrop, adjustments)) {
           nextPixelCrop = currentAdjCrop;
         } else {
@@ -1878,13 +1890,17 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
               adjustments,
             );
           } else {
-            nextPixelCrop = {
-              unit: 'px',
-              x: Math.ceil(bestCrop.x),
-              y: Math.ceil(bestCrop.y),
-              width: Math.floor(bestCrop.width),
-              height: Math.floor(bestCrop.height),
-            };
+            nextPixelCrop =
+              finalizeCropBounds(bestCrop, W, H, effectiveRotation, constrainCrop, adjustments, aspectRatio) ??
+              calculateCenteredCrop(
+                selectedImage.width,
+                selectedImage.height,
+                orientationSteps,
+                A,
+                effectiveRotation,
+                constrainCrop,
+                adjustments,
+              );
           }
         }
       }
@@ -1910,11 +1926,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       if (
         nextPixelCrop &&
         (currentAdjCrop || !areCropsApproximatelyEqual(nextPixelCrop, { unit: 'px', x: 0, y: 0, width: W, height: H }, 0)) &&
-        (!currentAdjCrop ||
-          Math.abs(currentAdjCrop.x - nextPixelCrop.x) > 1 ||
-          Math.abs(currentAdjCrop.y - nextPixelCrop.y) > 1 ||
-          Math.abs(currentAdjCrop.width - nextPixelCrop.width) > 1 ||
-          Math.abs(currentAdjCrop.height - nextPixelCrop.height) > 1)
+        !areCropsApproximatelyEqual(currentAdjCrop, nextPixelCrop, 0)
       ) {
         setAdjustments((prev: Adjustments) => ({ ...prev, crop: nextPixelCrop }));
       }
@@ -2245,20 +2257,24 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         return;
       }
 
-      const orientationSteps = adjustments.orientationSteps || 0;
-      const isSwapped = orientationSteps === 1 || orientationSteps === 3;
-
-      const baseW = isSwapped ? selectedImage.height : selectedImage.width;
-      const baseH = isSwapped ? selectedImage.width : selectedImage.height;
-
-      const left = Math.round((pc.x / 100) * baseW);
-      const top = Math.round((pc.y / 100) * baseH);
-      const width = Math.round(((pc.x + pc.width) / 100) * baseW) - left;
-      const height = Math.round(((pc.y + pc.height) / 100) * baseH) - top;
-      if (width < 1 || height < 1) return;
-      const newPixelCrop: Crop | null = left === 0 && top === 0 && width === baseW && height === baseH
+      const { width, height } = getOrientedDimensions(
+        selectedImage.width,
+        selectedImage.height,
+        adjustments.orientationSteps,
+      );
+      const pixelCrop = finalizeCropBounds(
+        pc,
+        width,
+        height,
+        adjustments.rotation || 0,
+        adjustments.constrainCrop ?? false,
+        adjustments,
+        adjustments.aspectRatio,
+      );
+      if (!pixelCrop) return;
+      const newPixelCrop = areCropsApproximatelyEqual(pixelCrop, { unit: 'px', x: 0, y: 0, width, height }, 0)
         ? null
-        : { unit: 'px', x: left, y: top, width, height };
+        : pixelCrop;
       if (prevCropParams.current) {
         prevCropParams.current.wasMaximized = false;
       }
@@ -2270,7 +2286,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         return prev;
       });
     },
-    [selectedImage, adjustments.orientationSteps, setAdjustments, liveRotation],
+    [selectedImage, adjustments, setAdjustments, liveRotation],
   );
 
   if (!selectedImage) {

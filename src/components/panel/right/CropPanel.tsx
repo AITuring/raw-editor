@@ -1,4 +1,4 @@
-import { type ChangeEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
   FlipHorizontal,
@@ -30,6 +30,7 @@ import { useEditorActions } from '../../../hooks/useEditorActions';
 import {
   calculateAreaPreservingCrop,
   calculateCenteredCrop,
+  getCropOutputDimensions,
   isCropWithinBounds,
   resolveCropForConstraintChange,
   rotateCropQuarterTurn,
@@ -43,6 +44,7 @@ import {
   type CropGuideMode,
   type UprightMode,
 } from '../../../types/crop';
+import { shouldIgnoreShortcutEvent } from '../../../utils/keyboardUtils';
 import { mapOrientedUprightCorrection, snapUprightGuides, solveGuidedUpright } from '../../../utils/upright';
 import { BASE_RATIO, ORIGINAL_RATIO, RATIO_TOLERANCE, orientRatio, type CropPreset } from './CropPanel/aspectRatios';
 import { type StraightenAnalysisResult, type UprightAnalysisResult } from './CropPanel/analysisResults';
@@ -52,6 +54,7 @@ export default function CropPanel() {
   const { t } = useTranslation();
   const selectedImage = useEditorStore((s) => s.selectedImage);
   const adjustments = useEditorStore((s) => s.adjustments);
+  const liveRotation = useEditorStore((s) => s.liveRotation);
   const isStraightenActive = useEditorStore((s) => s.isStraightenActive);
   const cropGuideMode = useEditorStore((s) => s.cropGuideMode);
   const uprightMode = useEditorStore((s) => s.uprightMode);
@@ -74,7 +77,6 @@ export default function CropPanel() {
   const [isAutoStraightening, setIsAutoStraightening] = useState(false);
   const [isAnalyzingUpright, setIsAnalyzingUpright] = useState(false);
 
-  const [localRotation, setLocalRotation] = useState<number | null>(null);
   const localRotationRef = useRef<number | null>(null);
   const lastConstrainedRatioRef = useRef<number | null>(null);
   const preferredPresetIdRef = useRef<string | null>(null);
@@ -125,7 +127,6 @@ export default function CropPanel() {
 
   const updateLocalRotation = useCallback(
     (val: number | null) => {
-      setLocalRotation(val);
       localRotationRef.current = val;
       setEditor({ liveRotation: val });
     },
@@ -363,7 +364,6 @@ export default function CropPanel() {
       return;
     }
 
-
     lastSyncedRatio.current = newAspectRatio;
     setDisplayPresetId('custom');
     if (!aspectRatio || Math.abs(aspectRatio - newAspectRatio) > RATIO_TOLERANCE) {
@@ -375,6 +375,7 @@ export default function CropPanel() {
   };
 
   const handleCustomInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (event.key !== 'Enter' && event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
@@ -516,11 +517,7 @@ export default function CropPanel() {
 
   const isOrientationToggleDisabled = !isAspectConstrained || !aspectRatio || aspectRatio === 1;
 
-  const fineRotation = useMemo(() => {
-    return rotation || 0;
-  }, [rotation]);
-
-  const displayRotation = localRotation !== null ? localRotation : fineRotation;
+  const displayRotation = liveRotation ?? (rotation || 0);
 
   const handleFineRotationChange = (e: any) => {
     if (isGuidedUprightActive) {
@@ -784,12 +781,8 @@ export default function CropPanel() {
 
   const cropDimensionsLabel = useMemo(() => {
     if (!selectedImage?.width || !selectedImage?.height) return '';
-    const isSwapped = orientationSteps === 1 || orientationSteps === 3;
-    const fallbackWidth = isSwapped ? selectedImage.height : selectedImage.width;
-    const fallbackHeight = isSwapped ? selectedImage.width : selectedImage.height;
-    const width = Math.max(1, Math.round(adjustments.crop?.width ?? fallbackWidth));
-    const height = Math.max(1, Math.round(adjustments.crop?.height ?? fallbackHeight));
-    return t('editor.crop.outputDimensions', { width, height });
+    const size = getCropOutputDimensions(selectedImage.width, selectedImage.height, orientationSteps, adjustments.crop);
+    return t('editor.crop.outputDimensions', size);
   }, [adjustments.crop, orientationSteps, selectedImage, t]);
 
   const hasGeometryAdjustments = useMemo(
@@ -834,9 +827,8 @@ export default function CropPanel() {
     [setEditor],
   );
 
-  const handleConstrainCropChange = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
-      const nextConstrainCrop = event.target.checked;
+  const updateConstrainCrop = useCallback(
+    (nextConstrainCrop: boolean) => {
       setAdjustments((prev: Adjustments) => {
         if (!selectedImage?.width || !selectedImage?.height) {
           return { ...prev, constrainCrop: nextConstrainCrop };
@@ -920,7 +912,10 @@ export default function CropPanel() {
         }
 
         const rounded = { ...best, x: Math.round(best.x), y: Math.round(best.y) };
-        return rounded.x === sourceCrop.x && rounded.y === sourceCrop.y ? prev : { ...prev, crop: rounded };
+        if (rounded.x === sourceCrop.x && rounded.y === sourceCrop.y) return prev;
+        if (!isCropWithinBounds(rounded, imageWidth, imageHeight, prev.rotation || 0, prev.constrainCrop, prev))
+          return prev;
+        return { ...prev, crop: rounded };
       });
     },
     [selectedImage, setAdjustments],
@@ -999,14 +994,15 @@ export default function CropPanel() {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const { activeView, isEditorExportDialogOpen } = useUIStore.getState();
-      if (event.defaultPrevented || activeView !== 'editor' || isEditorExportDialogOpen) return;
+      if (activeView !== 'editor' || isEditorExportDialogOpen || shouldIgnoreShortcutEvent(event)) return;
 
-      const target = event.target as HTMLElement | null;
-      const isEditingText =
-        target?.matches('input, textarea, select, [contenteditable="true"]') ||
-        Boolean(target?.closest('[contenteditable="true"]'));
+      const target = event.target instanceof Element ? event.target : document.activeElement;
+      if (target?.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"]')) return;
       const isArrowKey = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key);
-      if (isEditingText || (event.repeat && !isArrowKey)) return;
+      if (event.repeat && !isArrowKey) return;
+      if ((isArrowKey || event.key === 'Enter') && target?.closest('[tabindex], button, a[href], summary')) {
+        if (!target.closest('.ReactCrop')) return;
+      }
 
       const hasCommandModifier = event.metaKey || event.ctrlKey;
 
@@ -1048,7 +1044,7 @@ export default function CropPanel() {
         nudgeCrop(deltaX, deltaY);
         return;
       }
-      if (event.key === 'Enter' && !target?.closest('button, a[href], [role="button"]')) {
+      if (event.key === 'Enter' && !event.altKey && !event.shiftKey) {
         event.preventDefault();
         handleFinishCrop();
         return;
@@ -1100,13 +1096,12 @@ export default function CropPanel() {
                 </label>
                 <div className="crop-aspect-controls">
                   <select
-                    aria-label={t('editor.crop.aspectRatioHeading')}
                     className="crop-select ui-native-select"
                     id="crop-aspect-preset"
                     onChange={(event) => handlePresetChange(event.target.value)}
                     value={displayPresetId}
                   >
-                    {PRESETS.slice(0, 2).map((preset) => (
+                    {PRESETS.map((preset) => (
                       <option key={preset.id} title={preset.tooltip} value={preset.id}>
                         {preset.name}
                       </option>
@@ -1114,11 +1109,6 @@ export default function CropPanel() {
                     <option title={t('editor.crop.presets.custom.tooltip')} value="custom">
                       {t('editor.crop.presets.custom.name')}
                     </option>
-                    {PRESETS.slice(2).map((preset) => (
-                      <option key={preset.id} title={preset.tooltip} value={preset.id}>
-                        {preset.name}
-                      </option>
-                    ))}
                   </select>
                   <button
                     aria-label={getOrientationTooltip()}
@@ -1160,41 +1150,53 @@ export default function CropPanel() {
               </div>
 
               {isCustomActive && (
-                <div className="crop-field crop-custom-field">
-                  <span className="crop-field-label">{t('editor.crop.presets.custom.name')}</span>
-                  <div className="crop-custom-inputs">
-                    <input
-                      aria-label={t('editor.crop.custom.wTooltip')}
-                      className="crop-number-input"
-                      data-tooltip={t('editor.crop.custom.wTooltip')}
-                      min="0"
-                      name="customW"
-                      onBlur={handleApplyCustomRatio}
-                      onChange={handleCustomInputChange}
-                      onFocus={handleCustomInputFocus}
-                      onKeyDown={handleCustomInputKeyDown}
-                      placeholder={t('editor.crop.custom.wPlaceholder')}
-                      type="number"
-                      value={customW}
-                    />
-                    <X aria-hidden="true" className="shrink-0 text-text-secondary" size={12} />
-                    <input
-                      aria-label={t('editor.crop.custom.hTooltip')}
-                      className="crop-number-input"
-                      data-tooltip={t('editor.crop.custom.hTooltip')}
-                      min="0"
-                      name="customH"
-                      onBlur={handleApplyCustomRatio}
-                      onChange={handleCustomInputChange}
-                      onFocus={handleCustomInputFocus}
-                      onKeyDown={handleCustomInputKeyDown}
-                      placeholder={t('editor.crop.custom.hPlaceholder')}
-                      type="number"
-                      value={customH}
-                    />
-                  </div>
+                <div className="crop-custom-inputs">
+                  <input
+                    aria-label={t('editor.crop.custom.wTooltip')}
+                    className="crop-number-input"
+                    data-tooltip={t('editor.crop.custom.wTooltip')}
+                    min="0"
+                    name="customW"
+                    onBlur={handleApplyCustomRatio}
+                    onChange={handleCustomInputChange}
+                    onFocus={handleCustomInputFocus}
+                    onKeyDown={handleCustomInputKeyDown}
+                    placeholder={t('editor.crop.custom.wPlaceholder')}
+                    type="number"
+                    value={customW}
+                  />
+                  <X aria-hidden="true" className="shrink-0 text-text-secondary" size={12} />
+                  <input
+                    aria-label={t('editor.crop.custom.hTooltip')}
+                    className="crop-number-input"
+                    data-tooltip={t('editor.crop.custom.hTooltip')}
+                    min="0"
+                    name="customH"
+                    onBlur={handleApplyCustomRatio}
+                    onChange={handleCustomInputChange}
+                    onFocus={handleCustomInputFocus}
+                    onKeyDown={handleCustomInputKeyDown}
+                    placeholder={t('editor.crop.custom.hPlaceholder')}
+                    type="number"
+                    value={customH}
+                  />
                 </div>
               )}
+            </section>
+
+            <section className="crop-tool-section">
+              <Slider
+                defaultValue={0}
+                displayDecimals={1}
+                label={t('editor.crop.angleLabel')}
+                max={45}
+                min={-45}
+                onChange={handleFineRotationChange}
+                onDragStateChange={handleDragStateChange}
+                step={0.1}
+                suffix="°"
+                value={displayRotation}
+              />
 
               <div className="crop-straighten-row">
                 <div className="crop-inline-tool-group">
@@ -1236,66 +1238,13 @@ export default function CropPanel() {
                   <RotateCcw aria-hidden="true" size={14} strokeWidth={1.8} />
                 </button>
               </div>
-
-              <div className="crop-angle-slider">
-                <Slider
-                  defaultValue={0}
-                  displayDecimals={1}
-                  label={t('editor.crop.angleLabel')}
-                  max={45}
-                  min={-45}
-                  onChange={handleFineRotationChange}
-                  onDragStateChange={handleDragStateChange}
-                  step={0.1}
-                  suffix="°"
-                  value={displayRotation}
-                />
-              </div>
-
-              <div className="crop-constraint-row">
-                <label className="crop-checkbox-label">
-                  <input checked={constrainCrop} onChange={handleConstrainCropChange} type="checkbox" />
-                  <span className="crop-constraint-copy">
-                    <span>{t('editor.crop.constrainToImage')}</span>
-                    <small className="crop-constraint-note">
-                      {t(constrainCrop ? 'editor.crop.constrainEnabledHint' : 'editor.crop.constrainDisabledHint')}
-                    </small>
-                  </span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <button
-                    className="rounded bg-bg-tertiary px-2 py-0.5 text-[11px] font-medium text-text-secondary hover:text-text-primary transition-colors"
-                    onClick={() => {
-                      if (!selectedImage?.width || !selectedImage?.height) return;
-                      setAdjustments((prev: Adjustments) => {
-                        const trimmed = resolveCropForConstraintChange(
-                          selectedImage.width,
-                          selectedImage.height,
-                          prev.orientationSteps ?? 0,
-                          prev.aspectRatio,
-                          prev.rotation ?? 0,
-                          prev.crop,
-                          true,
-                          prev,
-                        );
-                        return { ...prev, constrainCrop: true, crop: trimmed };
-                      });
-                    }}
-                    title={t('editor.crop.trimTransparentTooltip')}
-                    type="button"
-                  >
-                    {t('editor.crop.trimTransparent')}
-                  </button>
-                  <output className="crop-dimensions" title={t('editor.crop.outputDimensionsTooltip')}>
-                    {cropDimensionsLabel}
-                  </output>
-                </div>
-              </div>
             </section>
 
             <section className="crop-tool-section">
-              <div className="crop-section-heading">{t('editor.crop.orientationHeading')}</div>
-              <div className="crop-action-strip">
+              <h3 className="crop-section-heading" id="crop-orientation-heading">
+                {t('editor.crop.orientationHeading')}
+              </h3>
+              <div aria-labelledby="crop-orientation-heading" className="crop-action-strip" role="group">
                 <button
                   aria-label={t('editor.crop.tooltips.rotateLeft')}
                   className="crop-action-button"
@@ -1345,6 +1294,7 @@ export default function CropPanel() {
             <section className="crop-tool-section crop-geometry-section">
               <div className="crop-collapsible-heading">
                 <button
+                  aria-controls="crop-geometry-content"
                   aria-expanded={isGeometryExpanded}
                   className="crop-collapsible-trigger"
                   onClick={() => setIsGeometryExpanded((expanded) => !expanded)}
@@ -1375,6 +1325,7 @@ export default function CropPanel() {
               <div
                 aria-hidden={!isGeometryExpanded}
                 className={clsx('crop-collapsible-content', isGeometryExpanded && 'is-expanded')}
+                id="crop-geometry-content"
                 inert={!isGeometryExpanded}
               >
                 <div>
@@ -1439,6 +1390,29 @@ export default function CropPanel() {
                   />
                 </div>
               </div>
+              <div className="crop-constraint-row">
+                <label className="crop-checkbox-label" data-tooltip={t('editor.crop.constrainEnabledHint')}>
+                  <input
+                    aria-describedby="crop-constraint-hint"
+                    checked={constrainCrop}
+                    onChange={(event) => updateConstrainCrop(event.target.checked)}
+                    type="checkbox"
+                  />
+                  <span>{t('editor.crop.constrainToImage')}</span>
+                </label>
+                <span className="sr-only" id="crop-constraint-hint">
+                  {t('editor.crop.constrainEnabledHint')}
+                </span>
+                <button
+                  className="crop-inline-tool crop-trim-action"
+                  data-tooltip={t('editor.crop.trimTransparentTooltip')}
+                  disabled={!selectedImage.width || !selectedImage.height}
+                  onClick={() => updateConstrainCrop(true)}
+                  type="button"
+                >
+                  {t('editor.crop.trimTransparent')}
+                </button>
+              </div>
             </section>
           </>
         ) : (
@@ -1456,12 +1430,19 @@ export default function CropPanel() {
       </div>
       {selectedImage && (
         <div className="crop-panel-footer">
-          <button className="crop-session-button" onClick={handleCancelCrop} type="button">
-            {t('contextMenus.editor.cancel')}
-          </button>
-          <button className="crop-session-button is-primary" onClick={handleFinishCrop} type="button">
-            {t('editor.externalEdit.done')}
-          </button>
+          {cropDimensionsLabel && (
+            <output aria-live="off" className="crop-dimensions" title={t('editor.crop.outputDimensionsTooltip')}>
+              {cropDimensionsLabel}
+            </output>
+          )}
+          <div className="crop-session-actions">
+            <button className="crop-session-button" onClick={handleCancelCrop} type="button">
+              {t('contextMenus.editor.cancel')}
+            </button>
+            <button className="crop-session-button is-primary" onClick={handleFinishCrop} type="button">
+              {t('editor.externalEdit.done')}
+            </button>
+          </div>
         </div>
       )}
     </div>

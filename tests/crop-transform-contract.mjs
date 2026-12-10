@@ -13,6 +13,7 @@ async function loadTypeScriptModule(relativePath) {
 
 const upright = await loadTypeScriptModule('src/utils/upright.ts');
 const crop = await loadTypeScriptModule('src/utils/cropUtils.ts');
+const angles = await loadTypeScriptModule('src/utils/cropAngles.ts');
 const latestQueue = await loadTypeScriptModule('src/utils/latestOnlyAsyncQueue.ts');
 const [
   tauriCommands,
@@ -33,6 +34,18 @@ const [
   readSourceModule(process.cwd(), 'src/hooks/useImageProcessing.ts'),
   readSourceModule(process.cwd(), 'src/utils/adjustments.ts'),
 ]);
+
+const origin = { x: 0, y: 0 };
+const diagonal = { x: 100, y: 20 };
+const correction = angles.getStraightenCorrection(origin, diagonal);
+assert.ok(Math.abs(correction + 11.309932) < 1e-6, 'a screen-space line produces only its residual correction');
+assert.ok(Math.abs(angles.getStraightenCorrection(diagonal, origin) - correction) < 1e-6, 'drawing backwards preserves correction');
+assert.equal(angles.getStraightenCorrection(origin, { x: 100, y: 0 }), 0, 'a level line preserves existing rotation');
+assert.equal(angles.getStraightenCorrection(origin, { x: 0, y: 100 }), 0, 'vertical lines can also straighten');
+assert.equal(angles.getStraightenCorrection(origin, { x: 2, y: 3 }), null, 'a click or very short line does not rotate');
+assert.equal(angles.getCropDragRotation(8, 175, -175), 18, 'corner dragging remains continuous across ±180°');
+assert.equal(angles.getCropDragRotation(30, -10, 30), 45, 'corner dragging uses the same limits as the slider');
+assert.equal(angles.getCropDragRotation(0.082, 45, 45), 0.082, 'clicking a corner preserves an existing precise angle');
 
 assert.match(tauriCommands, /async fn analyze_crop_upright\(/, 'Upright must execute through a native image command');
 assert.match(tauriCommands, /generate_handler!\[[\s\S]*analyze_crop_upright,/, 'Upright command must be registered');
@@ -310,4 +323,76 @@ await new Promise((resolvePromise) => setImmediate(resolvePromise));
 assert.deepEqual(queueResults, ['first-result', 'latest-result', 'resumed-result']);
 queue.dispose();
 
-console.log('Validated crop reset, Upright, projection constraints, and latest-only crop preview scheduling.');
+for (const orientationSteps of [0, 1, 2, 3]) {
+  const { width, height } = crop.getOrientedDimensions(120, 80, orientationSteps);
+  const originalFrame = { unit: 'px', x: 0, y: 0, width, height };
+  for (const flipHorizontal of [false, true]) {
+    for (const flipVertical of [false, true]) {
+      const transform = { ...identityTransform, orientationSteps, flipHorizontal, flipVertical };
+      assert.deepEqual(
+        crop.calculateCenteredCrop(120, 80, orientationSteps, width / height, 0, true, transform),
+        originalFrame,
+        'a quarter turn or reflection must preserve a full frame with no blank pixels',
+      );
+    }
+  }
+}
+
+const turnedPerspective = {
+  ...identityTransform,
+  orientationSteps: 1,
+  flipHorizontal: true,
+  flipVertical: true,
+  transformVertical: 32,
+  transformHorizontal: -24,
+};
+const perspectiveEdgeCrop = { unit: 'px', x: 27, y: 12, width: 15, height: 18 };
+assert.equal(crop.isCropWithinBounds(perspectiveEdgeCrop, 80, 120, 0, true, turnedPerspective), true);
+assert.equal(
+  crop.isCropWithinBounds({ ...perspectiveEdgeCrop, y: 11 }, 80, 120, 0, true, turnedPerspective),
+  false,
+  'moving the crop past the perspective-adjusted source edge must be rejected',
+);
+
+const rotatedEdgeCrop = { unit: 'px', x: 13, y: 13, width: 15, height: 18 };
+assert.equal(crop.isCropWithinBounds(rotatedEdgeCrop, 80, 120, -13.7, true, turnedPerspective), true);
+assert.equal(
+  crop.isCropWithinBounds({ ...rotatedEdgeCrop, y: 12 }, 80, 120, -13.7, true, turnedPerspective),
+  false,
+  'straightening must be inverted before the orthogonal and perspective transforms',
+);
+
+const zoomedGeometry = { ...identityTransform, transformScale: 150 };
+const cornerCrop = { unit: 'px', x: 0, y: 0, width: 20, height: 20 };
+assert.equal(crop.isCropWithinBounds(cornerCrop, 120, 80, 14, true, zoomedGeometry), false);
+assert.equal(crop.isCropWithinBounds(cornerCrop, 120, 80, 14, false, zoomedGeometry), true);
+assert.equal(crop.isCropWithinBounds({ ...cornerCrop, x: 12, y: 12 }, 120, 80, 14, true, zoomedGeometry), true);
+
+const slightOffset = { ...identityTransform, transformXOffset: 0.02 };
+const leftEdgeCrop = { unit: 'px', x: 0, y: 220, width: 100, height: 100 };
+assert.equal(crop.isCropWithinBounds(leftEdgeCrop, 1000, 800, 0, true, slightOffset), false,
+  'a source sample 0.2 pixels outside the frame is transparent to the native geometry sampler');
+assert.equal(crop.isCropWithinBounds({ ...leftEdgeCrop, x: 1 }, 1000, 800, 0, true, slightOffset), true);
+
+const drag = { unit: 'px', x: 1788.51, y: 413.05, width: 4677.45, height: 4677.45 };
+const angle = 11.31;
+assert.equal(crop.isCropWithinBounds(drag, 8256, 5504, angle, true, identityTransform), true);
+const rounded = crop.finalizeCropBounds(drag, 8256, 5504, angle, false, identityTransform, null);
+assert.deepEqual(rounded, { unit: 'px', x: 1789, y: 413, width: 4677, height: 4678 });
+assert.equal(crop.isCropWithinBounds(rounded, 8256, 5504, angle, true, identityTransform), false,
+  'unconstrained rounding can reintroduce a partially transparent pixel after a valid rotated drag');
+assert.deepEqual(
+  crop.finalizeCropBounds(drag, 8256, 5504, angle, true, identityTransform, null),
+  { unit: 'px', x: 1789, y: 414, width: 4676, height: 4676 },
+);
+assert.deepEqual(
+  crop.finalizeCropBounds(drag, 8256, 5504, angle, true, identityTransform, 1),
+  { unit: 'px', x: 1789, y: 413, width: 4677, height: 4677 },
+);
+assert.deepEqual(
+  crop.getCropOutputDimensions(8256, 5504, 0, { unit: 'px', x: 8100, y: 0, width: 200, height: 1000 }),
+  { width: 156, height: 1000 },
+  'the crop panel and export dialog must both report the clipped output width',
+);
+
+console.log('Validated crop reset, Upright, transformed crop boundaries, and latest-only crop preview scheduling.');

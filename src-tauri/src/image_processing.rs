@@ -68,6 +68,7 @@ pub use geometry_params::{
 mod downscale;
 
 pub use downscale::downscale_f32_image;
+pub(crate) use downscale::downscale_preview_image;
 
 mod geometry_sampling;
 

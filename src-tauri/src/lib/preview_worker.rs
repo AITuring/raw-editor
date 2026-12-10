@@ -31,11 +31,8 @@ use crate::render_strategy::RenderTier;
 use crate::render_strategy::resolve_preview_render_tier;
 use image::DynamicImage;
 use image::GenericImageView;
-use imgref::ImgRef;
-use mozjpeg_rs::Preset;
-use mozjpeg_rs::Subsampling;
-use rgb::FromSlice;
-use rgb::RGBA8;
+use image::{Rgb, RgbImage, RgbaImage};
+use mozjpeg_rs::{Encoder, Preset, Subsampling};
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::sync::mpsc::Receiver;
@@ -56,6 +53,43 @@ pub(super) fn should_output_to_native_display(
         && has_native_display
         && width <= max_texture_dimension
         && height <= max_texture_dimension
+}
+
+pub(super) fn encode_preview_jpeg(
+    encoder: &Encoder,
+    image: &RgbaImage,
+    show_transparency: bool,
+    origin: (u32, u32),
+) -> Result<Vec<u8>, mozjpeg_rs::Error> {
+    let (width, height) = image.dimensions();
+    if show_transparency {
+        let composited = composite_preview_alpha(image, origin);
+        encoder.encode_rgb(composited.as_raw(), width, height)
+    } else {
+        encoder.encode_rgba(image.as_raw(), width, height)
+    }
+}
+
+fn composite_preview_alpha(image: &RgbaImage, origin: (u32, u32)) -> RgbImage {
+    RgbImage::from_fn(image.width(), image.height(), |x, y| {
+        let pixel = image.get_pixel(x, y).0;
+        if pixel[3] == u8::MAX {
+            return Rgb([pixel[0], pixel[1], pixel[2]]);
+        }
+
+        // Keep the checker anchored to the image when rendering a viewport patch.
+        let x = x + origin.0;
+        let y = y + origin.1;
+        let checker = if ((x / 12) + (y / 12)).is_multiple_of(2) {
+            35u16
+        } else {
+            47u16
+        };
+        let alpha = pixel[3] as u16;
+        Rgb(std::array::from_fn(|channel| {
+            ((pixel[channel] as u16 * alpha + checker * (255 - alpha) + 127) / 255) as u8
+        }))
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -318,15 +352,6 @@ pub(super) fn process_preview_job(
             _ => return Err("Expected Rgba8 image from GPU for encoding".to_string()),
         };
 
-        let raw_bytes: &[u8] = final_rgba_image.as_raw();
-        let rgba8_pixels: &[RGBA8] = raw_bytes.as_rgba();
-
-        let img_ref = ImgRef::new(
-            rgba8_pixels,
-            final_rgba_image.width() as usize,
-            final_rgba_image.height() as usize,
-        );
-
         let step_start = std::time::Instant::now();
 
         let is_settled_viewport_patch = !is_interactive && pixel_roi.is_some();
@@ -341,21 +366,23 @@ pub(super) fn process_preview_job(
             Subsampling::S420
         };
 
-        let encode_result = srgb_preview_encoder(Preset::BaselineFastest)
+        let encoder = srgb_preview_encoder(Preset::BaselineFastest)
             .quality(encode_quality)
             .subsampling(chroma_subsampling)
-            .fast_color(true)
-            .encode_imgref(img_ref);
+            .fast_color(true);
+        let origin = pixel_roi.map_or((0, 0), |roi| (roi.x, roi.y));
+        let encode_result = encode_preview_jpeg(
+            &encoder,
+            final_rgba_image,
+            processing_image.color().has_alpha(),
+            origin,
+        );
 
         match encode_result {
             Ok(jpeg_bytes) => {
                 if is_interactive || pixel_roi.is_some() {
                     let (roi_w, roi_h) = final_rgba_image.dimensions();
-                    let (rx, ry) = if let Some(r) = pixel_roi {
-                        (r.x, r.y)
-                    } else {
-                        (0, 0)
-                    };
+                    let (rx, ry) = origin;
 
                     let response = encode_preview_patch(
                         &jpeg_bytes,
@@ -398,6 +425,55 @@ pub(super) fn process_preview_job(
             fn_start.elapsed()
         );
         Err("Processing failed".to_string())
+    }
+}
+
+#[cfg(test)]
+mod transparency_tests {
+    use super::*;
+    use crate::color_management::srgb_v4_profile;
+    use image::{ImageDecoder, Rgba, codecs::jpeg::JpegDecoder};
+    use std::io::Cursor;
+
+    #[test]
+    fn preview_checker_marks_alpha_without_changing_opaque_black() {
+        let mut frame = RgbaImage::new(24, 1);
+        frame.put_pixel(0, 0, Rgba([0, 0, 0, 255]));
+        frame.put_pixel(1, 0, Rgba([153, 0, 88, 128]));
+        let full = composite_preview_alpha(&frame, (0, 0));
+        assert_eq!(full.get_pixel(0, 0).0, [0; 3]);
+        assert_eq!(full.get_pixel(1, 0).0, [94, 17, 62]);
+        assert_eq!(full.get_pixel(2, 0).0, [35; 3]);
+        assert_eq!(full.get_pixel(12, 0).0, [47; 3]);
+        let patch = composite_preview_alpha(&RgbaImage::new(14, 1), (10, 0));
+        assert_eq!(patch.get_pixel(2, 0), full.get_pixel(12, 0));
+    }
+
+    #[test]
+    fn transparent_pixels_are_visible_in_the_decoded_jpeg_preview() {
+        let frame = RgbaImage::from_fn(72, 24, |x, _| {
+            if x >= 48 {
+                Rgba([0, 0, 0, 255])
+            } else {
+                Rgba([0, 0, 0, 0])
+            }
+        });
+        let encoder = srgb_preview_encoder(Preset::BaselineFastest)
+            .quality(94)
+            .subsampling(Subsampling::S444);
+        let jpeg = encode_preview_jpeg(&encoder, &frame, true, (0, 0)).unwrap();
+        let mut decoder = JpegDecoder::new(Cursor::new(jpeg)).unwrap();
+        assert_eq!(
+            decoder.icc_profile().unwrap().as_deref(),
+            Some(srgb_v4_profile())
+        );
+        let decoded = DynamicImage::from_decoder(decoder).unwrap().to_rgb8();
+
+        for (x, expected) in [(4, 35), (16, 47), (64, 0)] {
+            for actual in decoded.get_pixel(x, 4).0 {
+                assert!(actual.abs_diff(expected) <= 2);
+            }
+        }
     }
 }
 

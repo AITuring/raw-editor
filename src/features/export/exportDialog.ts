@@ -1,5 +1,4 @@
-import type { Crop } from 'react-image-crop';
-import { cropToPixels, getOrientedDimensions } from '../../utils/cropUtils';
+export { getCropOutputDimensions as getEditorExportDimensions } from '../../utils/cropUtils';
 import type {
   ExportBitDepth,
   ExportColorSpace,
@@ -60,28 +59,6 @@ export const EXPORT_DIALOG_FORMATS: ReadonlyArray<{
   { id: 'png', label: 'PNG', extensions: ['png'] },
   { id: 'tiff', label: 'TIFF', extensions: ['tif', 'tiff'] },
 ];
-
-export function getEditorExportDimensions(
-  imageWidth: number,
-  imageHeight: number,
-  orientationSteps: number,
-  crop?: Crop | null,
-): { width: number; height: number } {
-  const oriented = getOrientedDimensions(imageWidth, imageHeight, orientationSteps);
-  const full = {
-    width: Math.max(1, Math.round(oriented.width) || 1),
-    height: Math.max(1, Math.round(oriented.height) || 1),
-  };
-  if (!crop || ![crop.x, crop.y, crop.width, crop.height].every(Number.isFinite)) return full;
-
-  // The native encoder rounds the crop before clipping it to the rotated image.
-  const { x, y, width, height } = cropToPixels(crop, full.width, full.height);
-  const left = Math.max(0, Math.round(x));
-  const top = Math.max(0, Math.round(y));
-  const croppedWidth = Math.min(Math.round(width), full.width - left);
-  const croppedHeight = Math.min(Math.round(height), full.height - top);
-  return croppedWidth > 0 && croppedHeight > 0 ? { width: croppedWidth, height: croppedHeight } : full;
-}
 
 export const supports16BitExport = (format: ExportDialogFormat): boolean => format === 'png' || format === 'tiff';
 

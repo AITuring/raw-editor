@@ -11,7 +11,7 @@ use crate::cache_utils::calculate_transform_hash;
 use crate::image_loader::composite_patches_on_image;
 use crate::image_processing::GeometryParams;
 use crate::image_processing::GeometryWarpSampler;
-use crate::image_processing::downscale_f32_image;
+use crate::image_processing::downscale_preview_image;
 use crate::image_processing::get_geometry_params_from_json;
 use image::DynamicImage;
 use image::GenericImageView;
@@ -57,7 +57,7 @@ pub fn generate_transformed_preview(
     let (full_res_w, full_res_h) = transformed_full_res.dimensions();
 
     let final_preview_base = if full_res_w > preview_dim || full_res_h > preview_dim {
-        Arc::new(downscale_f32_image(
+        Arc::new(downscale_preview_image(
             &transformed_full_res,
             preview_dim,
             preview_dim,

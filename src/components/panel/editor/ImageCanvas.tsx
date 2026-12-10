@@ -21,6 +21,8 @@ import { useTranslation } from 'react-i18next';
 import { CROP_GUIDE_MODES, CROP_GUIDE_TRANSLATION_KEYS, type CropGuideMode } from '../../../types/crop';
 import { classifyUprightGuide } from '../../../utils/upright';
 import CropGuideOverlay from './overlays/CropGuideOverlay';
+import CropRotationHandles from './overlays/CropRotationHandles';
+import CropStraightenOverlay from './overlays/CropStraightenOverlay';
 import { BASIC_MODE } from '../../../basic/runtime';
 import type { CursorPreview, DrawnLine, ImageCanvasProps } from './ImageCanvas/types';
 import { getEdgeFadeStyle } from './ImageCanvas/edgeFade';
@@ -89,7 +91,6 @@ const ImageCanvas = memo(
     hasRenderedFirstFrame,
   }: ImageCanvasProps) => {
     const isCropViewVisible = isCropping && Boolean(uncroppedAdjustedPreviewUrl);
-    const cropImageRef = useRef<HTMLImageElement>(null);
     const [displayedMaskUrl, setDisplayedMaskUrl] = useState<string | null>(null);
     const [originalLoaded, setOriginalLoaded] = useState<boolean>(false);
     const [localInitialDrawParams, setLocalInitialDrawParams] = useState<any>(null);
@@ -105,8 +106,6 @@ const ImageCanvas = memo(
     const activeStrokeIndex = useRef<number | null>(null);
 
     const [cursorPreview, setCursorPreview] = useState<CursorPreview>({ x: 0, y: 0, visible: false });
-    const [straightenLine, setStraightenLine] = useState<any>(null);
-    const isStraightening = useRef(false);
     const [uprightGuideDraft, setUprightGuideDraft] = useState<{ start: Coord; end: Coord } | null>(null);
     const isDrawingUprightGuide = useRef(false);
     const [cropGuideMenu, setCropGuideMenu] = useState<{ x: number; y: number } | null>(null);
@@ -149,14 +148,17 @@ const ImageCanvas = memo(
         }
       };
       const handleKeyDown = (event: KeyboardEvent) => {
-        if (event.key === 'Escape') setCropGuideMenu(null);
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        setCropGuideMenu(null);
       };
 
       document.addEventListener('pointerdown', handlePointerDown);
-      window.addEventListener('keydown', handleKeyDown);
+      window.addEventListener('keydown', handleKeyDown, true);
       return () => {
         document.removeEventListener('pointerdown', handlePointerDown);
-        window.removeEventListener('keydown', handleKeyDown);
+        window.removeEventListener('keydown', handleKeyDown, true);
       };
     }, [cropGuideMenu]);
 
@@ -1310,94 +1312,6 @@ const ImageCanvas = memo(
       };
     }, [isToolActive, handleMove, handleUp]);
 
-    const handleStraightenMouseDown = (e: any) => {
-      if (e.evt.button !== 0 && !e.evt.touches) {
-        return;
-      }
-
-      isStraightening.current = true;
-      const pos = e.target.getStage().getPointerPosition();
-      setStraightenLine({ start: pos, end: pos });
-    };
-
-    const handleStraightenMouseMove = (e: any) => {
-      if (!isStraightening.current) {
-        return;
-      }
-
-      const pos = e.target.getStage().getPointerPosition();
-      setStraightenLine((prev: any) => ({ ...prev, end: pos }));
-      if (e.evt && e.evt.cancelable) e.evt.preventDefault();
-    };
-
-    const handleStraightenMouseUp = () => {
-      if (!isStraightening.current) {
-        return;
-      }
-      isStraightening.current = false;
-      if (
-        !straightenLine ||
-        Math.hypot(straightenLine.end.x - straightenLine.start.x, straightenLine.end.y - straightenLine.start.y) < 6
-      ) {
-        setStraightenLine(null);
-        return;
-      }
-
-      const { start, end } = straightenLine;
-      const { rotation = 0 } = adjustments;
-      const theta_rad = (rotation * Math.PI) / 180;
-      const cos_t = Math.cos(theta_rad);
-      const sin_t = Math.sin(theta_rad);
-      const width = uncroppedImageRenderSize?.width ?? 0;
-      const height = uncroppedImageRenderSize?.height ?? 0;
-      const cx = width / 2;
-      const cy = height / 2;
-
-      const unrotate = (p: Coord) => {
-        const x = p.x - cx;
-        const y = p.y - cy;
-        return {
-          x: cx + x * cos_t + y * sin_t,
-          y: cy - x * sin_t + y * cos_t,
-        };
-      };
-
-      const start_unrotated = unrotate(start);
-      const end_unrotated = unrotate(end);
-      const dx = end_unrotated.x - start_unrotated.x;
-      const dy = end_unrotated.y - start_unrotated.y;
-      const angle = Math.atan2(dy, dx) * (180 / Math.PI);
-      let targetAngle;
-
-      if (angle > -45 && angle <= 45) {
-        targetAngle = 0;
-      } else if (angle > 45 && angle <= 135) {
-        targetAngle = 90;
-      } else if (angle > 135 || angle <= -135) {
-        targetAngle = 180;
-      } else {
-        targetAngle = -90;
-      }
-
-      let correction = targetAngle - angle;
-      if (correction > 180) {
-        correction -= 360;
-      }
-      if (correction < -180) {
-        correction += 360;
-      }
-
-      onStraighten(correction);
-      setStraightenLine(null);
-    };
-
-    const handleStraightenMouseLeave = () => {
-      if (isStraightening.current) {
-        isStraightening.current = false;
-        setStraightenLine(null);
-      }
-    };
-
     const handleUprightGuideMouseDown = (event: any) => {
       if (uprightGuides.length >= 4 || (event.evt.button !== 0 && !event.evt.touches)) return;
       const position = event.target.getStage().getPointerPosition();
@@ -1530,7 +1444,12 @@ const ImageCanvas = memo(
         return null;
       }
 
-      const scale = Math.min(viewportWidth / uncroppedEffectiveWidth, viewportHeight / uncroppedEffectiveHeight);
+      // Leave room beside a full-frame crop for resize and rotate targets.
+      const margin = Math.min(28, viewportWidth * 0.08, viewportHeight * 0.08);
+      const scale = Math.min(
+        (viewportWidth - 2 * margin) / uncroppedEffectiveWidth,
+        (viewportHeight - 2 * margin) / uncroppedEffectiveHeight,
+      );
 
       const renderWidth = uncroppedEffectiveWidth * scale;
       const renderHeight = uncroppedEffectiveHeight * scale;
@@ -2213,7 +2132,7 @@ const ImageCanvas = memo(
             pointerEvents: isCropViewVisible ? 'auto' : 'none',
           }}
         >
-          {cropPreviewUrl && uncroppedImageRenderSize && (
+          {isCropViewVisible && cropPreviewUrl && uncroppedImageRenderSize && (
             <div
               className="crop-preview-canvas"
               onContextMenu={handleCropContextMenu}
@@ -2233,6 +2152,7 @@ const ImageCanvas = memo(
                 aspect={adjustments.aspectRatio ?? undefined}
                 className="camera-raw-crop"
                 crop={crop ?? undefined}
+                disabled={isStraightenActive || isGuidedUprightActive}
                 onChange={setCrop}
                 onComplete={handleCropComplete}
                 ruleOfThirds={false}
@@ -2241,23 +2161,28 @@ const ImageCanvas = memo(
                   if (width <= 0 || height <= 0) {
                     return null;
                   }
-                  const showDenseGrid = isRotationActive && !isStraightenActive && !isGuidedUprightActive;
+                  const canRotateOnCanvas = !isStraightenActive && !isGuidedUprightActive;
+                  const showDenseGrid = isRotationActive && canRotateOnCanvas;
                   const visibleGuideMode =
                     isRotationActive || isStraightenActive || isGuidedUprightActive ? 'none' : cropGuideMode || 'none';
                   return (
-                    <CropGuideOverlay
-                      denseVisible={showDenseGrid}
-                      height={height}
-                      mode={visibleGuideMode}
-                      rotation={cropGuideRotation || 0}
-                      width={width}
-                    />
+                    <>
+                      <CropGuideOverlay
+                        denseVisible={showDenseGrid}
+                        height={height}
+                        mode={visibleGuideMode}
+                        rotation={cropGuideRotation || 0}
+                        width={width}
+                      />
+                      {canRotateOnCanvas && (
+                        <CropRotationHandles label={t('editor.crop.angleLabel')} onRotate={setAdjustments} />
+                      )}
+                    </>
                   );
                 }}
               >
                 <img
                   alt={t('editor.crop.title')}
-                  ref={cropImageRef}
                   src={cropPreviewUrl}
                   style={{
                     display: 'block',
@@ -2312,42 +2237,7 @@ const ImageCanvas = memo(
               )}
 
               {isStraightenActive && (
-                <Stage
-                  height={uncroppedImageRenderSize.height}
-                  onMouseDown={handleStraightenMouseDown}
-                  onTouchStart={handleStraightenMouseDown}
-                  onMouseLeave={handleStraightenMouseLeave}
-                  onMouseMove={handleStraightenMouseMove}
-                  onTouchMove={handleStraightenMouseMove}
-                  onMouseUp={handleStraightenMouseUp}
-                  onTouchEnd={handleStraightenMouseUp}
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    zIndex: 10,
-                    cursor: 'crosshair',
-                    touchAction: 'none',
-                  }}
-                  width={uncroppedImageRenderSize.width}
-                >
-                  <Layer>
-                    {straightenLine && (
-                      <Line
-                        dash={[4, 4]}
-                        listening={false}
-                        points={[
-                          straightenLine.start.x,
-                          straightenLine.start.y,
-                          straightenLine.end.x,
-                          straightenLine.end.y,
-                        ]}
-                        stroke="rgb(211, 157, 106)"
-                        strokeWidth={2}
-                      />
-                    )}
-                  </Layer>
-                </Stage>
+                <CropStraightenOverlay key={selectedImage.path} onStraighten={onStraighten} />
               )}
 
               {isGuidedUprightActive && (

@@ -24,6 +24,7 @@ use crate::image_processing::apply_cpu_default_raw_processing;
 use crate::image_processing::apply_flip;
 use crate::image_processing::apply_geometry_warp;
 use crate::image_processing::downscale_f32_image;
+use crate::image_processing::downscale_preview_image;
 use crate::image_processing::get_all_adjustments_from_json;
 use crate::image_processing::get_or_init_gpu_context;
 use crate::image_processing::process_and_get_dynamic_image;
@@ -38,14 +39,13 @@ use imageproc::drawing::draw_line_segment_mut;
 use imageproc::edges::canny;
 use imageproc::hough::LineDetectionOptions;
 use imageproc::hough::detect_lines;
-use imgref::ImgRef;
 use mozjpeg_rs::Preset;
 use mozjpeg_rs::Subsampling;
-use rgb::{FromSlice, RGBA8};
 use std::borrow::Cow;
 use tauri::Manager;
 use tauri::ipc::Response;
 
+use super::preview_worker::encode_preview_jpeg;
 use super::{crop_analysis, lut_processing, preview_cache::compute_full_transformed_res};
 
 #[tauri::command]
@@ -94,7 +94,7 @@ pub(super) async fn generate_uncropped_preview(
 
         let (source_width, source_height) = patched_image.dimensions();
         let preview_source = if source_width > preview_dim || source_height > preview_dim {
-            Cow::Owned(downscale_f32_image(
+            Cow::Owned(downscale_preview_image(
                 patched_image.as_ref(),
                 preview_dim,
                 preview_dim,
@@ -173,31 +173,15 @@ pub(super) async fn generate_uncropped_preview(
             "generate_uncropped_preview",
         )?;
 
-        let (width, height) = processed_image.dimensions();
-        let rgba_pixels = processed_image.to_rgba8();
-        let mut rgb_pixels = Vec::with_capacity((width * height * 3) as usize);
-        for (index, pixel) in rgba_pixels.pixels().enumerate() {
-            let x = index as u32 % width;
-            let y = index as u32 / width;
-            let checker = if ((x / 12) + (y / 12)).is_multiple_of(2) {
-                35u8
-            } else {
-                47u8
-            };
-            let alpha = pixel[3] as u16;
-            let inverse_alpha = 255 - alpha;
-            for channel in 0..3 {
-                let composited =
-                    (pixel[channel] as u16 * alpha + checker as u16 * inverse_alpha + 127) / 255;
-                rgb_pixels.push(composited as u8);
-            }
-        }
-        let encoded = srgb_preview_encoder(Preset::BaselineFastest)
-            .quality(82)
-            .encode_rgb(&rgb_pixels, width, height)
-            .map_err(|error| {
-                format!("Failed to encode uncropped preview with mozjpeg-rs: {error}")
-            })?;
+        let rgba = processed_image
+            .as_rgba8()
+            .ok_or("Expected RGBA8 crop preview")?;
+        let encoder = srgb_preview_encoder(Preset::BaselineFastest).quality(82);
+        let encoded =
+            encode_preview_jpeg(&encoder, rgba, processing_base.color().has_alpha(), (0, 0))
+                .map_err(|error| {
+                    format!("Failed to encode uncropped preview with mozjpeg-rs: {error}")
+                })?;
         Ok(encoded)
     })
     .await
@@ -509,7 +493,7 @@ pub(super) async fn generate_original_transformed_preview(
             target_resolution.unwrap_or(settings.editor_preview_resolution.unwrap_or(1920));
         let (source, _) = compute_full_transformed_res(&loaded_image, &geometry)?;
         let preview = if source.width() > preview_dim || source.height() > preview_dim {
-            Cow::Owned(downscale_f32_image(&source, preview_dim, preview_dim))
+            Cow::Owned(downscale_preview_image(&source, preview_dim, preview_dim))
         } else {
             Cow::Borrowed(source.as_ref())
         };
@@ -530,16 +514,11 @@ pub(super) async fn generate_original_transformed_preview(
             "generate_original_transformed_preview",
         )?;
         let rgba = image.as_rgba8().ok_or("Expected RGBA8 original preview")?;
-        let pixels: &[RGBA8] = rgba.as_raw().as_rgba();
-        srgb_preview_encoder(Preset::BaselineFastest)
+        let encoder = srgb_preview_encoder(Preset::BaselineFastest)
             .quality(94)
             .subsampling(Subsampling::S420)
-            .fast_color(true)
-            .encode_imgref(ImgRef::new(
-                pixels,
-                rgba.width() as usize,
-                rgba.height() as usize,
-            ))
+            .fast_color(true);
+        encode_preview_jpeg(&encoder, rgba, preview.color().has_alpha(), (0, 0))
             .map_err(|error| format!("Failed to encode original preview: {error}"))
     })
     .await
@@ -588,7 +567,7 @@ pub(super) async fn preview_geometry_transform(
             let target_dim = (final_preview_dim as f32 / interactive_divisor) as u32;
 
             let preview_base = tokio::task::spawn_blocking(move || -> DynamicImage {
-                downscale_f32_image(&original_image, target_dim, target_dim)
+                downscale_preview_image(&original_image, target_dim, target_dim)
             })
             .await
             .map_err(|e| e.to_string())?;
@@ -732,12 +711,9 @@ pub(super) async fn preview_geometry_transform(
     .await
     .map_err(|e| e.to_string())?;
 
-    let (width, height) = final_image.dimensions();
-    let rgb_pixels = final_image.to_rgb8().into_vec();
-
-    let bytes = srgb_preview_encoder(Preset::BaselineFastest)
-        .quality(75)
-        .encode_rgb(&rgb_pixels, width, height)
+    let rgba = final_image.to_rgba8();
+    let encoder = srgb_preview_encoder(Preset::BaselineFastest).quality(75);
+    let bytes = encode_preview_jpeg(&encoder, &rgba, final_image.color().has_alpha(), (0, 0))
         .map_err(|e| format!("Failed to encode with mozjpeg-rs: {}", e))?;
 
     Ok(Response::new(bytes))

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { message } from '../components/ui/messageApi';
 import { ImageFile, Panel, ExifOverlay } from '../components/ui/AppProperties';
-import { KEYBIND_DEFINITIONS, normalizeCombo } from '../utils/keyboardUtils';
+import { KEYBIND_DEFINITIONS, normalizeCombo, shouldIgnoreShortcutEvent } from '../utils/keyboardUtils';
 import { toggleClippingWarning } from '../utils/adjustments/clippingWarnings';
 import { getAdjacentEditorPhoto } from '../utils/editorPhotoNavigation';
 import { useEditorStore } from '../store/useEditorStore';
@@ -66,6 +66,9 @@ export const useKeyboardShortcuts = ({
       !!editor.selectedImage?.isReady &&
       !library.isViewLoading &&
       !isCanvasToolPanel(ui.activeRightPanel);
+
+    const canEnterCrop = ({ editor, ui }: ReturnType<typeof getStoreState>) =>
+      ui.activeView === 'editor' && !!editor.selectedImage?.isReady;
 
     const comboMap = new Map<string, string>();
     const keybinds = useSettingsStore.getState().appSettings?.keybinds;
@@ -373,9 +376,11 @@ export const useKeyboardShortcuts = ({
         },
       },
       toggle_crop_panel: {
-        shouldFire: () => true,
-        execute: (e: any, s: any) => {
+        shouldFire: (s: ReturnType<typeof getStoreState>) =>
+          canEnterCrop(s) || (s.ui.activeView === 'editor' && s.ui.activeRightPanel === Panel.Crop),
+        execute: (e: KeyboardEvent, s: ReturnType<typeof getStoreState>) => {
           e.preventDefault();
+          if (e.repeat) return;
           s.ui.setRightPanel(s.ui.activeRightPanel === Panel.Crop ? Panel.Adjustments : Panel.Crop);
         },
       },
@@ -458,9 +463,10 @@ export const useKeyboardShortcuts = ({
         },
       },
       toggle_crop: {
-        shouldFire: (s: any) => s.ui.activeView === 'editor' && !!s.editor.selectedImage,
-        execute: (e: any, s: any) => {
+        shouldFire: canEnterCrop,
+        execute: (e: KeyboardEvent, s: ReturnType<typeof getStoreState>) => {
           e.preventDefault();
+          if (e.repeat) return;
           if (s.ui.activeRightPanel === Panel.Crop) {
             s.editor.setEditor({ isStraightenActive: !s.editor.isStraightenActive });
           } else {
@@ -582,8 +588,9 @@ export const useKeyboardShortcuts = ({
     const builtinShortcuts = [
       {
         match: (e: KeyboardEvent) => e.code === 'Escape',
-        execute: (e: KeyboardEvent, s: any) => {
+        execute: (e: KeyboardEvent, s: ReturnType<typeof getStoreState>) => {
           e.preventDefault();
+          if (e.repeat) return;
           if (s.ui.activeView === 'library' && s.ui.isLibraryQuickPreviewOpen) {
             s.ui.setUI({ isLibraryQuickPreviewOpen: false });
           } else if (s.editor.isStraightenActive) s.editor.setEditor({ isStraightenActive: false });
@@ -604,8 +611,10 @@ export const useKeyboardShortcuts = ({
           else if (s.editor.activeAiPatchContainerId) s.editor.setEditor({ activeAiPatchContainerId: null });
           else if (s.editor.activeMaskId) s.editor.setEditor({ activeMaskId: null });
           else if (s.editor.activeMaskContainerId) s.editor.setEditor({ activeMaskContainerId: null });
-          else if (s.ui.activeRightPanel === Panel.Crop) s.ui.setRightPanel(Panel.Adjustments);
-          else if (s.ui.isFullScreen) handleToggleFullScreen();
+          else if (s.ui.activeView === 'editor' && s.ui.activeRightPanel === Panel.Crop) {
+            s.editor.finishCropEdit(false);
+            s.ui.setRightPanel(Panel.Adjustments);
+          } else if (s.ui.isFullScreen) handleToggleFullScreen();
           else if (s.ui.activeView === 'editor') handleBackToLibrary();
         },
       },
@@ -760,19 +769,14 @@ export const useKeyboardShortcuts = ({
       if (isModalOpen) return;
 
       if (state.ui.isSettingsOpen) {
-        if (event.code === 'Escape') {
+        if (event.code === 'Escape' && !event.isComposing && event.keyCode !== 229) {
           event.preventDefault();
           state.ui.setUI({ isSettingsOpen: false });
         }
         return;
       }
 
-      const focused = document.activeElement;
-      if (focused?.closest('input, textarea, select, [contenteditable="true"]')) return;
-      if (
-        (event.key === 'Enter' || event.key === ' ') &&
-        focused?.closest('button, a[href], summary, [role="button"]')
-      ) return;
+      if (shouldIgnoreShortcutEvent(event)) return;
 
       for (const builtin of builtinShortcuts) {
         if (builtin.match(event, state)) {

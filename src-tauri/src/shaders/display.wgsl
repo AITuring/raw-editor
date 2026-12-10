@@ -64,14 +64,19 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let min_uv = half_texel;
     let max_uv = (transform.image_size / transform.texture_size) - half_texel;
 
+    var sample_uv = adjusted_uv;
     if (transform.pixelated > 0.5) {
         let texel_coords = floor(adjusted_uv * transform.texture_size);
-        let nearest_uv = (texel_coords + vec2<f32>(0.5, 0.5)) / transform.texture_size;
-
-        let clamped_nearest = clamp(nearest_uv, min_uv, max_uv);
-        return textureSample(tex, samp, clamped_nearest);
-    } else {
-        let clamped_uv = clamp(adjusted_uv, min_uv, max_uv);
-        return textureSample(tex, samp, clamped_uv);
+        sample_uv = (texel_coords + vec2<f32>(0.5, 0.5)) / transform.texture_size;
     }
+
+    let pixel = textureSample(tex, samp, clamp(sample_uv, min_uv, max_uv));
+    if (pixel.a >= 1.0) {
+        return pixel;
+    }
+
+    // Match the JPEG preview's checker, measured in preview pixels.
+    let grid = vec2<u32>(in.uv * transform.image_size / 12.0);
+    let shade = select(47.0, 35.0, (grid.x + grid.y) % 2u == 0u) / 255.0;
+    return vec4<f32>(mix(vec3<f32>(shade), pixel.rgb, pixel.a), 1.0);
 }

@@ -5,6 +5,7 @@
 use image::DynamicImage;
 use image::GenericImageView;
 use image::Rgb32FImage;
+use image::Rgba32FImage;
 use rayon::prelude::*;
 
 enum DownscaleRgbSource<'a> {
@@ -35,6 +36,30 @@ impl<'a> DownscaleRgbSource<'a> {
             DynamicImage::ImageLuma16(buf) => Self::Luma16(buf.as_raw()),
             DynamicImage::ImageLumaA16(buf) => Self::LumaA16(buf.as_raw()),
             _ => Self::ConvertedRgb32F(image.to_rgb32f()),
+        }
+    }
+
+    #[inline(always)]
+    fn rgba_at(&self, index: usize) -> [f32; 4] {
+        const INV_U8: f32 = 1.0 / 255.0;
+        const INV_U16: f32 = 1.0 / 65535.0;
+        match self {
+            Self::Rgba32F(raw) => std::array::from_fn(|channel| raw[index * 4 + channel]),
+            Self::Rgba8(raw) => {
+                std::array::from_fn(|channel| raw[index * 4 + channel] as f32 * INV_U8)
+            }
+            Self::Rgba16(raw) => {
+                std::array::from_fn(|channel| raw[index * 4 + channel] as f32 * INV_U16)
+            }
+            Self::LumaA8(raw) => {
+                let value = raw[index * 2] as f32 * INV_U8;
+                [value, value, value, raw[index * 2 + 1] as f32 * INV_U8]
+            }
+            Self::LumaA16(raw) => {
+                let value = raw[index * 2] as f32 * INV_U16;
+                [value, value, value, raw[index * 2 + 1] as f32 * INV_U16]
+            }
+            _ => unreachable!("alpha-aware downscale requires an image with alpha"),
         }
     }
 
@@ -194,6 +219,23 @@ impl<'a> DownscaleRgbSource<'a> {
 }
 
 pub fn downscale_f32_image(image: &DynamicImage, nwidth: u32, nheight: u32) -> DynamicImage {
+    downscale_f32(image, nwidth, nheight, false)
+}
+
+pub(crate) fn downscale_preview_image(
+    image: &DynamicImage,
+    nwidth: u32,
+    nheight: u32,
+) -> DynamicImage {
+    downscale_f32(image, nwidth, nheight, image.color().has_alpha())
+}
+
+fn downscale_f32(
+    image: &DynamicImage,
+    nwidth: u32,
+    nheight: u32,
+    preserve_alpha: bool,
+) -> DynamicImage {
     let start = std::time::Instant::now();
 
     let (width, height) = image.dimensions();
@@ -208,8 +250,6 @@ pub fn downscale_f32_image(image: &DynamicImage, nwidth: u32, nheight: u32) -> D
     if new_w == 0 || new_h == 0 {
         return image.clone();
     }
-
-    let source = DownscaleRgbSource::from_image(image);
 
     let x_ratio = width as f32 / new_w as f32;
     let y_ratio = height as f32 / new_h as f32;
@@ -291,6 +331,49 @@ pub fn downscale_f32_image(image: &DynamicImage, nwidth: u32, nheight: u32) -> D
         }
     }
 
+    let source = DownscaleRgbSource::from_image(image);
+    if preserve_alpha {
+        let mut out = Rgba32FImage::new(new_w, new_h);
+        out.as_mut()
+            .par_chunks_exact_mut(new_w as usize * 4)
+            .enumerate()
+            .for_each(|(y_out, row)| {
+                let (y_start, y_end, y_offset) = y_bounds[y_out];
+                let y_wts = &y_weights[y_offset..y_offset + y_end - y_start];
+
+                for (out_pixel, &(x_start, x_end, x_offset)) in
+                    row.chunks_exact_mut(4).zip(&x_bounds)
+                {
+                    let x_wts = &x_weights[x_offset..x_offset + x_end - x_start];
+                    let mut squared_rgb = [0.0; 3];
+                    let mut coverage = 0.0;
+
+                    for (dy, &wy) in y_wts.iter().enumerate() {
+                        let offset = (y_start + dy) * width_usize + x_start;
+                        for (dx, &wx) in x_wts.iter().enumerate() {
+                            let pixel = source.rgba_at(offset + dx);
+                            let weight = pixel[3].clamp(0.0, 1.0) * wx * wy;
+                            coverage += weight;
+                            for (sum, channel) in squared_rgb.iter_mut().zip(pixel) {
+                                *sum += channel.max(0.0).powi(2) * weight;
+                            }
+                        }
+                    }
+
+                    // Unpremultiply before taking the square root. Transparent input
+                    // cannot darken the photograph at the edge of a resized preview.
+                    if coverage > 0.0 {
+                        for (channel, square) in out_pixel.iter_mut().zip(squared_rgb) {
+                            *channel = (square / coverage).sqrt();
+                        }
+                        out_pixel[3] = coverage.min(1.0);
+                    }
+                }
+            });
+        log::info!("downscale_preview_image took {:.2?}", start.elapsed());
+        return DynamicImage::ImageRgba32F(out);
+    }
+
     let mut out_buf = vec![0.0f32; (new_w * new_h * 3) as usize];
 
     out_buf
@@ -337,4 +420,31 @@ pub fn downscale_f32_image(image: &DynamicImage, nwidth: u32, nheight: u32) -> D
     log::info!("downscale_f32_image took {:.2?}", start.elapsed());
 
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgba;
+
+    #[test]
+    fn downscaling_a_preview_keeps_transparent_edges_and_covered_color() {
+        let input = DynamicImage::ImageRgba32F(Rgba32FImage::from_fn(6, 2, |x, _| match x {
+            0..=2 => Rgba([0.2, 1.0, 0.2, 0.0]),
+            _ => Rgba([0.8, 0.6, 0.4, 1.0]),
+        }));
+
+        let preview = downscale_preview_image(&input, 3, 1).into_rgba32f();
+        assert_eq!(preview.dimensions(), (3, 1));
+        assert_eq!(preview.get_pixel(0, 0).0, [0.0; 4]);
+        for (actual, expected) in preview
+            .get_pixel(1, 0)
+            .0
+            .into_iter()
+            .zip([0.8, 0.6, 0.4, 0.5])
+        {
+            assert!((actual - expected).abs() < 1e-6);
+        }
+        assert_eq!(preview.get_pixel(2, 0).0, [0.8, 0.6, 0.4, 1.0]);
+    }
 }

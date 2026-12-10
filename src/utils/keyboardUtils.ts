@@ -338,6 +338,20 @@ const symMap: Record<string, string> = {
   PrintScreen: 'PrtSc',
 };
 
+export function shouldIgnoreShortcutEvent(event: KeyboardEvent): boolean {
+  // Some WebKit IME confirmation events report key code 229 after composition ends.
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return true;
+
+  const target = event.target instanceof Element ? event.target : document.activeElement;
+  if (target instanceof HTMLElement && target.isContentEditable) return true;
+  if (target?.closest('input, textarea, select, [role="textbox"]')) return true;
+
+  return (
+    (event.key === 'Enter' || event.key === ' ') &&
+    Boolean(target?.closest('button, a[href], summary, [role="button"]'))
+  );
+}
+
 export function normalizeCombo(event: KeyboardEvent, osPlatform?: string): string[] {
   const isMacDelete = osPlatform === 'macos' && event.code === 'Backspace' && (event.ctrlKey || event.metaKey);
   const parts: string[] = [];

@@ -18,6 +18,10 @@ export type CropConstraintTransform = Pick<
   | 'lensDistortionAmount'
   | 'lensDistortionEnabled'
   | 'lensDistortionParams'
+  | 'lensTcaAmount'
+  | 'lensTcaEnabled'
+  | 'lensVignetteAmount'
+  | 'lensVignetteEnabled'
   | 'sectionVisibility'
 >;
 
@@ -134,6 +138,41 @@ function invertProjectionPoint(
   return [centerX + dx * radialScale, centerY + dy * radialScale];
 }
 
+function hasNativeGeometryWarp(transform: CropConstraintTransform): boolean {
+  const geometryVisible = transform.sectionVisibility?.geometry ?? true;
+  const geometryControls = [
+    transform.transformProjection,
+    transform.transformVertical,
+    transform.transformHorizontal,
+    transform.transformRotate,
+    transform.transformAspect,
+    transform.transformXOffset,
+    transform.transformYOffset,
+  ];
+  if (
+    geometryVisible &&
+    ((transform.transformScale ?? 100) !== 100 || geometryControls.some((value) => (value ?? 0) !== 0))
+  )
+    return true;
+
+  const opticsVisible = transform.sectionVisibility?.optics ?? transform.sectionVisibility?.details ?? true;
+  if (!opticsVisible) return false;
+  const optics = transform.lensDistortionParams;
+  const nonDefaultAmount = (amount: number | undefined) => Math.abs((amount ?? 100) / 100 - 1) >= 1e-4;
+  return (
+    (transform.transformDistortion ?? 0) !== 0 ||
+    (transform.lensDistortionEnabled !== false &&
+      (nonDefaultAmount(transform.lensDistortionAmount) ||
+        Boolean(optics && [optics.k1, optics.k2, optics.k3].some((value) => Math.abs(value) >= 1e-6)))) ||
+    (transform.lensTcaEnabled !== false &&
+      (nonDefaultAmount(transform.lensTcaAmount) ||
+        Boolean(optics && [optics.tca_vr, optics.tca_vb].some((value) => Math.abs(value - 1) >= 1e-6)))) ||
+    (transform.lensVignetteEnabled !== false &&
+      (nonDefaultAmount(transform.lensVignetteAmount) ||
+        Boolean(optics && [optics.vig_k1, optics.vig_k2, optics.vig_k3].some((value) => Math.abs(value) >= 1e-6))))
+  );
+}
+
 function isGeometrySampleVisible(
   orientedX: number,
   orientedY: number,
@@ -142,6 +181,7 @@ function isGeometrySampleVisible(
   sourceWidth: number,
   sourceHeight: number,
   rotation: number,
+  hasGeometryWarp: boolean,
   transform: CropConstraintTransform,
 ): boolean {
   const orientedCenterX = orientedWidth / 2;
@@ -154,19 +194,35 @@ function isGeometrySampleVisible(
   const rotatedY =
     rotationSine * (orientedX - orientedCenterX) + rotationCosine * (orientedY - orientedCenterY) + orientedCenterY;
 
-  const unflippedX = transform.flipHorizontal ? orientedWidth - rotatedX : rotatedX;
-  const unflippedY = transform.flipVertical ? orientedHeight - rotatedY : rotatedY;
+  // Native geometry samples pixel centers and fills uncovered rotation edges with transparency.
+  const lastOrientedX = orientedWidth - 1;
+  const lastOrientedY = orientedHeight - 1;
+  const pixelTolerance = 1e-6;
+  if (
+    rotatedX < -pixelTolerance ||
+    rotatedY < -pixelTolerance ||
+    rotatedX > lastOrientedX + pixelTolerance ||
+    rotatedY > lastOrientedY + pixelTolerance
+  ) {
+    return false;
+  }
+  if (!hasGeometryWarp) return true;
+
+  const unflippedX = transform.flipHorizontal ? lastOrientedX - rotatedX : rotatedX;
+  const unflippedY = transform.flipVertical ? lastOrientedY - rotatedY : rotatedY;
+  const lastSourceX = sourceWidth - 1;
+  const lastSourceY = sourceHeight - 1;
   const steps = ((transform.orientationSteps % 4) + 4) % 4;
   let geometryX = unflippedX;
   let geometryY = unflippedY;
   if (steps === 1) {
     geometryX = unflippedY;
-    geometryY = sourceHeight - unflippedX;
+    geometryY = lastSourceY - unflippedX;
   } else if (steps === 2) {
-    geometryX = sourceWidth - unflippedX;
-    geometryY = sourceHeight - unflippedY;
+    geometryX = lastSourceX - unflippedX;
+    geometryY = lastSourceY - unflippedY;
   } else if (steps === 3) {
-    geometryX = sourceWidth - unflippedY;
+    geometryX = lastSourceX - unflippedY;
     geometryY = unflippedX;
   }
 
@@ -206,7 +262,8 @@ function isGeometrySampleVisible(
   [sourceX, sourceY] = invertProjectionPoint(sourceX, sourceY, centerX, centerY, projection);
 
   const opticsVisible = transform.sectionVisibility?.optics ?? transform.sectionVisibility?.details ?? true;
-  const params = opticsVisible && transform.lensDistortionEnabled ? transform.lensDistortionParams : null;
+  const optics = opticsVisible ? transform.lensDistortionParams : null;
+  const params = transform.lensDistortionEnabled !== false ? optics : null;
   if (params) {
     const dx = sourceX - centerX;
     const dy = sourceY - centerY;
@@ -242,7 +299,8 @@ function isGeometrySampleVisible(
     sourceY = centerY + dy * factor;
   }
 
-  return sourceX >= -0.5 && sourceY >= -0.5 && sourceX < sourceWidth - 0.5 && sourceY < sourceHeight - 0.5;
+  // Non-identity geometry needs both bilinear neighbours to exist in the source buffer.
+  return sourceX >= 0 && sourceY >= 0 && sourceX < lastSourceX && sourceY < lastSourceY;
 }
 
 export function isCropWithinBounds(
@@ -274,6 +332,7 @@ export function isCropWithinBounds(
     const steps = ((transform.orientationSteps % 4) + 4) % 4;
     const sourceWidth = steps === 1 || steps === 3 ? imageH : imageW;
     const sourceHeight = steps === 1 || steps === 3 ? imageW : imageH;
+    const hasGeometryWarp = hasNativeGeometryWarp(transform);
     const samples = [0, 0.25, 0.5, 0.75, 1];
     for (const xFactor of samples) {
       for (const yFactor of samples) {
@@ -286,6 +345,7 @@ export function isCropWithinBounds(
             sourceWidth,
             sourceHeight,
             rotation,
+            hasGeometryWarp,
             transform,
           )
         ) {
@@ -371,6 +431,68 @@ export function cropToPixels(crop: Crop, width: number, height: number): Crop {
     width: (crop.width / 100) * width,
     height: (crop.height / 100) * height,
   };
+}
+
+export function getCropOutputDimensions(
+  imageWidth: number,
+  imageHeight: number,
+  orientationSteps: number,
+  crop?: Crop | null,
+): { width: number; height: number } {
+  const oriented = getOrientedDimensions(imageWidth, imageHeight, orientationSteps);
+  const full = {
+    width: Math.max(1, Math.round(oriented.width) || 1),
+    height: Math.max(1, Math.round(oriented.height) || 1),
+  };
+  if (!crop || ![crop.x, crop.y, crop.width, crop.height].every(Number.isFinite)) return full;
+
+  // Match the native encoder: round the crop before clipping it to the rotated image.
+  const { x, y, width, height } = cropToPixels(crop, full.width, full.height);
+  const left = Math.max(0, Math.round(x));
+  const top = Math.max(0, Math.round(y));
+  const croppedWidth = Math.min(Math.round(width), full.width - left);
+  const croppedHeight = Math.min(Math.round(height), full.height - top);
+  return croppedWidth > 0 && croppedHeight > 0 ? { width: croppedWidth, height: croppedHeight } : full;
+}
+
+export function finalizeCropBounds(
+  crop: Crop,
+  imageWidth: number,
+  imageHeight: number,
+  rotation: number,
+  constrainToImage: boolean,
+  transform: CropConstraintTransform,
+  aspectRatio: number | null,
+): Crop | null {
+  const { x, y, width, height } = cropToPixels(crop, imageWidth, imageHeight);
+
+  const toPixelRect = (roundStart: (value: number) => number, roundEnd: (value: number) => number): Crop => {
+    const left = Math.max(0, roundStart(x));
+    const top = Math.max(0, roundStart(y));
+    const spanX = Math.min(imageWidth, roundEnd(x + width)) - left;
+    const spanY = Math.min(imageHeight, roundEnd(y + height)) - top;
+    const cropWidth = aspectRatio ? Math.min(spanX, Math.round(spanY * aspectRatio)) : spanX;
+    const cropHeight = aspectRatio ? Math.min(spanY, Math.round(spanX / aspectRatio)) : spanY;
+    return {
+      unit: 'px',
+      x: left + Math.floor((spanX - cropWidth) / 2),
+      y: top + Math.floor((spanY - cropHeight) / 2),
+      width: cropWidth,
+      height: cropHeight,
+    };
+  };
+
+  const isValid = (rect: Crop) =>
+    rect.width > 0 &&
+    rect.height > 0 &&
+    isCropWithinBounds(rect, imageWidth, imageHeight, rotation, constrainToImage, transform);
+
+  const rounded = toPixelRect(Math.round, Math.round);
+  if (isValid(rounded)) return rounded;
+
+  // Rounding an edge outward can cross a rotated image boundary after a valid drag.
+  const inset = toPixelRect(Math.ceil, Math.floor);
+  return isValid(inset) ? inset : null;
 }
 
 export function cropForTransfer(crop: Crop, imageWidth: number, imageHeight: number, orientation: number): Crop {
