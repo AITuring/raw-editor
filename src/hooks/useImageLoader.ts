@@ -9,7 +9,7 @@ import { normalizeLoadedAdjustments } from '../utils/adjustments';
 import { normalizeCropToSourcePixels } from '../utils/cropUtils';
 import { createImageObjectUrl, revokeImageObjectUrlLater } from '../utils/imageObjectUrl';
 import { BASIC_MODE } from '../basic/runtime';
-import { debouncedSave } from './useEditorActions';
+import { debouncedSave, getPendingImageSave } from './useEditorActions';
 
 export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
   const selectedImage = useEditorStore((s) => s.selectedImage);
@@ -99,7 +99,20 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
       };
 
       const loadFullImageData = async () => {
+        const isCurrentLoad = () => {
+          const editor = useEditorStore.getState();
+          return (
+            isEffectActive &&
+            editor.selectedImage?.path === selectedImage.path &&
+            editor.imageLoadRevision === imageLoadRevision
+          );
+        };
+
         try {
+          const pendingSave = getPendingImageSave(selectedImage.path);
+          if (pendingSave) await pendingSave;
+          if (!isCurrentLoad()) return;
+
           let loadImageResult: any;
           let lastError: unknown = null;
 
@@ -113,13 +126,14 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
               break;
             } catch (error) {
               lastError = error;
-              if (!isEffectActive || attempt === 1) break;
+              if (!isCurrentLoad() || attempt === 1) break;
               await new Promise((resolve) => window.setTimeout(resolve, 180));
+              if (!isCurrentLoad()) return;
             }
           }
 
           if (lastError || !loadImageResult) throw lastError || new Error('Image data was not returned.');
-          if (!isEffectActive) return;
+          if (!isCurrentLoad()) return;
 
           pendingProfileReload.current = null;
           const { width, height } = loadImageResult;
@@ -170,9 +184,8 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
             }
             return state;
           });
-
         } catch (err) {
-          if (isEffectActive) {
+          if (isCurrentLoad()) {
             console.error('Failed to load image:', err);
             message.error(`Failed to load image: ${err}`);
             setEditor((state) =>
@@ -180,7 +193,7 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
             );
           }
         } finally {
-          if (isEffectActive) {
+          if (isCurrentLoad()) {
             setLibrary({ isViewLoading: false });
           }
         }

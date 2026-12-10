@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
+  Copy,
+  Eye,
   FlipHorizontal,
   FlipVertical,
+  Grid2X2,
   Loader2,
   Lock,
   LockOpen,
@@ -22,11 +25,15 @@ import clsx from 'clsx';
 import { Invokes, Orientation, Panel } from '../../ui/AppProperties';
 import Text from '../../ui/Text';
 import Button from '../../ui/Button';
+import Dropdown from '../../ui/Dropdown';
 import Slider from '../../ui/Slider';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { useUIStore } from '../../../store/useUIStore';
+import { useLibraryStore } from '../../../store/useLibraryStore';
 import { useEditorActions } from '../../../hooks/useEditorActions';
+import { useCropSync } from '../../../hooks/useCropSync';
+import { useContextMenu } from '../../../context/ContextMenuContext';
 import {
   calculateAreaPreservingCrop,
   calculateCenteredCrop,
@@ -49,8 +56,25 @@ import { mapOrientedUprightCorrection, snapUprightGuides, solveGuidedUpright } f
 import { BASE_RATIO, ORIGINAL_RATIO, RATIO_TOLERANCE, orientRatio, type CropPreset } from './CropPanel/aspectRatios';
 import { type StraightenAnalysisResult, type UprightAnalysisResult } from './CropPanel/analysisResults';
 import { createCropResetSnapshot } from './CropPanel/cropSnapshots';
+import { useCropGuideMenu } from '../editor/overlays/useCropGuideMenu';
+
+const CROP_NUDGE_DIRECTIONS = new Map<string, [number, number]>([
+  ['ArrowLeft', [-1, 0]],
+  ['ArrowRight', [1, 0]],
+  ['ArrowUp', [0, -1]],
+  ['ArrowDown', [0, 1]],
+]);
+
+function focusCropCanvas() {
+  document.querySelector<HTMLElement>('[data-crop-canvas]')?.focus({ preventScroll: true });
+}
 
 export default function CropPanel() {
+  const imagePath = useEditorStore((s) => s.selectedImage?.path);
+  return <CropPanelSession key={imagePath} />;
+}
+
+function CropPanelSession() {
   const { t } = useTranslation();
   const selectedImage = useEditorStore((s) => s.selectedImage);
   const adjustments = useEditorStore((s) => s.adjustments);
@@ -61,11 +85,18 @@ export default function CropPanel() {
   const uprightGuides = useEditorStore((s) => s.uprightGuides);
   const isGuidedUprightActive = useEditorStore((s) => s.isGuidedUprightActive);
   const isCropPreviewUpdating = useEditorStore((s) => s.isCropPreviewUpdating);
+  const uncroppedAdjustedPreviewUrl = useEditorStore((s) => s.uncroppedAdjustedPreviewUrl);
+  const cropHistoryRestoreRevision = useEditorStore((s) => s.cropHistoryRestoreRevision);
   const setEditor = useEditorStore((s) => s.setEditor);
   const beginCropEdit = useEditorStore((s) => s.beginCropEdit);
   const finishCropEdit = useEditorStore((s) => s.finishCropEdit);
   const setRightPanel = useUIStore((s) => s.setRightPanel);
   const setCustomEscapeHandler = useUIStore((s) => s.setCustomEscapeHandler);
+  const cropResultPreviewPath = useUIStore((s) => s.cropResultPreviewPath);
+  const setUI = useUIStore((s) => s.setUI);
+  const otherPhotosSelected = useLibraryStore((s) => s.multiSelectedPaths.some((path) => path !== selectedImage?.path));
+  const { showContextMenu } = useContextMenu();
+  const { isSyncing, syncCrop } = useCropSync();
   const { setAdjustments } = useEditorActions();
   const [customW, setCustomW] = useState('');
   const [customH, setCustomH] = useState('');
@@ -78,25 +109,30 @@ export default function CropPanel() {
   const [isAnalyzingUpright, setIsAnalyzingUpright] = useState(false);
 
   const localRotationRef = useRef<number | null>(null);
+  const customWidthRef = useRef<HTMLInputElement>(null);
+  const focusCustomWidthOnMount = useRef(false);
   const lastConstrainedRatioRef = useRef<number | null>(null);
   const preferredPresetIdRef = useRef<string | null>(null);
   const selectedImagePathRef = useRef<string | null>(null);
   const autoStraightenRequestRef = useRef(0);
   const uprightRequestRef = useRef(0);
   const lastSolvedGuideCountRef = useRef(0);
+  const previousHistoryRestoreRevision = useRef(cropHistoryRestoreRevision);
+  const isRestoringCropHistory = cropHistoryRestoreRevision !== previousHistoryRestoreRevision.current;
+  const isCropResultPreview = cropResultPreviewPath !== null && cropResultPreviewPath === selectedImage?.path;
   const PRESETS = useMemo<Array<CropPreset>>(
     () => [
-      {
-        id: 'free',
-        name: t('editor.crop.presets.free.name'),
-        value: null,
-        tooltip: t('editor.crop.presets.free.desc'),
-      },
       {
         id: 'original',
         name: t('editor.crop.presets.original.name'),
         value: ORIGINAL_RATIO,
         tooltip: t('editor.crop.presets.original.desc'),
+      },
+      {
+        id: 'free',
+        name: t('editor.crop.presets.free.name'),
+        value: null,
+        tooltip: t('editor.crop.presets.free.desc'),
       },
       { id: 'square', name: t('editor.crop.presets.sq.name'), value: 1, tooltip: t('editor.crop.presets.sq.desc') },
       { id: '5x4', name: t('editor.crop.presets.r54.name'), value: 5 / 4, tooltip: t('editor.crop.presets.r54.desc') },
@@ -124,6 +160,17 @@ export default function CropPanel() {
     ],
     [t],
   );
+  const ratioOptions = useMemo(
+    () => [
+      ...PRESETS.map((preset) => ({ label: preset.name, value: preset.id, description: preset.tooltip })),
+      {
+        description: t('editor.crop.presets.custom.tooltip'),
+        label: t('editor.crop.presets.custom.name'),
+        value: 'custom',
+      },
+    ],
+    [PRESETS, t],
+  );
 
   const updateLocalRotation = useCallback(
     (val: number | null) => {
@@ -134,6 +181,7 @@ export default function CropPanel() {
   );
 
   const setCropGuide = useCallback((mode: CropGuideMode) => setEditor({ cropGuideMode: mode }), [setEditor]);
+  const showCropGuideMenu = useCropGuideMenu(cropGuideMode, setCropGuide);
 
   const rotateCropGuide = useCallback(
     (updater: React.SetStateAction<number>) => {
@@ -165,6 +213,12 @@ export default function CropPanel() {
       updateLocalRotation(null);
     }
   }, [isStraightenActive, updateLocalRotation]);
+
+  useLayoutEffect(() => {
+    if (isCropResultPreview && (isStraightenActive || isGuidedUprightActive)) {
+      setUI({ cropResultPreviewPath: null });
+    }
+  }, [isCropResultPreview, isGuidedUprightActive, isStraightenActive, setUI]);
 
   useEffect(() => {
     return () => {
@@ -211,6 +265,24 @@ export default function CropPanel() {
 
     return null;
   }, [aspectRatio, getEffectiveOriginalRatio, PRESETS]);
+
+  useLayoutEffect(() => {
+    if (!isRestoringCropHistory) return;
+    previousHistoryRestoreRevision.current = cropHistoryRestoreRevision;
+    uprightRequestRef.current += 1;
+    autoStraightenRequestRef.current += 1;
+    preferredPresetIdRef.current = null;
+    lastConstrainedRatioRef.current = aspectRatio;
+    lastSyncedRatio.current = null;
+    discardCustomRatioOnBlur.current = false;
+    if (localRotationRef.current !== null) updateLocalRotation(null);
+    setIsRotationActive(false);
+    setIsAutoStraightening(false);
+    setIsAnalyzingUpright(false);
+    setIsEditingCustom(false);
+    setPreferPortrait(aspectRatio !== null && aspectRatio < 1);
+    setDisplayPresetId(activePreset?.id ?? 'custom');
+  }, [activePreset, aspectRatio, cropHistoryRestoreRevision, isRestoringCropHistory, updateLocalRotation]);
 
   useEffect(() => {
     const imagePath = selectedImage?.path ?? null;
@@ -263,6 +335,12 @@ export default function CropPanel() {
   const orientation = effectiveAspectForUi && effectiveAspectForUi < 1 ? Orientation.Vertical : Orientation.Horizontal;
   const isAspectConstrained = aspectRatio !== null;
   const isCustomActive = displayPresetId === 'custom';
+  useLayoutEffect(() => {
+    if (!isCustomActive || !focusCustomWidthOnMount.current) return;
+    focusCustomWidthOnMount.current = false;
+    customWidthRef.current?.focus();
+  }, [isCustomActive]);
+
   const orientedImageAspect = useMemo(() => {
     if (!selectedImage?.width || !selectedImage?.height) return 1;
     return orientationSteps % 2 === 1
@@ -326,7 +404,7 @@ export default function CropPanel() {
   );
 
   useEffect(() => {
-    if (displayPresetId === 'original') {
+    if (!isRestoringCropHistory && displayPresetId === 'original') {
       const originalRatio = getEffectiveOriginalRatio();
       const nextRatio = originalRatio === null ? null : orientRatio(originalRatio, preferPortrait);
       if (nextRatio !== null && aspectRatio && Math.abs(aspectRatio - nextRatio) > RATIO_TOLERANCE) {
@@ -334,7 +412,15 @@ export default function CropPanel() {
         applyAspectRatio(nextRatio);
       }
     }
-  }, [orientationSteps, displayPresetId, aspectRatio, getEffectiveOriginalRatio, applyAspectRatio, preferPortrait]);
+  }, [
+    orientationSteps,
+    displayPresetId,
+    aspectRatio,
+    getEffectiveOriginalRatio,
+    applyAspectRatio,
+    preferPortrait,
+    isRestoringCropHistory,
+  ]);
 
   const handleCustomInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -381,6 +467,7 @@ export default function CropPanel() {
     event.stopPropagation();
     discardCustomRatioOnBlur.current = event.key === 'Escape';
     event.currentTarget.blur();
+    focusCropCanvas();
   };
 
   const getCurrentCropRatio = useCallback(() => {
@@ -408,6 +495,8 @@ export default function CropPanel() {
       const customRatio = enteredRatio ?? fallbackRatio;
       setPreferPortrait(customRatio < 1);
       applyAspectRatio(customRatio);
+      if (customWidthRef.current) customWidthRef.current.focus();
+      else focusCustomWidthOnMount.current = true;
       return;
     }
 
@@ -420,6 +509,7 @@ export default function CropPanel() {
         setPreferPortrait(originalRatio < 1);
         applyAspectRatio(originalRatio);
       }
+      focusCropCanvas();
       return;
     }
 
@@ -427,6 +517,7 @@ export default function CropPanel() {
     const newAspectRatio = targetRatio ? orientRatio(targetRatio, preferPortrait) : null;
 
     applyAspectRatio(newAspectRatio);
+    focusCropCanvas();
   };
 
   const handleOrientationToggle = useCallback(() => {
@@ -979,12 +1070,21 @@ export default function CropPanel() {
   }, [finishCropEdit, setEditor, setRightPanel, updateLocalRotation]);
 
   const handleCropEscape = useCallback(() => {
+    if (isCropResultPreview) {
+      setUI({ cropResultPreviewPath: null });
+      requestAnimationFrame(focusCropCanvas);
+      return;
+    }
+    if (useEditorStore.getState().isStraightenActive) {
+      setEditor({ isStraightenActive: false });
+      return;
+    }
     if (isGuidedUprightActive) {
       exitGuidedUpright();
       return;
     }
     handleCancelCrop();
-  }, [exitGuidedUpright, handleCancelCrop, isGuidedUprightActive]);
+  }, [exitGuidedUpright, handleCancelCrop, isCropResultPreview, isGuidedUprightActive, setEditor, setUI]);
 
   useEffect(() => {
     setCustomEscapeHandler(handleCropEscape);
@@ -992,16 +1092,41 @@ export default function CropPanel() {
   }, [handleCropEscape, setCustomEscapeHandler]);
 
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
+    const canHandleCropShortcut = (event: KeyboardEvent) => {
       const { activeView, isEditorExportDialogOpen } = useUIStore.getState();
-      if (activeView !== 'editor' || isEditorExportDialogOpen || shouldIgnoreShortcutEvent(event)) return;
+      return activeView === 'editor' && !isEditorExportDialogOpen && !shouldIgnoreShortcutEvent(event);
+    };
+
+    const nudgeWithArrowKey = (event: KeyboardEvent, [dx, dy]: [number, number]) => {
+      event.preventDefault();
+      const { isStraightenActive, isGuidedUprightActive } = useEditorStore.getState();
+      if (isStraightenActive || isGuidedUprightActive) return;
+      const distance = event.shiftKey ? 10 : 1;
+      nudgeCrop(dx * distance, dy * distance);
+    };
+
+    const handleCropSelectionKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      const direction = CROP_NUDGE_DIRECTIONS.get(event.key);
+      if (!direction || event.altKey || event.metaKey || event.ctrlKey) return;
+      if (!(target instanceof Element) || !target.matches('.ReactCrop__crop-selection')) return;
+      if (!canHandleCropShortcut(event)) return;
+
+      // ReactCrop moves the selection in rendered pixels. Keep the frame in source-image pixels,
+      // while preserving ReactCrop's keyboard resizing when a handle has focus.
+      event.stopPropagation();
+      nudgeWithArrowKey(event, direction);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!canHandleCropShortcut(event)) return;
 
       const target = event.target instanceof Element ? event.target : document.activeElement;
-      if (target?.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"]')) return;
-      const isArrowKey = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key);
-      if (event.repeat && !isArrowKey) return;
-      if ((isArrowKey || event.key === 'Enter') && target?.closest('[tabindex], button, a[href], summary')) {
-        if (!target.closest('.ReactCrop')) return;
+      if (target?.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      const direction = CROP_NUDGE_DIRECTIONS.get(event.key);
+      if (event.repeat && !direction) return;
+      if ((direction || event.key === 'Enter') && target?.closest('[tabindex], button, a[href], summary')) {
+        if (!target.matches('[data-crop-canvas]') && !target.closest('.ReactCrop')) return;
       }
 
       const hasCommandModifier = event.metaKey || event.ctrlKey;
@@ -1036,38 +1161,31 @@ export default function CropPanel() {
         handleOrientationToggle();
         return;
       }
-      if (!event.altKey && isArrowKey) {
-        event.preventDefault();
-        const distance = event.shiftKey ? 10 : 1;
-        const deltaX = event.key === 'ArrowLeft' ? -distance : event.key === 'ArrowRight' ? distance : 0;
-        const deltaY = event.key === 'ArrowUp' ? -distance : event.key === 'ArrowDown' ? distance : 0;
-        nudgeCrop(deltaX, deltaY);
+      if (!event.altKey && direction) {
+        nudgeWithArrowKey(event, direction);
         return;
       }
       if (event.key === 'Enter' && !event.altKey && !event.shiftKey) {
         event.preventDefault();
         handleFinishCrop();
-        return;
-      }
-      if (event.key === 'Escape' && isStraightenActive) {
-        event.preventDefault();
-        setEditor({ isStraightenActive: false });
       }
     };
 
+    window.addEventListener('keydown', handleCropSelectionKeyDown, true);
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleCropSelectionKeyDown, true);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [
     cropGuideMode,
     handleAspectConstraintToggle,
     handleFinishCrop,
     handleOrientationToggle,
     handleResetCrop,
-    isStraightenActive,
     nudgeCrop,
     rotateCropGuide,
     setCropGuide,
-    setEditor,
   ]);
 
   return (
@@ -1095,21 +1213,17 @@ export default function CropPanel() {
                   {t('editor.crop.aspectRatioHeading')}
                 </label>
                 <div className="crop-aspect-controls">
-                  <select
-                    className="crop-select ui-native-select"
+                  <Dropdown
+                    ariaLabel={t('editor.crop.aspectRatioHeading')}
+                    className="min-w-0"
+                    focusOptionsOnOpen
                     id="crop-aspect-preset"
-                    onChange={(event) => handlePresetChange(event.target.value)}
+                    listClassName="crop-ratio-list"
+                    onChange={handlePresetChange}
+                    options={ratioOptions}
+                    triggerClassName="crop-select"
                     value={displayPresetId}
-                  >
-                    {PRESETS.map((preset) => (
-                      <option key={preset.id} title={preset.tooltip} value={preset.id}>
-                        {preset.name}
-                      </option>
-                    ))}
-                    <option title={t('editor.crop.presets.custom.tooltip')} value="custom">
-                      {t('editor.crop.presets.custom.name')}
-                    </option>
-                  </select>
+                  />
                   <button
                     aria-label={getOrientationTooltip()}
                     className="crop-icon-button"
@@ -1150,18 +1264,23 @@ export default function CropPanel() {
               </div>
 
               {isCustomActive && (
-                <div className="crop-custom-inputs">
+                <div
+                  className="crop-custom-inputs"
+                  onBlur={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget)) handleApplyCustomRatio();
+                  }}
+                >
                   <input
                     aria-label={t('editor.crop.custom.wTooltip')}
                     className="crop-number-input"
                     data-tooltip={t('editor.crop.custom.wTooltip')}
                     min="0"
                     name="customW"
-                    onBlur={handleApplyCustomRatio}
                     onChange={handleCustomInputChange}
                     onFocus={handleCustomInputFocus}
                     onKeyDown={handleCustomInputKeyDown}
                     placeholder={t('editor.crop.custom.wPlaceholder')}
+                    ref={customWidthRef}
                     type="number"
                     value={customW}
                   />
@@ -1172,7 +1291,6 @@ export default function CropPanel() {
                     data-tooltip={t('editor.crop.custom.hTooltip')}
                     min="0"
                     name="customH"
-                    onBlur={handleApplyCustomRatio}
                     onChange={handleCustomInputChange}
                     onFocus={handleCustomInputFocus}
                     onKeyDown={handleCustomInputKeyDown}
@@ -1182,6 +1300,71 @@ export default function CropPanel() {
                   />
                 </div>
               )}
+              <div className="crop-view-actions">
+                <button
+                  aria-haspopup="menu"
+                  className="crop-inline-tool"
+                  data-crop-guide-trigger
+                  onClick={(event) => {
+                    const trigger = event.currentTarget;
+                    const { left, bottom } = trigger.getBoundingClientRect();
+                    showCropGuideMenu(left, bottom + 4, trigger);
+                  }}
+                  type="button"
+                >
+                  <Grid2X2 aria-hidden="true" size={13} strokeWidth={1.8} />
+                  <span>{t('editor.crop.tooltips.compositionOverlay')}</span>
+                </button>
+                <button
+                  aria-label={t('editor.crop.previewResult')}
+                  aria-pressed={isCropResultPreview}
+                  className={clsx('crop-inline-tool', isCropResultPreview && 'is-active')}
+                  disabled={
+                    !isCropResultPreview &&
+                    (!selectedImage.isReady ||
+                      !uncroppedAdjustedPreviewUrl ||
+                      isStraightenActive ||
+                      isGuidedUprightActive)
+                  }
+                  onClick={() => {
+                    setUI({ cropResultPreviewPath: isCropResultPreview ? null : selectedImage.path });
+                    if (isCropResultPreview) requestAnimationFrame(focusCropCanvas);
+                  }}
+                  type="button"
+                >
+                  <Eye aria-hidden="true" size={13} strokeWidth={1.8} />
+                  <span>{t(isCropResultPreview ? 'editor.crop.backToCrop' : 'editor.crop.previewResult')}</span>
+                </button>
+                <button
+                  aria-busy={isSyncing}
+                  aria-haspopup="menu"
+                  className="crop-inline-tool"
+                  data-tooltip={otherPhotosSelected ? undefined : t('editor.crop.syncSelectMore')}
+                  disabled={!selectedImage.isReady || !otherPhotosSelected || isSyncing}
+                  onClick={(event) => {
+                    const trigger = event.currentTarget;
+                    const { left, bottom } = trigger.getBoundingClientRect();
+                    showContextMenu(
+                      left,
+                      bottom + 4,
+                      [
+                        { label: t('editor.crop.syncRatioOnly'), onClick: () => void syncCrop('ratio') },
+                        { label: t('editor.crop.syncFrame'), onClick: () => void syncCrop('frame') },
+                      ],
+                      trigger,
+                      { ariaLabel: t('editor.crop.syncCrop'), compact: true },
+                    );
+                  }}
+                  type="button"
+                >
+                  {isSyncing ? (
+                    <Loader2 aria-hidden="true" className="animate-spin" size={13} />
+                  ) : (
+                    <Copy aria-hidden="true" size={13} strokeWidth={1.8} />
+                  )}
+                  <span>{t('editor.crop.syncCrop')}</span>
+                </button>
+              </div>
             </section>
 
             <section className="crop-tool-section">

@@ -9,10 +9,10 @@ import { useUIStore } from '../store/useUIStore';
 import { useProcessStore } from '../store/useProcessStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { Invokes, LibraryViewMode, Panel, type ImageFile, type SupportedTypes } from '../components/ui/AppProperties';
-import { INITIAL_ADJUSTMENTS, normalizeLoadedAdjustments } from '../utils/adjustments';
+import { INITIAL_ADJUSTMENTS, normalizeLoadedAdjustments, type Adjustments } from '../utils/adjustments';
 import { normalizeCropToSourcePixels } from '../utils/cropUtils';
-import { globalImageCache } from '../utils/ImageLRUCache';
-import { debouncedSave, debouncedSetHistory } from './useEditorActions';
+import { globalImageCache, type ImageCacheEntry } from '../utils/ImageLRUCache';
+import { debouncedSave, debouncedSetHistory, getPendingImageSave } from './useEditorActions';
 import i18n from '../i18n';
 import { IMAGE_STACK_MAX_SOURCES } from '../utils/imageStackPipeline';
 import { computeSortedLibrary } from './useSortedLibrary';
@@ -35,14 +35,25 @@ const loadSupportedImageTypes = async (): Promise<SupportedTypes> => {
   return supportedTypes;
 };
 
-function finishCropBeforeNavigation() {
+function finishCropBeforeNavigation(keepCrop = false) {
   const editor = useEditorStore.getState();
   if (!editor.cropEditBase && useUIStore.getState().activeRightPanel !== Panel.Crop) return;
+  debouncedSave.flush();
   const changed = editor.finishCropEdit(true);
   if (changed && editor.selectedImage?.path) {
     debouncedSave(editor.selectedImage.path, useEditorStore.getState().adjustments);
   }
-  useUIStore.getState().setRightPanel(Panel.Adjustments);
+  if (!keepCrop) useUIStore.getState().setRightPanel(Panel.Adjustments);
+}
+
+function cacheOutgoingPhoto(rendered: ImageCacheEntry | null) {
+  const { selectedImage, adjustments } = useEditorStore.getState();
+  if (!selectedImage?.isReady) return;
+
+  // Rapid navigation may change the selected path before React publishes its rendered cache entry.
+  const { path } = selectedImage;
+  const cached = rendered?.selectedImage?.path === path ? rendered : globalImageCache.get(path);
+  if (cached?.selectedImage?.path === path) globalImageCache.set(path, { ...cached, adjustments });
 }
 
 export interface AppNavigationProps {
@@ -103,12 +114,7 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
     const { setUI } = useUIStore.getState();
 
     finishCropBeforeNavigation();
-    if (selectedImage?.path && cachedEditStateRef.current) {
-      globalImageCache.set(selectedImage.path, {
-        ...cachedEditStateRef.current,
-        adjustments: useEditorStore.getState().adjustments,
-      });
-    }
+    cacheOutgoingPhoto(cachedEditStateRef.current);
     if (transformWrapperRef.current) {
       transformWrapperRef.current.resetTransform(0);
     }
@@ -122,6 +128,7 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
     setLibrary({ libraryActivePath: lastActivePath });
     setUI({
       activeView: 'library',
+      cropResultPreviewPath: null,
       isEditorExportDialogOpen: false,
       libraryContextPanel: null,
       isLibraryQuickPreviewOpen: false,
@@ -133,7 +140,8 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
     async (path: string, openInEditor: boolean = true) => {
       const { selectedImage, resetHistory, setEditor } = useEditorStore.getState();
       const { setLibrary, multiSelectedPaths } = useLibraryStore.getState();
-      const { activeRightPanel, setRightPanel, setUI } = useUIStore.getState();
+      const { activeRightPanel, activeView, setRightPanel, setUI } = useUIStore.getState();
+      const keepCrop = openInEditor && activeView === 'editor' && activeRightPanel === Panel.Crop;
 
       if (openInEditor) {
         setUI({ activeView: 'editor', libraryContextPanel: null, isLibraryQuickPreviewOpen: false });
@@ -153,7 +161,7 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
         return;
       }
 
-      finishCropBeforeNavigation();
+      finishCropBeforeNavigation(keepCrop);
       useEditorStore.getState().patchesSentToBackend.clear();
       debouncedSave.flush();
       debouncedSetHistory.cancel();
@@ -162,15 +170,10 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
         setEditor({ previousImageAdjustments: structuredClone(useEditorStore.getState().adjustments) });
       }
 
-      if (selectedImage?.path && cachedEditStateRef.current) {
-        globalImageCache.set(selectedImage.path, {
-          ...cachedEditStateRef.current,
-          adjustments: useEditorStore.getState().adjustments,
-        });
-      }
+      cacheOutgoingPhoto(cachedEditStateRef.current);
 
       const cached = globalImageCache.get(path);
-      const isFrontendCached = Boolean(cached && cached.selectedImage?.isReady);
+      const isFrontendCached = cached?.selectedImage?.path === path && cached.selectedImage.isReady;
       // A ready flag belongs to the currently displayed native texture, not to
       // the next selected path. Keep the target thumbnail/cached JPEG visible;
       // full mode may replace it only after WGPU confirms that exact image.
@@ -200,6 +203,11 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
         isLensBlurFocusPickActive: false,
         showDepthMapOverlay: false,
         isStraightenActive: false,
+        isGuidedUprightActive: false,
+        uprightGuides: [],
+        uprightMode: 'off',
+        cropPreviewFailed: false,
+        isCropPreviewDecoding: false,
         liveRotation: null,
         imageLoadError: null,
         activeMaskId: null,
@@ -213,6 +221,7 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
       setUI({
         ...(openInEditor ? { libraryContextPanel: null, isLibraryQuickPreviewOpen: false } : {}),
         compactEditorPanelHeightOverride: null,
+        cropResultPreviewPath: null,
       });
 
       if (isFrontendCached && cached) {
@@ -240,9 +249,12 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
         isBackendReadyRef.current = false;
         currentResRef.current = Infinity;
 
+        const isCurrentLoad = () =>
+          selectedImagePathRef.current === path && useEditorStore.getState().imageLoadRevision === requestedRevision;
+
         invoke(Invokes.LoadImage, { path })
           .then((_result: any) => {
-            if (selectedImagePathRef.current !== path || useEditorStore.getState().imageLoadRevision !== requestedRevision) return;
+            if (!isCurrentLoad()) return;
             isBackendReadyRef.current = true;
             currentResRef.current = 0;
             setEditor((state) => ({
@@ -255,39 +267,47 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
             }));
           })
           .catch((err: any) => {
-            if (String(err).includes('cancelled') || useEditorStore.getState().imageLoadRevision !== requestedRevision) return;
+            if (String(err).includes('cancelled') || !isCurrentLoad()) return;
             console.error('Background load_image failed on cache hit:', err);
             isBackendReadyRef.current = true;
             currentResRef.current = 0;
             setEditor({ imageLoadError: String(err) });
           });
 
-        invoke(Invokes.LoadMetadata, { path })
-          .then((metadata: any) => {
-            if (selectedImagePathRef.current !== path || useEditorStore.getState().imageLoadRevision !== requestedRevision) return;
-            let freshAdjustments: any;
-            if (metadata.adjustments && !metadata.adjustments.is_null) {
-              freshAdjustments = normalizeCropToSourcePixels(
-                normalizeLoadedAdjustments(metadata.adjustments),
-                cached.selectedImage.width,
-                cached.selectedImage.height,
-              );
-            } else {
-              freshAdjustments = { ...INITIAL_ADJUSTMENTS };
-            }
-            const activeEditor = useEditorStore.getState();
-            if (
-              !activeEditor.isSliderDragging &&
-              activeEditor.adjustments === cached.adjustments &&
-              JSON.stringify(cached.adjustments) !== JSON.stringify(freshAdjustments)
-            ) {
-              setEditor({ adjustments: freshAdjustments });
-              resetHistory(freshAdjustments);
-              prevAdjustmentsRef.current = { path, adjustments: freshAdjustments };
-              globalImageCache.set(path, { ...cached, adjustments: freshAdjustments });
-            }
-          })
-          .catch((err) => console.error('Failed background metadata sync on cache hit:', err));
+        const refreshMetadata = async () => {
+          const pendingSave = getPendingImageSave(path);
+          if ((pendingSave && !(await pendingSave)) || !isCurrentLoad()) return;
+          const metadata = await invoke<{ adjustments?: Adjustments & { is_null?: boolean } }>(Invokes.LoadMetadata, {
+            path,
+          });
+          if (!isCurrentLoad()) return;
+
+          const freshAdjustments =
+            metadata.adjustments && !metadata.adjustments.is_null
+              ? normalizeCropToSourcePixels(
+                  normalizeLoadedAdjustments(metadata.adjustments),
+                  cached.selectedImage.width,
+                  cached.selectedImage.height,
+                )
+              : { ...INITIAL_ADJUSTMENTS, aspectRatio: cached.selectedImage.width / cached.selectedImage.height };
+          const activeEditor = useEditorStore.getState();
+          if (
+            activeEditor.isSliderDragging ||
+            activeEditor.isRotationActive ||
+            activeEditor.cropHistory.length > 1 ||
+            activeEditor.adjustments !== cached.adjustments ||
+            JSON.stringify(cached.adjustments) === JSON.stringify(freshAdjustments)
+          ) {
+            return;
+          }
+
+          resetHistory(freshAdjustments);
+          const { activeView, activeRightPanel } = useUIStore.getState();
+          if (activeView === 'editor' && activeRightPanel === Panel.Crop) activeEditor.beginCropEdit();
+          prevAdjustmentsRef.current = { path, adjustments: freshAdjustments };
+          globalImageCache.set(path, { ...cached, adjustments: freshAdjustments });
+        };
+        void refreshMetadata().catch((err) => console.error('Failed background metadata sync on cache hit:', err));
 
         return;
       }

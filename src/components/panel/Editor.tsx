@@ -19,6 +19,7 @@ import ImageCanvas from './editor/ImageCanvas';
 import SplitCompareOverlay from './editor/SplitCompareOverlay';
 import TargetedAdjustmentOverlay from './editor/TargetedAdjustmentOverlay';
 import PreviewNavigator from './editor/PreviewNavigator';
+import CropResultPreview from './editor/overlays/CropResultPreview';
 import { ScreenSpacePreview } from '../preview';
 import { Mask, SubMask, isStrokeCleanup } from './right/Masks';
 import { Panel, TransformState, Invokes } from '../ui/AppProperties';
@@ -83,6 +84,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const osPlatform = useSettingsStore((s) => s.osPlatform);
   const isFullScreen = useUIStore((s) => s.isFullScreen);
   const activeRightPanel = useUIStore((s) => s.activeRightPanel);
+  const cropResultPreviewPath = useUIStore((s) => s.cropResultPreviewPath);
   const isInstantTransition = useUIStore((s) => s.isInstantTransition);
   const setUI = useUIStore((s) => s.setUI);
   const isLoading = useLibraryStore((s) => s.isViewLoading);
@@ -127,8 +129,13 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const redo = useEditorStore((s) => s.redo);
   const goToHistoryIndex = useEditorStore((s) => s.goToHistoryIndex);
   const cropEditBase = useEditorStore((s) => s.cropEditBase);
-  const canUndo = cropEditBase ? adjustments !== cropEditBase : adjustmentsHistoryIndex > 0;
-  const canRedo = !cropEditBase && adjustmentsHistoryIndex < adjustmentsHistory.length - 1;
+  const cropHistoryIndex = useEditorStore((s) => s.cropHistoryIndex);
+  const cropHistoryLength = useEditorStore((s) => s.cropHistory.length);
+  const cropHistoryRestoreRevision = useEditorStore((s) => s.cropHistoryRestoreRevision);
+  const canUndo = cropEditBase ? cropHistoryIndex > 0 || liveRotation !== null : adjustmentsHistoryIndex > 0;
+  const canRedo = cropEditBase
+    ? cropHistoryIndex < cropHistoryLength - 1
+    : adjustmentsHistoryIndex < adjustmentsHistory.length - 1;
 
   const isAndroid = osPlatform === 'android';
 
@@ -138,6 +145,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const [crop, setCrop] = useState<Crop | null>(null);
   const prevCropParams = useRef<PreviousCropParams | null>(null);
   const lastValidCropRef = useRef<PercentCrop | null>(null);
+  const previousCropRestoreRevision = useRef(cropHistoryRestoreRevision);
 
   const [isMaskHovered, setIsMaskHovered] = useState(false);
   const [isMaskTouchInteracting, setIsMaskTouchInteracting] = useState(false);
@@ -349,6 +357,8 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   }, [selectedImage, displayedCrop, displayedOrientation, provisionalPreviewSize]);
 
   const imageRenderSize = useImageRenderSize(imageContainerRef, croppedDimensions);
+  const isCropResultPreview = isCropping && cropResultPreviewPath === selectedImage?.path &&
+    Boolean(uncroppedAdjustedPreviewUrl) && imageRenderSize.containerWidth > 0 && imageRenderSize.containerHeight > 0;
   const imageRenderSizeRef = useRef(imageRenderSize);
   imageRenderSizeRef.current = imageRenderSize;
 
@@ -843,7 +853,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.code !== 'Space' || event.repeat) return;
       if (document.activeElement?.closest('button, a, input, textarea, select, [contenteditable="true"]')) return;
-      if (isToolPanningBlocked && !isCropping) {
+      if (isToolPanningBlocked && !isCropResultPreview) {
         event.preventDefault();
         setIsSpacePanning(true);
       }
@@ -862,7 +872,11 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [isToolPanningBlocked, isCropping]);
+  }, [isToolPanningBlocked, isCropResultPreview]);
+
+  useEffect(() => {
+    if (isCropResultPreview) setIsSpacePanning(false);
+  }, [isCropResultPreview]);
 
   useEffect(() => {
     const container = imageContainerRef.current;
@@ -870,6 +884,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
 
     const handleNativeWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (isCropResultPreview) return;
       if (animationFrameId.current) cancelAnimationFrame(animationFrameId.current);
       if (physicsFrameId.current) cancelAnimationFrame(physicsFrameId.current);
 
@@ -953,10 +968,12 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     startPhysicsLoop,
     appSettings?.canvasInputMode,
     appSettings?.zoomSpeedMultiplier,
+    isCropResultPreview,
   ]);
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      if (isCropResultPreview) return;
       wasPanningDisabledOnDown.current = isPanningDisabled;
 
       if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
@@ -990,7 +1007,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
 
       if (e.pointerType === 'mouse') e.currentTarget.setPointerCapture(e.pointerId);
     },
-    [isPanningDisabled],
+    [isCropResultPreview, isPanningDisabled],
   );
 
   useEffect(() => {
@@ -1725,8 +1742,14 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     ],
   );
 
+  useLayoutEffect(() => {
+    prevCropParams.current = null;
+    lastValidCropRef.current = null;
+    setCrop(null);
+  }, [isCropping, selectedImage?.path]);
+
   useEffect(() => {
-    if (!isCropping || !selectedImage?.width) {
+    if (!isCropping || !cropEditBase || !selectedImage?.isReady || !selectedImage.width || !selectedImage.height) {
       return;
     }
 
@@ -1746,6 +1769,29 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     }
 
     const effectiveRotation = rotation;
+
+    if (previousCropRestoreRevision.current !== cropHistoryRestoreRevision) {
+      previousCropRestoreRevision.current = cropHistoryRestoreRevision;
+      const oriented = getOrientedDimensions(selectedImage.width, selectedImage.height, orientationSteps);
+      const maximum = calculateCenteredCrop(
+        selectedImage.width,
+        selectedImage.height,
+        orientationSteps,
+        aspectRatio ?? oriented.width / oriented.height,
+        rotation,
+        constrainCrop,
+        adjustments,
+      );
+      prevCropParams.current = {
+        rotation,
+        aspectRatio,
+        orientationSteps,
+        constrainCrop,
+        constraintSignature: cropConstraintSignature,
+        wasMaximized: !currentAdjCrop || areCropsApproximatelyEqual(currentAdjCrop, maximum),
+      };
+      return;
+    }
 
     const geometryChanged =
       prevCropParams.current?.rotation !== rotation ||
@@ -1928,7 +1974,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         (currentAdjCrop || !areCropsApproximatelyEqual(nextPixelCrop, { unit: 'px', x: 0, y: 0, width: W, height: H }, 0)) &&
         !areCropsApproximatelyEqual(currentAdjCrop, nextPixelCrop, 0)
       ) {
-        setAdjustments((prev: Adjustments) => ({ ...prev, crop: nextPixelCrop }));
+        setAdjustments((prev: Adjustments) => ({ ...prev, crop: nextPixelCrop }), { amendCropHistory: true });
       }
     }
   }, [
@@ -1938,6 +1984,8 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     adjustments.orientationSteps,
     adjustments.rotation,
     cropConstraintSignature,
+    cropEditBase,
+    cropHistoryRestoreRevision,
     isSliderDragging,
     liveRotation,
     isCropping,
@@ -2463,8 +2511,10 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         <div
           ref={contentRef}
           className="editor-transform-layer relative z-10 w-full h-full flex items-center justify-center origin-top-left"
+          aria-hidden={isCropResultPreview || undefined}
           style={{
             transform: 'translate3d(0px, 0px, 0) scale(1)',
+            visibility: isCropResultPreview ? 'hidden' : undefined,
           }}
         >
           <ImageCanvas
@@ -2482,6 +2532,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
             interactivePatch={interactivePatch}
             isAiEditing={isAiEditing}
             isCropping={isCropping}
+            isCropPanning={isCropping && (isSpacePanning || isCropResultPreview)}
             isMaskControlHovered={isMaskControlHovered}
             isMasking={isMasking}
             isGuidedUprightActive={isGuidedUprightActive}
@@ -2537,6 +2588,20 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
             onExit={() => setEditor({ tatMode: 'off' })}
           />
         </div>
+
+        {isCropResultPreview && uncroppedAdjustedPreviewUrl && (
+            <CropResultPreview
+              crop={adjustments.crop}
+              imageHeight={selectedImage.height}
+              imageWidth={selectedImage.width}
+              label={t('editor.crop.previewResult')}
+              orientation={adjustments.orientationSteps ?? 0}
+              rotation={liveRotation ?? adjustments.rotation ?? 0}
+              src={uncroppedAdjustedPreviewUrl}
+              viewportHeight={imageRenderSize.containerHeight}
+              viewportWidth={imageRenderSize.containerWidth}
+            />
+          )}
 
         <PreviewNavigator
           aspectRatio={imageRenderSize.height > 0 ? imageRenderSize.width / imageRenderSize.height : 1}

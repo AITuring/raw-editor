@@ -39,13 +39,52 @@ const origin = { x: 0, y: 0 };
 const diagonal = { x: 100, y: 20 };
 const correction = angles.getStraightenCorrection(origin, diagonal);
 assert.ok(Math.abs(correction + 11.309932) < 1e-6, 'a screen-space line produces only its residual correction');
-assert.ok(Math.abs(angles.getStraightenCorrection(diagonal, origin) - correction) < 1e-6, 'drawing backwards preserves correction');
+assert.ok(
+  Math.abs(angles.getStraightenCorrection(diagonal, origin) - correction) < 1e-6,
+  'drawing backwards preserves correction',
+);
 assert.equal(angles.getStraightenCorrection(origin, { x: 100, y: 0 }), 0, 'a level line preserves existing rotation');
 assert.equal(angles.getStraightenCorrection(origin, { x: 0, y: 100 }), 0, 'vertical lines can also straighten');
-assert.equal(angles.getStraightenCorrection(origin, { x: 2, y: 3 }), null, 'a click or very short line does not rotate');
+assert.equal(
+  angles.getStraightenCorrection(origin, { x: 2, y: 3 }),
+  null,
+  'a click or very short line does not rotate',
+);
 assert.equal(angles.getCropDragRotation(8, 175, -175), 18, 'corner dragging remains continuous across ±180°');
 assert.equal(angles.getCropDragRotation(30, -10, 30), 45, 'corner dragging uses the same limits as the slider');
 assert.equal(angles.getCropDragRotation(0.082, 45, 45), 0.082, 'clicking a corner preserves an existing precise angle');
+
+const syncSource = {
+  width: 6000,
+  height: 4000,
+  adjustments: {
+    orientationSteps: 0,
+    aspectRatio: 4 / 3,
+    crop: { unit: 'px', x: 1100, y: 700, width: 2400, height: 1800 },
+  },
+};
+const syncTarget = {
+  width: 6000,
+  height: 4000,
+  adjustments: {
+    orientationSteps: 1,
+    rotation: 0,
+    constrainCrop: false,
+    crop: { unit: 'px', x: 600, y: 900, width: 2600, height: 4500 },
+  },
+};
+const ratioSync = crop.getCropSyncEdits('ratio', syncSource, syncTarget);
+assert.equal(ratioSync.aspectRatio, 3 / 4, 'ratio-only sync keeps the target composition portrait');
+assert.deepEqual(Object.keys(ratioSync).sort(), ['aspectRatio', 'crop'], 'sync must not overwrite target geometry');
+assert.ok(Math.abs(ratioSync.crop.x + ratioSync.crop.width / 2 - 1900) <= 1);
+assert.ok(
+  Math.abs(ratioSync.crop.y + ratioSync.crop.height / 2 - 3150) <= 1,
+  'ratio-only sync keeps the target crop center',
+);
+
+const frameSync = crop.getCropSyncEdits('frame', syncSource, syncTarget);
+assert.equal(frameSync.aspectRatio, 4 / 3, 'frame sync preserves the locked source shape');
+assert.deepEqual(frameSync.crop, { unit: 'px', x: 733, y: 1800, width: 1600, height: 1200 });
 
 assert.match(tauriCommands, /async fn analyze_crop_upright\(/, 'Upright must execute through a native image command');
 assert.match(tauriCommands, /generate_handler!\[[\s\S]*analyze_crop_upright,/, 'Upright command must be registered');
@@ -370,8 +409,11 @@ assert.equal(crop.isCropWithinBounds({ ...cornerCrop, x: 12, y: 12 }, 120, 80, 1
 
 const slightOffset = { ...identityTransform, transformXOffset: 0.02 };
 const leftEdgeCrop = { unit: 'px', x: 0, y: 220, width: 100, height: 100 };
-assert.equal(crop.isCropWithinBounds(leftEdgeCrop, 1000, 800, 0, true, slightOffset), false,
-  'a source sample 0.2 pixels outside the frame is transparent to the native geometry sampler');
+assert.equal(
+  crop.isCropWithinBounds(leftEdgeCrop, 1000, 800, 0, true, slightOffset),
+  false,
+  'a source sample 0.2 pixels outside the frame is transparent to the native geometry sampler',
+);
 assert.equal(crop.isCropWithinBounds({ ...leftEdgeCrop, x: 1 }, 1000, 800, 0, true, slightOffset), true);
 
 const drag = { unit: 'px', x: 1788.51, y: 413.05, width: 4677.45, height: 4677.45 };
@@ -379,16 +421,25 @@ const angle = 11.31;
 assert.equal(crop.isCropWithinBounds(drag, 8256, 5504, angle, true, identityTransform), true);
 const rounded = crop.finalizeCropBounds(drag, 8256, 5504, angle, false, identityTransform, null);
 assert.deepEqual(rounded, { unit: 'px', x: 1789, y: 413, width: 4677, height: 4678 });
-assert.equal(crop.isCropWithinBounds(rounded, 8256, 5504, angle, true, identityTransform), false,
-  'unconstrained rounding can reintroduce a partially transparent pixel after a valid rotated drag');
-assert.deepEqual(
-  crop.finalizeCropBounds(drag, 8256, 5504, angle, true, identityTransform, null),
-  { unit: 'px', x: 1789, y: 414, width: 4676, height: 4676 },
+assert.equal(
+  crop.isCropWithinBounds(rounded, 8256, 5504, angle, true, identityTransform),
+  false,
+  'unconstrained rounding can reintroduce a partially transparent pixel after a valid rotated drag',
 );
-assert.deepEqual(
-  crop.finalizeCropBounds(drag, 8256, 5504, angle, true, identityTransform, 1),
-  { unit: 'px', x: 1789, y: 413, width: 4677, height: 4677 },
-);
+assert.deepEqual(crop.finalizeCropBounds(drag, 8256, 5504, angle, true, identityTransform, null), {
+  unit: 'px',
+  x: 1789,
+  y: 414,
+  width: 4676,
+  height: 4676,
+});
+assert.deepEqual(crop.finalizeCropBounds(drag, 8256, 5504, angle, true, identityTransform, 1), {
+  unit: 'px',
+  x: 1789,
+  y: 413,
+  width: 4677,
+  height: 4677,
+});
 assert.deepEqual(
   crop.getCropOutputDimensions(8256, 5504, 0, { unit: 'px', x: 8100, y: 0, width: 200, height: 1000 }),
   { width: 156, height: 1000 },

@@ -732,6 +732,16 @@
         "transform": "透視和梯形校正",
         "unconstrainAspect": "取消約束寬高比"
       },
+      "previewResult": "預覽裁剪結果",
+      "backToCrop": "返回裁剪",
+      "syncCrop": "同步裁剪",
+      "syncRatioOnly": "僅同步比例",
+      "syncFrame": "同步裁剪框",
+      "syncSelectMore": "選取多張照片後可同步裁剪",
+      "syncTargetSaveFailed": "目標照片還有未儲存的修改",
+      "syncFrameOutsideImage": "裁剪框超出照片的有效影像區域",
+      "syncTargetInUse": "目標照片正在編輯",
+      "syncPartialFailure": "{{total}} 張照片同步失敗。{{error}}",
       "trimTransparent": "裁切黑邊",
       "trimTransparentTooltip": "自動裁切旋轉或幾何透視產生的空白邊緣",
       "upright": {

@@ -50,8 +50,45 @@
     line-height: 24px;
   }
 
-  .crop-select {
+  .crop-aspect-controls .crop-select {
     width: 100%;
+    padding-inline: 6px;
+    box-shadow: none;
+  }
+
+  .crop-select .ui-select-label {
+    font-size: inherit;
+  }
+
+  .crop-select > svg,
+  .crop-ratio-list .ui-select-option > svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+  }
+
+  .crop-ratio-list {
+    max-height: min(298px, max(80px, calc(100dvh - 200px)));
+    padding: 4px;
+  }
+
+  .crop-ratio-list .ui-select-option {
+    min-height: 25px;
+    gap: 4px;
+    padding: 2px 5px;
+  }
+
+  .crop-ratio-list .ui-select-option > span {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .crop-ratio-list .ui-select-option:focus-visible {
+    outline: 1px solid var(--app-accent);
+    outline-offset: -1px;
   }
 
   .crop-select:hover,
@@ -64,11 +101,6 @@
     border-color: var(--app-accent);
     outline: 1px solid color-mix(in srgb, var(--app-accent) 70%, transparent);
     outline-offset: 0;
-  }
-
-  .crop-select option {
-    background: var(--app-bg-secondary);
-    color: var(--app-text-primary);
   }
 
   .crop-icon-button {
@@ -110,6 +142,13 @@
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
     gap: 5px;
+    margin-top: 6px;
+  }
+
+  .crop-view-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
     margin-top: 6px;
   }
 
@@ -604,79 +643,6 @@
     pointer-events: none;
   }
 
-  .crop-guide-menu {
-    position: absolute;
-    z-index: 80;
-    width: 190px;
-    overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--app-border-color) 84%, var(--app-text-secondary));
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--app-bg-secondary) 96%, var(--app-surface));
-    color: var(--app-text-primary);
-    box-shadow: 0 10px 28px rgb(0 0 0 / 36%);
-    font-size: 11px;
-  }
-
-  .crop-guide-menu-title {
-    min-height: 28px;
-    padding: 7px 10px 5px;
-    color: var(--app-text-secondary);
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.025em;
-  }
-
-  .crop-guide-menu-options {
-    padding: 2px 0 4px;
-  }
-
-  .crop-guide-menu-item {
-    display: grid;
-    width: 100%;
-    min-height: 27px;
-    grid-template-columns: 18px minmax(0, 1fr);
-    align-items: center;
-    padding: 0 9px 0 7px;
-    color: inherit;
-    text-align: left;
-  }
-
-  .crop-guide-menu-item:hover,
-  .crop-guide-menu-item:focus-visible {
-    outline: 0;
-    background: var(--app-card-active);
-  }
-
-  .crop-guide-menu-item svg {
-    color: var(--app-accent);
-  }
-
-  .crop-guide-menu-item.is-separated {
-    min-height: 30px;
-    margin-top: 3px;
-    padding-top: 3px;
-    box-shadow: inset 0 1px 0 var(--app-border-color);
-  }
-
-  .crop-guide-menu-shortcuts {
-    display: grid;
-    min-height: 48px;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 2px 10px;
-    border-top: 1px solid var(--app-border-color);
-    padding: 5px 10px;
-    color: var(--app-text-tertiary, var(--app-text-secondary));
-    font-size: 10px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .crop-guide-menu-shortcuts kbd {
-    color: var(--app-text-secondary);
-    font: inherit;
-    text-align: right;
-  }
-
   @container (max-width: 285px) {
     .crop-field {
       grid-template-columns: minmax(66px, 0.29fr) minmax(0, 1fr);
@@ -695,8 +661,8 @@
     .crop-checkbox-label,
     .crop-session-button,
     .crop-select,
-    .crop-number-input,
-    .crop-guide-menu-item {
+    .crop-ratio-list .ui-select-option,
+    .crop-number-input {
       min-height: 44px;
     }
 

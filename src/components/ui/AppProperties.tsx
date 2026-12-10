@@ -311,6 +311,7 @@ export interface ImageFile {
 }
 
 export interface Option {
+  checked?: boolean;
   color?: string;
   disabled?: boolean;
   icon?: any;

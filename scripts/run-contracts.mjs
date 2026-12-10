@@ -14,6 +14,7 @@ const checks = [
   { name: 'color-contract:check', args: ['tests/color-contract-boundary.mjs'] },
   { name: 'batch-geometry-preview:check', args: ['tests/batch-geometry-preview-contract.mjs'] },
   { name: 'crop-transform:check', args: ['tests/crop-transform-contract.mjs'] },
+  { name: 'crop-draft-history:check', args: ['--test', 'tests/crop-draft-history.test.mjs'] },
   { name: 'export-dialog:check', args: ['tests/export-dialog-contract.mjs'] },
   { name: 'image-stack-preview:check', args: ['tests/image-stack-preview-contract.mjs'] },
   { name: 'stack-report-inspection:check', args: ['tests/stack-report-inspection.mjs'] },

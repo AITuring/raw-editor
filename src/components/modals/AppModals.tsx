@@ -36,6 +36,7 @@ import {
   getEditorExportDimensions,
 } from '../../features/export/exportDialog';
 import type { ExportDialogSettings, ExportDialogSource } from '../../features/export/exportDialog';
+import { getExportCropEdges } from '../../features/export/exportCropEdges';
 import { normalizeCropToSourcePixels } from '../../utils/cropUtils';
 
 export interface AppModalsProps {
@@ -174,6 +175,14 @@ export default function AppModals(props: AppModalsProps) {
     };
   }, [adjustments.crop, adjustments.orientationSteps, finalPreviewUrl, selectedImage]);
 
+  const editorExportCropEdges = useMemo(
+    () =>
+      isEditorExportDialogOpen && selectedImage
+        ? getExportCropEdges(selectedImage.width, selectedImage.height, adjustments)
+        : null,
+    [isEditorExportDialogOpen, selectedImage, adjustments],
+  );
+
   const imageStackSourceMetadata = useMemo<Record<string, unknown> | null>(() => {
     const firstPath = imageStackModalState.sourcePaths[0];
     if (!firstPath) return null;
@@ -215,7 +224,7 @@ export default function AppModals(props: AppModalsProps) {
         await invoke(Invokes.ExportImages, {
           baseOriginFolders: rootPaths,
           currentEditAdjustments: normalizeCropToSourcePixels(
-            currentEditAdjustments,
+            settings.cropOverride ? { ...currentEditAdjustments, crop: settings.cropOverride } : currentEditAdjustments,
             currentImage.width,
             currentImage.height,
           ),
@@ -243,7 +252,9 @@ export default function AppModals(props: AppModalsProps) {
 
     return invoke<number>(Invokes.EstimateExportSizes, {
       currentEditAdjustments: normalizeCropToSourcePixels(
-        currentEditor.adjustments,
+        settings.cropOverride
+          ? { ...currentEditor.adjustments, crop: settings.cropOverride }
+          : currentEditor.adjustments,
         currentEditor.selectedImage.width,
         currentEditor.selectedImage.height,
       ),
@@ -311,6 +322,7 @@ export default function AppModals(props: AppModalsProps) {
     <>
       <ExportImageDialog
         advancedOutput
+        cropEdges={editorExportCropEdges}
         initialFormat="jpeg"
         isOpen={isEditorExportDialogOpen}
         metadata={selectedImage?.exif ?? null}

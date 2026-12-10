@@ -23,9 +23,19 @@ assert.match(dialogSource, /metadataModeOptions/);
 assert.match(dialogSource, /aria-expanded=\{isMetadataExpanded\}/);
 assert.match(dialogSource, /estimatedFileSizes/);
 assert.match(dialogSource, /embedColorProfile/);
-assert.match(dialogSource, /sourceSize=\{\{ width: settings\.resizeWidth, height: settings\.resizeHeight \}\}/);
+assert.match(
+  dialogSource,
+  /sourceSize=\{\{\s*width:\s*\(settings\.resizeWidth \* source\.width\) \/ visibleSourceWidth/,
+);
+assert.match(dialogSource, /settings\.format === 'jpeg' && cropEdges && !exportCrop/);
+assert.match(dialogSource, /handleFormatChange\('png'\)/);
 assert.match(appModalsSource, /<ExportImageDialog/);
 assert.match(appModalsSource, /onEstimateSize=\{handleEstimateEditorExportSize\}/);
+assert.equal(
+  (appModalsSource.match(/crop: settings\.cropOverride/g) ?? []).length,
+  2,
+  'The explicit crop must reach both the estimate and the encoder',
+);
 assert.match(
   appModalsSource,
   /onPhaseChange\('choosingDestination'\)[\s\S]*?await save\([\s\S]*?if \(!selectedOutputPath\) return null;[\s\S]*?onPhaseChange\('encoding'\)/,
@@ -61,7 +71,14 @@ assert.doesNotMatch(stackSaveSource, /\*result\s*=\s*None/);
 assert.match(productivitySource, /i18n\.t\(`modals\.imageStack\.outputDowngrades\.\$\{id\}`/);
 
 const bundled = await build({
-  entryPoints: [path.join(repoRoot, 'src/features/export/exportDialog.ts')],
+  stdin: {
+    contents: `
+      export * from './src/features/export/exportDialog';
+      export * from './src/features/export/exportCropEdges';
+      export { resolveCropPixelRect } from './src/utils/cropUtils';
+    `,
+    resolveDir: repoRoot,
+  },
   bundle: true,
   format: 'esm',
   platform: 'node',
@@ -78,6 +95,9 @@ const {
   ensureExportPathExtension,
   estimateExportFileSize,
   getEditorExportDimensions,
+  getExportCropEdges,
+  resizeExportForCrop,
+  resolveCropPixelRect,
 } = await import(`data:text/javascript;base64,${moduleSource}`);
 
 const initial = createInitialExportDialogSettings({ width: 6480, height: 9664 }, 'jpeg', {
@@ -134,6 +154,51 @@ assert.deepEqual(
 assert.deepEqual(
   getEditorExportDimensions(6000, 4000, 0, { unit: 'px', x: 0, y: 0, width: 0, height: 100 }),
   { width: 6000, height: 4000 },
+);
+
+assert.deepEqual(resolveCropPixelRect(6000, 4000, 1, legacyCrop), {
+  unit: 'px',
+  x: 400,
+  y: 600,
+  width: 2000,
+  height: 4500,
+});
+assert.equal(getExportCropEdges(5504, 8256, { orientationSteps: 1, flipHorizontal: true }), null);
+
+const rotatedCrop = {
+  orientationSteps: 0,
+  rotation: 11.31,
+  aspectRatio: 1,
+  crop: { unit: 'px', x: 0, y: 1376, width: 5504, height: 5504 },
+};
+const exportCropEdges = getExportCropEdges(5504, 8256, rotatedCrop);
+assert.deepEqual(exportCropEdges.currentCrop, rotatedCrop.crop);
+const trimmedCrop = exportCropEdges.trimmedCrop;
+assert.deepEqual(trimmedCrop, { unit: 'px', x: 414, y: 1790, width: 4676, height: 4676 });
+assert.equal(getExportCropEdges(5504, 8256, { ...rotatedCrop, crop: trimmedCrop }), null);
+const fullSizeJpeg = createInitialExportDialogSettings(rotatedCrop.crop, 'jpeg');
+const trimmedJpeg = resizeExportForCrop(fullSizeJpeg, rotatedCrop.crop, trimmedCrop);
+assert.deepEqual(trimmedJpeg.cropOverride, trimmedCrop);
+assert.equal(trimmedJpeg.sourceWidth, trimmedCrop.width);
+assert.equal(trimmedJpeg.resizeWidth, trimmedCrop.width);
+assert.equal(trimmedJpeg.resizeHeight, trimmedCrop.height);
+assert.equal(buildBackendExportSettings(trimmedJpeg, null).resize, null);
+assert.deepEqual(resizeExportForCrop(trimmedJpeg, rotatedCrop.crop), { ...fullSizeJpeg, cropOverride: undefined });
+const resizedJpeg = { ...fullSizeJpeg, resizeWidth: 2752, resizeHeight: 2752, resizePercent: 50 };
+const resizedTrimmedJpeg = resizeExportForCrop(resizedJpeg, rotatedCrop.crop, trimmedCrop);
+assert.equal(resizedTrimmedJpeg.resizeWidth, Math.round(trimmedCrop.width / 2));
+assert.equal(resizedTrimmedJpeg.resizeHeight, resizedTrimmedJpeg.resizeWidth);
+assert.equal(resizedTrimmedJpeg.resizePercent, 50);
+
+const displacedCrop = {
+  orientationSteps: 0,
+  transformXOffset: 30,
+  crop: { unit: 'px', x: 0, y: 50, width: 100, height: 80 },
+};
+assert.equal(
+  getExportCropEdges(1000, 700, displacedCrop).trimmedCrop,
+  null,
+  'An empty frame offers PNG without inventing a crop elsewhere',
 );
 
 const jpegEstimate = estimateExportFileSize('jpeg', 6480, 9664, 95);

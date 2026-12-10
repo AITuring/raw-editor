@@ -148,6 +148,8 @@ interface UIState {
   libraryContextPanel: Panel | null;
   isLibraryQuickPreviewOpen: boolean;
   isEditorExportDialogOpen: boolean;
+  cropResultPreviewPath: string | null;
+  isCropSyncing: boolean;
   isSettingsOpen: boolean;
 
   leftPanelWidth: number;
@@ -252,6 +254,8 @@ export const useUIStore = create<UIState>((set, get) => ({
 
   activeRightPanel: Panel.Adjustments,
   renderedRightPanel: Panel.Adjustments,
+  cropResultPreviewPath: null,
+  isCropSyncing: false,
   slideDirection: 1,
   collapsibleSectionsState: {
     basic: true,
@@ -456,6 +460,7 @@ export const useUIStore = create<UIState>((set, get) => ({
       set({
         activeRightPanel: panelId,
         renderedRightPanel: panelId,
+        ...(panelId !== state.activeRightPanel && { cropResultPreviewPath: null }),
         activePanels: targetRegion ? { ...state.activePanels, [targetRegion]: panelId } : state.activePanels,
         rightPanelWidth: state.rightPanelWidth < 200 ? 368 : state.rightPanelWidth,
       });

@@ -35,6 +35,7 @@ export interface ImageCanvasProps {
   imageRenderSize: RenderSize;
   isAiEditing: boolean;
   isCropping: boolean;
+  isCropPanning?: boolean;
   isMaskControlHovered: boolean;
   isMasking: boolean;
   isGuidedUprightActive: boolean;

@@ -1,4 +1,5 @@
 export { getCropOutputDimensions as getEditorExportDimensions } from '../../utils/cropUtils';
+import type { PixelCrop } from 'react-image-crop';
 import type {
   ExportBitDepth,
   ExportColorSpace,
@@ -24,6 +25,7 @@ export interface ExportDialogSettings {
   contact: string;
   colorSpace: ExportColorSpace;
   copyright: string;
+  cropOverride?: PixelCrop;
   description: string;
   embedColorProfile: boolean;
   format: ExportDialogFormat;
@@ -285,6 +287,26 @@ export const createInitialExportDialogSettings = (
   sourceWidth: clampExportDimension(source.width),
   stripGps: true,
 });
+
+export function resizeExportForCrop(
+  settings: ExportDialogSettings,
+  source: Pick<ExportDialogSource, 'width' | 'height'>,
+  cropOverride?: PixelCrop,
+): ExportDialogSettings {
+  const width = cropOverride?.width ?? source.width;
+  const height = cropOverride?.height ?? source.height;
+  const scale = settings.resizeWidth / settings.sourceWidth;
+  const resizeWidth = clampExportDimension(width * scale);
+  return {
+    ...settings,
+    cropOverride,
+    sourceWidth: width,
+    sourceHeight: height,
+    resizeWidth,
+    resizeHeight: heightFromWidth(width, height, resizeWidth),
+    resizePercent: clampExportPercent((resizeWidth / width) * 100),
+  };
+}
 
 export const exportDialogExtension = (format: ExportDialogFormat): string =>
   EXPORT_DIALOG_FORMATS.find((candidate) => candidate.id === format)?.extensions[0] ?? 'jpg';

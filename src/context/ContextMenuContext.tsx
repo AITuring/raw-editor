@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, FC } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronRight } from 'lucide-react';
+import { Check, ChevronRight } from 'lucide-react';
 import { Option as AppOption, OPTION_SEPARATOR } from '../components/ui/AppProperties';
 import clsx from 'clsx';
 
@@ -20,6 +20,11 @@ interface MenuItemProps {
   option: Option;
 }
 
+interface ContextMenuAppearance {
+  ariaLabel?: string;
+  compact?: boolean;
+}
+
 interface SubMenuProps {
   cancelCloseSubmenu(): void;
   closeSubmenu(path: number[]): void;
@@ -31,6 +36,7 @@ interface SubMenuProps {
 }
 
 const ContextMenuContext = createContext('dark');
+const FOCUSABLE_MENU_ITEM = 'button[role^="menuitem"]:not(:disabled)';
 
 export const useContextMenu = (): any => {
   return useContext(ContextMenuContext);
@@ -111,8 +117,7 @@ function SubMenu({
 
   useLayoutEffect(() => {
     if (focusOnOpen) {
-      menuRef.current?.querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)')
-        ?.focus({ preventScroll: true });
+      menuRef.current?.querySelector<HTMLButtonElement>(FOCUSABLE_MENU_ITEM)?.focus({ preventScroll: true });
     }
   }, [focusOnOpen]);
 
@@ -220,6 +225,7 @@ function MenuItem({ option, path, hideContextMenu }: MenuItemProps) {
   return (
     <div onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave} className="relative">
       <button
+        aria-checked={option.checked}
         aria-expanded={option.submenu ? Boolean(isSubmenuOpen) : undefined}
         aria-haspopup={option.submenu ? 'menu' : undefined}
         className={`
@@ -256,9 +262,16 @@ function MenuItem({ option, path, hideContextMenu }: MenuItemProps) {
           }
         }}
         ref={itemRef}
-        role="menuitem"
+        role={option.checked === undefined ? 'menuitem' : 'menuitemradio'}
       >
         <div className="flex min-w-0 items-center gap-2">
+          {option.checked !== undefined && (
+            <Check
+              aria-hidden="true"
+              size={14}
+              className={clsx('shrink-0 text-accent', !option.checked && 'invisible')}
+            />
+          )}
           {option.color && <div className="w-3 h-3 rounded-full" style={{ backgroundColor: option.color }}></div>}
           {option.icon && <option.icon size={16} />}
           <span className="truncate">{option.label}</span>
@@ -285,15 +298,34 @@ function MenuItem({ option, path, hideContextMenu }: MenuItemProps) {
 
 function ContextMenu() {
   const { menuState, hideContextMenu, menuRef, menuId } = useContextMenu();
-  const { isVisible, x, y, options, focusAnchor } = menuState;
+  const { isVisible, x, y, options, focusAnchor, ariaLabel, compact } = menuState;
 
   useLayoutEffect(() => {
-    if (isVisible && focusAnchor) {
-      menuRef.current?.querySelector('button[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
-    }
-  }, [isVisible, focusAnchor, menuId, menuRef]);
+    const menu = menuRef.current as HTMLDivElement | null;
+    if (!isVisible || !menu) return;
 
-  return (
+    const positionMenu = () => {
+      const inset = 8;
+      const maxLeft = window.innerWidth - menu.offsetWidth - inset;
+      const maxTop = window.innerHeight - menu.offsetHeight - inset;
+      menu.style.left = `${Math.max(inset, Math.min(x, maxLeft))}px`;
+      menu.style.top = `${Math.max(inset, Math.min(y, maxTop))}px`;
+    };
+    positionMenu();
+    window.addEventListener('resize', positionMenu);
+
+    if (focusAnchor) {
+      const selected = menu.querySelector<HTMLButtonElement>(
+        'button[role="menuitemradio"][aria-checked="true"]:not(:disabled)',
+      );
+      const item = selected ?? menu.querySelector<HTMLButtonElement>(FOCUSABLE_MENU_ITEM);
+      item?.focus({ preventScroll: true });
+      item?.scrollIntoView({ block: 'nearest' });
+    }
+    return () => window.removeEventListener('resize', positionMenu);
+  }, [isVisible, focusAnchor, menuId, menuRef, x, y]);
+
+  return createPortal(
     <AnimatePresence>
       {isVisible && (
         <motion.div
@@ -304,15 +336,26 @@ function ContextMenu() {
           key={menuId}
           onContextMenu={(e: any) => e.preventDefault()}
           onKeyDown={(event) => {
-            if (!focusAnchor || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
+            if (!focusAnchor) return;
+            if (event.key === 'Tab') {
+              hideContextMenu();
+              return;
+            }
+            if (event.key !== 'Escape') event.stopPropagation();
+            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
             if (!(event.target instanceof HTMLElement)) return;
             const menu = event.target.closest('[role="menu"]');
             if (!menu) return;
-            const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)'));
+            const items = Array.from(menu.querySelectorAll<HTMLButtonElement>(FOCUSABLE_MENU_ITEM));
             if (items.length === 0) return;
             const index = items.indexOf(event.target as HTMLButtonElement);
             const direction = event.key === 'ArrowDown' ? 1 : -1;
-            const nextIndex = (index + direction + items.length) % items.length;
+            const nextIndex =
+              event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                  ? items.length - 1
+                  : (index + direction + items.length) % items.length;
             event.preventDefault();
             event.stopPropagation();
             items[nextIndex].focus();
@@ -321,14 +364,22 @@ function ContextMenu() {
           style={{ top: y, left: x }}
           transition={{ duration: 0.1, ease: 'easeOut' }}
         >
-          <div className="ui-popover-surface w-64 p-1.5" role="menu">
+          <div
+            aria-label={ariaLabel}
+            className={clsx(
+              'ui-popover-surface max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] overflow-y-auto p-1.5',
+              compact ? 'w-48' : 'w-64',
+            )}
+            role="menu"
+          >
             {options.map((option: any, index: number) => (
               <MenuItem hideContextMenu={hideContextMenu} key={index} option={option} path={[index]} />
             ))}
           </div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }
 
@@ -340,18 +391,15 @@ export function ContextMenuProvider({ children }: ContextMenuProviderProps) {
   const submenuTimeoutRef = useRef<any>(null);
   const focusAnchorRef = useRef<HTMLElement | null>(null);
 
-  const showContextMenu = useCallback((x: number, y: number, options: Array<Option>, focusAnchor?: HTMLElement) => {
-    const menuWidth = 256;
-    const menuHeight =
-      options.reduce((acc: number, opt: Option) => acc + (opt.type === OPTION_SEPARATOR ? 9 : 32), 0) + 12;
-    const adjustedX = x + menuWidth > window.innerWidth ? window.innerWidth - menuWidth - 10 : x;
-    const adjustedY = y + menuHeight > window.innerHeight ? window.innerHeight - menuHeight - 10 : y;
-
-    focusAnchorRef.current = focusAnchor ?? null;
-    setMenuState({ isVisible: true, x: adjustedX, y: adjustedY, options, focusAnchor });
-    setMenuId((id) => id + 1);
-    setActiveSubmenu(null);
-  }, []);
+  const showContextMenu = useCallback(
+    (x: number, y: number, options: Array<Option>, focusAnchor?: HTMLElement, appearance?: ContextMenuAppearance) => {
+      focusAnchorRef.current = focusAnchor ?? null;
+      setMenuState({ ...appearance, isVisible: true, x, y, options, focusAnchor });
+      setMenuId((id) => id + 1);
+      setActiveSubmenu(null);
+    },
+    [],
+  );
 
   const hideContextMenu = useCallback(() => {
     const anchor = focusAnchorRef.current;
@@ -407,15 +455,19 @@ export function ContextMenuProvider({ children }: ContextMenuProviderProps) {
       }
     };
 
+    const handleScroll = (event: Event) => {
+      if (!(event.target instanceof Element) || !event.target.closest('[role="menu"]')) hideContextMenu();
+    };
+
     if (menuState.isVisible) {
       document.addEventListener('mousedown', handleClickOutside);
-      window.addEventListener('scroll', hideContextMenu, true);
+      window.addEventListener('scroll', handleScroll, true);
       document.addEventListener('keydown', handleKeyDown);
     }
 
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
-      window.removeEventListener('scroll', hideContextMenu, true);
+      window.removeEventListener('scroll', handleScroll, true);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [menuState.isVisible, hideContextMenu]);

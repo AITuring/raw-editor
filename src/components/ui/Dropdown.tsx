@@ -16,7 +16,9 @@ export interface OptionItem<T extends React.Key> {
 interface DropdownProps<T extends React.Key> {
   ariaLabel?: string;
   className?: string;
+  focusOptionsOnOpen?: boolean;
   id?: string;
+  listClassName?: string;
   onChange: (value: T) => void;
   onOptionHover?: (value: T | null) => void;
   options: Array<OptionItem<T>>;
@@ -30,7 +32,9 @@ interface DropdownProps<T extends React.Key> {
 const Dropdown = <T extends React.Key>({
   ariaLabel,
   className = '',
+  focusOptionsOnOpen = false,
   id,
+  listClassName,
   onChange,
   onOptionHover,
   options,
@@ -96,7 +100,8 @@ const Dropdown = <T extends React.Key>({
     const options = getOptionButtons();
     const mode = focusOnOpen.current;
     focusOnOpen.current = null;
-    const selected = mode === 'selected' ? options.find((option) => option.getAttribute('aria-selected') === 'true') : null;
+    const selected =
+      mode === 'selected' ? options.find((option) => option.getAttribute('aria-selected') === 'true') : null;
     (selected ?? options[mode === 'last' ? options.length - 1 : 0])?.focus();
   }, [isOpen]);
 
@@ -124,7 +129,8 @@ const Dropdown = <T extends React.Key>({
       const options = getOptionButtons();
       if (options.length === 0) return;
       const index = options.indexOf(document.activeElement as HTMLButtonElement);
-      const next = index < 0 ? (isDown ? 0 : options.length - 1) : (index + (isDown ? 1 : -1) + options.length) % options.length;
+      const next =
+        index < 0 ? (isDown ? 0 : options.length - 1) : (index + (isDown ? 1 : -1) + options.length) % options.length;
       options[next]?.focus();
       return;
     }
@@ -166,7 +172,7 @@ const Dropdown = <T extends React.Key>({
         className={clsx('ui-select-trigger', triggerClassName)}
         data-tooltip={selectedOption?.description}
         onClick={(event) => {
-          if (!isOpen && event.detail === 0) focusOnOpen.current = 'selected';
+          if (!isOpen && (focusOptionsOnOpen || event.detail === 0)) focusOnOpen.current = 'selected';
           setIsOpen(!isOpen);
         }}
         ref={triggerRef}
@@ -193,7 +199,7 @@ const Dropdown = <T extends React.Key>({
             <div
               aria-label={ariaLabel ?? selectedOption?.label ?? placeholder}
               aria-orientation="vertical"
-              className="ui-popover-surface max-h-80 overflow-y-auto p-1.5"
+              className={clsx('ui-popover-surface overflow-y-auto', listClassName ?? 'max-h-80 p-1.5')}
               id={listId}
               onMouseLeave={() => onOptionHover?.(null)}
               ref={listRef}
@@ -227,7 +233,11 @@ const Dropdown = <T extends React.Key>({
                     tabIndex={-1}
                     type="button"
                   >
-                    <Text color={TextColors.primary} weight={isSelected ? TextWeights.semibold : TextWeights.normal}>
+                    <Text
+                      as="span"
+                      color={TextColors.primary}
+                      weight={isSelected ? TextWeights.semibold : TextWeights.normal}
+                    >
                       {option.label}
                     </Text>
                     {isSelected && <Check size={16} className={TEXT_COLOR_KEYS[TextColors.primary]} />}

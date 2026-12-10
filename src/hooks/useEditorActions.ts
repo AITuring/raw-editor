@@ -30,11 +30,29 @@ export const debouncedSetHistory = debounce((newAdj: Adjustments) => {
   }
 }, 500);
 
+const pendingImageSaves = new Map<string, Promise<boolean>>();
+
+export function getPendingImageSave(path: string): Promise<boolean> | undefined {
+  return pendingImageSaves.get(path);
+}
+
 export const debouncedSave = debounce((path: string, adjustmentsToSave: Adjustments) => {
-  invoke(Invokes.SaveMetadataAndUpdateThumbnail, { path, adjustments: adjustmentsToSave }).catch((err) => {
-    console.error('Auto-save failed:', err);
-    message.error(`Failed to save changes: ${err}`);
+  const save = Promise.resolve(getPendingImageSave(path))
+    .then(() => invoke(Invokes.SaveMetadataAndUpdateThumbnail, { path, adjustments: adjustmentsToSave }))
+    .then(
+      () => true,
+      (err) => {
+        console.error('Auto-save failed:', err);
+        message.error(`Failed to save changes: ${err}`);
+        return false;
+      },
+    );
+  pendingImageSaves.set(path, save);
+  void save.then((saved) => {
+    // Hold a failed result so a stale sidecar cannot replace this photo's cached edits.
+    if (saved && getPendingImageSave(path) === save) pendingImageSaves.delete(path);
   });
+  return save;
 }, 300);
 
 let pendingBatchEdit = Promise.resolve();
@@ -53,12 +71,18 @@ export function useEditorActions() {
   const setEditor = useEditorStore((s) => s.setEditor);
 
   const setAdjustments = useCallback(
-    (value: Partial<Adjustments> | ((prev: Adjustments) => Adjustments)) => {
+    (value: Partial<Adjustments> | ((prev: Adjustments) => Adjustments), options?: { amendCropHistory?: boolean }) => {
+      const editor = useEditorStore.getState();
+      if (editor.cropEditBase) {
+        editor.setCropDraftAdjustments(value, options?.amendCropHistory);
+        return;
+      }
+
       setEditor((state) => {
         const prev = state.adjustments;
         const newAdjustments = typeof value === 'function' ? value(prev) : { ...prev, ...value };
         if (newAdjustments === prev) return state;
-        if (!state.cropEditBase) debouncedSetHistory(newAdjustments);
+        debouncedSetHistory(newAdjustments);
         return { adjustments: newAdjustments };
       });
     },

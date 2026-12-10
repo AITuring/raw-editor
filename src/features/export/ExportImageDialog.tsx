@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Link2, Loader2, Save, X } from 'lucide-react';
+import { Check, ChevronDown, Link2, Loader2, Save, TriangleAlert, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Button from '../../components/ui/Button';
 import Switch from '../../components/ui/Switch';
 import ZoomableImagePreview from '../../components/preview/ZoomableImagePreview';
+import type { ExportCropEdges } from './exportCropEdges';
 import {
   EXPORT_DIALOG_FORMATS,
   buildExportMetadataEntries,
@@ -14,6 +15,7 @@ import {
   estimateExportFileSize,
   heightFromWidth,
   readExportMetadataFields,
+  resizeExportForCrop,
   supports16BitExport,
   widthFromHeight,
 } from './exportDialog';
@@ -24,6 +26,7 @@ export type ExportPhaseListener = (phase: ExportPhase) => void;
 
 interface ExportImageDialogProps {
   advancedOutput?: boolean;
+  cropEdges?: ExportCropEdges | null;
   initialFormat?: ExportDialogFormat;
   isOpen: boolean;
   metadata?: Record<string, unknown> | null;
@@ -134,6 +137,7 @@ export default function ExportImageDialog({ isOpen, source, ...props }: ExportIm
 
 function ExportImageDialogContent({
   advancedOutput = false,
+  cropEdges,
   initialFormat = 'jpeg',
   metadata,
   onClose,
@@ -153,6 +157,9 @@ function ExportImageDialogContent({
     }
     return { ...draft, ...fields };
   }, [draft, metadata]);
+  const exportCrop = settings.cropOverride;
+  const visibleSourceWidth = settings.sourceWidth;
+  const visibleSourceHeight = settings.sourceHeight;
   const isMountedRef = useRef(false);
   const [exportPhase, setExportPhase] = useState<ExportPhase | null>(null);
   const isExporting = exportPhase !== null;
@@ -254,29 +261,44 @@ function ExportImageDialogContent({
 
   const updateWidth = (value: number) => {
     const resizeWidth = clampExportDimension(value);
-    const resizeHeight = heightFromWidth(source.width, source.height, resizeWidth);
+    const resizeHeight = heightFromWidth(visibleSourceWidth, visibleSourceHeight, resizeWidth);
     updateSettings({
       resizeHeight,
-      resizePercent: clampExportPercent((resizeWidth / source.width) * 100),
+      resizePercent: clampExportPercent((resizeWidth / visibleSourceWidth) * 100),
       resizeWidth,
     });
   };
 
   const updateHeight = (value: number) => {
     const resizeHeight = clampExportDimension(value);
-    const resizeWidth = widthFromHeight(source.width, source.height, resizeHeight);
+    const resizeWidth = widthFromHeight(visibleSourceWidth, visibleSourceHeight, resizeHeight);
     updateSettings({
       resizeHeight,
-      resizePercent: clampExportPercent((resizeHeight / source.height) * 100),
+      resizePercent: clampExportPercent((resizeHeight / visibleSourceHeight) * 100),
       resizeWidth,
     });
   };
 
   const updatePercent = (value: number) => {
     const resizePercent = clampExportPercent(value);
-    const dimensions = dimensionsFromPercent(source.width, source.height, resizePercent);
+    const dimensions = dimensionsFromPercent(visibleSourceWidth, visibleSourceHeight, resizePercent);
     updateSettings({ resizePercent, resizeWidth: dimensions.width, resizeHeight: dimensions.height });
   };
+
+  const cropOverlay =
+    exportCrop && cropEdges ? (
+      <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
+        <div
+          className="absolute border border-white/75 shadow-[0_0_0_200vmax_rgba(0,0,0,0.56)]"
+          style={{
+            left: `${((exportCrop.x - cropEdges.currentCrop.x) / source.width) * 100}%`,
+            top: `${((exportCrop.y - cropEdges.currentCrop.y) / source.height) * 100}%`,
+            width: `${(exportCrop.width / source.width) * 100}%`,
+            height: `${(exportCrop.height / source.height) * 100}%`,
+          }}
+        />
+      </div>
+    ) : undefined;
 
   const handleExport = async () => {
     if (isExporting) return;
@@ -393,6 +415,7 @@ function ExportImageDialogContent({
               alt={source.fileName}
               className="h-full w-full"
               detailSrc={source.detailPreviewSrc}
+              imageOverlay={cropOverlay}
               interactionSrc={source.previewSrc}
               labels={{
                 fit: t('export.exportDialog.previewFit'),
@@ -400,10 +423,13 @@ function ExportImageDialogContent({
                 zoomIn: t('export.exportDialog.previewZoomIn'),
                 zoomOut: t('export.exportDialog.previewZoomOut'),
               }}
-              sourceSize={{ width: settings.resizeWidth, height: settings.resizeHeight }}
+              sourceSize={{
+                width: (settings.resizeWidth * source.width) / visibleSourceWidth,
+                height: (settings.resizeHeight * source.height) / visibleSourceHeight,
+              }}
             />
             <div className="pointer-events-none absolute left-3 top-3 rounded-md border border-white/10 bg-black/68 px-2 py-1 text-[11px] text-white/78 shadow-sm">
-              {source.width} × {source.height} → {settings.resizeWidth} × {settings.resizeHeight}
+              {visibleSourceWidth} × {visibleSourceHeight} → {settings.resizeWidth} × {settings.resizeHeight}
             </div>
           </section>
 
@@ -443,6 +469,46 @@ function ExportImageDialogContent({
                     </button>
                   ))}
                 </div>
+                {settings.format === 'jpeg' && cropEdges && !exportCrop && (
+                  <div className="mt-2 space-y-2 rounded-md border border-border-color bg-bg-primary/50 p-2.5">
+                    <p className="semantic-status text-xs leading-snug" data-tone="warning" role="status">
+                      <TriangleAlert aria-hidden="true" className="shrink-0" size={14} />
+                      <span>{t('export.exportDialog.cropTransparentEdges')}</span>
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {cropEdges.trimmedCrop && (
+                        <Button
+                          size="sm"
+                          type="button"
+                          variant="secondary"
+                          onClick={() =>
+                            setSettings((current) =>
+                              resizeExportForCrop(current, source, cropEdges.trimmedCrop ?? undefined),
+                            )
+                          }
+                        >
+                          {t('export.exportDialog.trimExportEdges')}
+                        </Button>
+                      )}
+                      <Button size="sm" type="button" variant="ghost" onClick={() => handleFormatChange('png')}>
+                        {t('export.exportDialog.exportAsPng')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {exportCrop && (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-xs text-text-secondary">
+                    <span role="status">{t('export.exportDialog.trimmedExportEdges')}</span>
+                    <Button
+                      size="sm"
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setSettings((current) => resizeExportForCrop(current, source))}
+                    >
+                      {t('export.exportDialog.restoreExportCrop')}
+                    </Button>
+                  </div>
+                )}
               </section>
 
               <section className={sectionClassName}>

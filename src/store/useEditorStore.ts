@@ -36,6 +36,8 @@ interface EditorSnapshot {
   adjustments: Adjustments;
 }
 
+type AdjustmentsUpdate = Partial<Adjustments> | ((previous: Adjustments) => Adjustments);
+
 let snapshotWrite: Promise<void> | null = null;
 
 interface EditorState {
@@ -44,6 +46,10 @@ interface EditorState {
   adjustments: Adjustments;
   previewOverride: Adjustments | null;
   cropEditBase: Adjustments | null;
+  cropHistory: Adjustments[];
+  cropHistoryIndex: number;
+  cropHistoryInGesture: boolean;
+  cropHistoryRestoreRevision: number;
 
   // History & Snapshots
   history: Adjustments[];
@@ -128,6 +134,7 @@ interface EditorState {
   // Actions
   setEditor: (updater: Partial<EditorState> | ((state: EditorState) => Partial<EditorState>)) => void;
   beginCropEdit: () => void;
+  setCropDraftAdjustments: (update: AdjustmentsUpdate, amendHistory?: boolean) => void;
   finishCropEdit: (commit: boolean) => boolean;
   toggleOriginalPreview: () => void;
   toggleSplitCompare: () => void;
@@ -143,11 +150,48 @@ interface EditorState {
   deleteSnapshot: (id: string) => void;
 }
 
+function cropAdjustmentsMatch(previous: Adjustments, next: Adjustments): boolean {
+  if (previous === next) return true;
+  const keys = Object.keys(next) as (keyof Adjustments)[];
+  return (
+    keys.length === Object.keys(previous).length &&
+    keys.every((key) => previous[key] === next[key] || JSON.stringify(previous[key]) === JSON.stringify(next[key]))
+  );
+}
+
+function restoreCropHistory(state: EditorState, direction: -1 | 1): Partial<EditorState> {
+  const cancelUncommittedGesture =
+    direction === -1 &&
+    !state.cropHistoryInGesture &&
+    (state.isSliderDragging || state.isRotationActive || state.liveRotation !== null);
+  const index = cancelUncommittedGesture ? state.cropHistoryIndex : state.cropHistoryIndex + direction;
+  const adjustments = state.cropHistory[index];
+  if (!adjustments) return state;
+
+  return {
+    adjustments,
+    cropHistoryIndex: index,
+    cropHistoryInGesture: false,
+    cropHistoryRestoreRevision: state.cropHistoryRestoreRevision + 1,
+    liveRotation: null,
+    isRotationActive: false,
+    isSliderDragging: false,
+    isStraightenActive: false,
+    isGuidedUprightActive: false,
+    uprightMode: 'off',
+    uprightGuides: [],
+  };
+}
+
 export const useEditorStore = create<EditorState>((set, get) => ({
   selectedImage: null,
   adjustments: BASIC_INITIAL_ADJUSTMENTS,
   previewOverride: null,
   cropEditBase: null,
+  cropHistory: [],
+  cropHistoryIndex: 0,
+  cropHistoryInGesture: false,
+  cropHistoryRestoreRevision: 0,
   history: [BASIC_INITIAL_ADJUSTMENTS],
   historyIndex: 0,
   openedAdjustments: null,
@@ -232,11 +276,44 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         }
       }
 
+      if (state.cropHistoryInGesture && update.isSliderDragging === false) {
+        return { ...update, cropHistoryInGesture: false };
+      }
       return update;
     }),
 
   beginCropEdit: () =>
-    set((state) => (state.selectedImage?.isReady && !state.cropEditBase ? { cropEditBase: state.adjustments } : state)),
+    set((state) => {
+      if (!state.selectedImage?.isReady || state.cropEditBase) return state;
+      return {
+        cropEditBase: state.adjustments,
+        cropHistory: [state.adjustments],
+        cropHistoryIndex: 0,
+        cropHistoryInGesture: false,
+      };
+    }),
+
+  setCropDraftAdjustments: (update, amendHistory = false) =>
+    set((state) => {
+      if (!state.cropEditBase) return state;
+      const next = typeof update === 'function' ? update(state.adjustments) : { ...state.adjustments, ...update };
+      if (cropAdjustmentsMatch(state.adjustments, next)) return state;
+
+      if (amendHistory || state.cropHistoryInGesture) {
+        const cropHistory = state.cropHistory.slice();
+        cropHistory[state.cropHistoryIndex] = next;
+        return { adjustments: next, cropHistory };
+      }
+
+      // Each drag contributes one undo step, even if a geometry slider publishes updates throughout it.
+      const cropHistory = [...state.cropHistory.slice(0, state.cropHistoryIndex + 1), next].slice(-50);
+      return {
+        adjustments: next,
+        cropHistory,
+        cropHistoryIndex: cropHistory.length - 1,
+        cropHistoryInGesture: state.isSliderDragging,
+      };
+    }),
 
   finishCropEdit: (commit) => {
     let committed = false;
@@ -244,8 +321,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const { cropEditBase, adjustments, history, historyIndex } = state;
       if (!cropEditBase) return state;
 
-      const changed = adjustments !== cropEditBase && JSON.stringify(adjustments) !== JSON.stringify(cropEditBase);
-      committed = commit && changed;
+      committed = commit && !cropAdjustmentsMatch(cropEditBase, adjustments);
       const nextHistory = committed
         ? [
             ...history.slice(0, historyIndex + 1),
@@ -255,6 +331,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         : history;
       return {
         cropEditBase: null,
+        cropHistory: [],
+        cropHistoryIndex: 0,
+        cropHistoryInGesture: false,
         adjustments: committed ? adjustments : cropEditBase,
         history: nextHistory,
         historyIndex: committed ? nextHistory.length - 1 : historyIndex,
@@ -280,9 +359,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   undo: () =>
     set((state) => {
-      if (state.cropEditBase) {
-        return { adjustments: state.cropEditBase, liveRotation: null, isRotationActive: false, isSliderDragging: false };
-      }
+      if (state.cropEditBase) return restoreCropHistory(state, -1);
       if (state.historyIndex > 0) {
         const newIndex = state.historyIndex - 1;
         return { historyIndex: newIndex, adjustments: state.history[newIndex] };
@@ -292,7 +369,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   redo: () =>
     set((state) => {
-      if (state.cropEditBase) return state;
+      if (state.cropEditBase) return restoreCropHistory(state, 1);
       if (state.historyIndex < state.history.length - 1) {
         const newIndex = state.historyIndex + 1;
         return { historyIndex: newIndex, adjustments: state.history[newIndex] };
@@ -303,6 +380,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   resetHistory: (initialState) =>
     set({
       cropEditBase: null,
+      cropHistory: [],
+      cropHistoryIndex: 0,
+      cropHistoryInGesture: false,
       history: [initialState],
       historyIndex: 0,
       adjustments: initialState,

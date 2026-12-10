@@ -96,17 +96,24 @@ export const useKeyboardShortcuts = ({
       return libraryActivePath ? [libraryActivePath] : [];
     };
 
-    const navigateEditorPhoto = (direction: -1 | 1) => ({
+    const navigateEditorPhoto = (
+      direction: -1 | 1,
+      event: KeyboardEvent,
+      { editor, library }: ReturnType<typeof getStoreState>,
+    ) => {
+      const currentPath = editor.selectedImage?.path;
+      if (!currentPath) return;
+      const path = getAdjacentEditorPhoto(sortedListRef.current, currentPath, library.multiSelectedPaths, direction);
+      if (!path) return;
+      event.preventDefault();
+      handleImageSelect(path, true);
+    };
+
+    const editorPhotoShortcut = (direction: -1 | 1) => ({
       shouldFire: ({ editor, ui }: ReturnType<typeof getStoreState>) =>
         ui.activeView === 'editor' && !!editor.selectedImage && ui.activeRightPanel !== Panel.Crop,
-      execute: (event: KeyboardEvent, { editor, library }: ReturnType<typeof getStoreState>) => {
-        const currentPath = editor.selectedImage?.path;
-        if (!currentPath) return;
-        const path = getAdjacentEditorPhoto(sortedListRef.current, currentPath, library.multiSelectedPaths, direction);
-        if (!path) return;
-        event.preventDefault();
-        handleImageSelect(path, true);
-      },
+      execute: (event: KeyboardEvent, state: ReturnType<typeof getStoreState>) =>
+        navigateEditorPhoto(direction, event, state),
     });
 
     const actions: Record<string, any> = {
@@ -170,8 +177,8 @@ export const useKeyboardShortcuts = ({
           handleDeleteSelected();
         },
       },
-      preview_prev: navigateEditorPhoto(-1),
-      preview_next: navigateEditorPhoto(1),
+      preview_prev: editorPhotoShortcut(-1),
+      preview_next: editorPhotoShortcut(1),
       zoom_in_step: {
         shouldFire: (s: any) => s.ui.activeView === 'editor' && !!s.editor.selectedImage,
         execute: (e: any, s: any) => {
@@ -586,6 +593,22 @@ export const useKeyboardShortcuts = ({
     };
 
     const builtinShortcuts = [
+      {
+        match: (event: KeyboardEvent, { editor, ui }: ReturnType<typeof getStoreState>) =>
+          ui.activeView === 'editor' &&
+          ui.activeRightPanel === Panel.Crop &&
+          !!editor.selectedImage &&
+          (event.metaKey || event.ctrlKey) &&
+          !event.altKey &&
+          !event.shiftKey &&
+          (event.code === 'ArrowLeft' || event.code === 'ArrowRight'),
+        execute: (event: KeyboardEvent, state: ReturnType<typeof getStoreState>) => {
+          event.preventDefault();
+          const { isSliderDragging, isRotationActive } = state.editor;
+          if (isSliderDragging || isRotationActive) return;
+          navigateEditorPhoto(event.code === 'ArrowLeft' ? -1 : 1, event, state);
+        },
+      },
       {
         match: (e: KeyboardEvent) => e.code === 'Escape',
         execute: (e: KeyboardEvent, s: ReturnType<typeof getStoreState>) => {

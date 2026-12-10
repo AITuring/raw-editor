@@ -4,7 +4,6 @@ import ReactCrop from 'react-image-crop';
 import 'react-image-crop/dist/ReactCrop.css';
 import clsx from 'clsx';
 import { Stage, Layer, Line, Group, Circle, Rect, Text } from 'react-konva';
-import { Check } from 'lucide-react';
 import { Adjustments, AiPatch, Coord, MaskContainer } from '../../../utils/adjustments';
 import {
   MASK_ICON_MAP,
@@ -18,11 +17,12 @@ import {
 import { RenderSize } from '../../../hooks/useImageRenderSize';
 import { useOsPlatform } from '../../../hooks/useOsPlatform';
 import { useTranslation } from 'react-i18next';
-import { CROP_GUIDE_MODES, CROP_GUIDE_TRANSLATION_KEYS, type CropGuideMode } from '../../../types/crop';
 import { classifyUprightGuide } from '../../../utils/upright';
 import CropGuideOverlay from './overlays/CropGuideOverlay';
 import CropRotationHandles from './overlays/CropRotationHandles';
 import CropStraightenOverlay from './overlays/CropStraightenOverlay';
+import { useCropGuideMenu } from './overlays/useCropGuideMenu';
+import { useContextMenu } from '../../../context/ContextMenuContext';
 import { BASIC_MODE } from '../../../basic/runtime';
 import type { CursorPreview, DrawnLine, ImageCanvasProps } from './ImageCanvas/types';
 import { getEdgeFadeStyle } from './ImageCanvas/edgeFade';
@@ -50,6 +50,7 @@ const ImageCanvas = memo(
     interactivePatch,
     isAiEditing,
     isCropping,
+    isCropPanning = false,
     isMaskControlHovered,
     isMasking,
     isGuidedUprightActive,
@@ -108,8 +109,7 @@ const ImageCanvas = memo(
     const [cursorPreview, setCursorPreview] = useState<CursorPreview>({ x: 0, y: 0, visible: false });
     const [uprightGuideDraft, setUprightGuideDraft] = useState<{ start: Coord; end: Coord } | null>(null);
     const isDrawingUprightGuide = useRef(false);
-    const [cropGuideMenu, setCropGuideMenu] = useState<{ x: number; y: number } | null>(null);
-    const cropGuideMenuRef = useRef<HTMLDivElement>(null);
+    const cropCanvasRef = useRef<HTMLDivElement>(null);
 
     const [displayState, setDisplayState] = useState({
       base: finalPreviewUrl || selectedImage.thumbnailUrl,
@@ -128,63 +128,36 @@ const ImageCanvas = memo(
     const { t } = useTranslation();
     const osPlatform = useOsPlatform();
     const modifierKey = osPlatform === 'macos' ? 'Cmd' : 'Ctrl';
-    const cropGuideCycleShortcut = osPlatform === 'macos' ? '⌥V' : 'Alt+V';
-    const cropGuideRotateShortcut = osPlatform === 'macos' ? '⇧V' : 'Shift+V';
-    const cropGuideOptions = useMemo<Array<{ id: CropGuideMode; label: string }>>(
-      () =>
-        [...CROP_GUIDE_MODES, 'none'].map((mode) => ({
-          id: mode as CropGuideMode,
-          label: t(`editor.crop.overlays.${CROP_GUIDE_TRANSLATION_KEYS[mode as CropGuideMode]}.name`),
-        })),
-      [t],
-    );
+    const showCropGuideMenu = useCropGuideMenu(cropGuideMode ?? 'none', onCropGuideChange);
+    const { menuState, hideContextMenu } = useContextMenu();
+    const canOpenCropGuideMenu = Boolean(onCropGuideChange) && !isStraightenActive && !isGuidedUprightActive;
 
     useEffect(() => {
-      if (!cropGuideMenu) return;
+      const anchor = menuState.focusAnchor as HTMLElement | undefined;
+      const guideAnchor = anchor?.matches('[data-crop-canvas], [data-crop-guide-trigger]');
+      const canvasWasHidden = anchor?.hasAttribute('data-crop-canvas') && !isCropViewVisible;
+      if (menuState.isVisible && guideAnchor && (!isCropping || !canOpenCropGuideMenu || canvasWasHidden)) {
+        hideContextMenu();
+      }
+    }, [canOpenCropGuideMenu, hideContextMenu, isCropViewVisible, isCropping, menuState.focusAnchor, menuState.isVisible]);
 
-      const handlePointerDown = (event: PointerEvent) => {
-        if (!cropGuideMenuRef.current?.contains(event.target as Node)) {
-          setCropGuideMenu(null);
-        }
-      };
-      const handleKeyDown = (event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        event.stopPropagation();
-        setCropGuideMenu(null);
-      };
+    const handleCropContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+      const anchor = cropCanvasRef.current;
+      if (!anchor || !canOpenCropGuideMenu) return;
+      event.preventDefault();
+      event.stopPropagation();
+      showCropGuideMenu(event.clientX, event.clientY, anchor);
+    };
 
-      document.addEventListener('pointerdown', handlePointerDown);
-      window.addEventListener('keydown', handleKeyDown, true);
-      return () => {
-        document.removeEventListener('pointerdown', handlePointerDown);
-        window.removeEventListener('keydown', handleKeyDown, true);
-      };
-    }, [cropGuideMenu]);
-
-    useEffect(() => {
-      if (!isCropping) setCropGuideMenu(null);
-    }, [isCropping]);
-
-    const handleCropContextMenu = useCallback(
-      (event: React.MouseEvent<HTMLDivElement>) => {
-        if (!onCropGuideChange || isStraightenActive || isGuidedUprightActive) return;
-
-        event.preventDefault();
-        event.stopPropagation();
-        const bounds = event.currentTarget.getBoundingClientRect();
-        const menuWidth = 190;
-        const menuHeight = 284;
-        const requestedX = event.clientX - bounds.left;
-        const requestedY = event.clientY - bounds.top;
-
-        setCropGuideMenu({
-          x: Math.max(6, Math.min(requestedX, bounds.width - menuWidth - 6)),
-          y: Math.max(6, Math.min(requestedY, bounds.height - menuHeight - 6)),
-        });
-      },
-      [isGuidedUprightActive, isStraightenActive, onCropGuideChange],
-    );
+    const handleCropMenuKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (!canOpenCropGuideMenu || (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const anchor = event.currentTarget;
+      const target = event.target instanceof HTMLElement ? event.target : anchor;
+      const bounds = target.getBoundingClientRect();
+      showCropGuideMenu(bounds.left + Math.min(bounds.width / 2, 24), bounds.top + Math.min(bounds.height / 2, 24), anchor);
+    };
 
     const manualCleanupStateRef = useRef({
       inFlight: false,
@@ -2127,15 +2100,19 @@ const ImageCanvas = memo(
 
         <div
           className="absolute inset-0 w-full h-full flex items-center justify-center"
+          onContextMenu={isCropViewVisible ? handleCropContextMenu : undefined}
           style={{
             opacity: isCropViewVisible ? 1 : 0,
-            pointerEvents: isCropViewVisible ? 'auto' : 'none',
+            pointerEvents: isCropViewVisible && !isCropPanning ? 'auto' : 'none',
           }}
         >
           {isCropViewVisible && cropPreviewUrl && uncroppedImageRenderSize && (
             <div
               className="crop-preview-canvas"
-              onContextMenu={handleCropContextMenu}
+              data-crop-canvas
+              ref={cropCanvasRef}
+              tabIndex={-1}
+              onKeyDown={handleCropMenuKey}
               onDoubleClick={(event) => {
                 if (isStraightenActive || isGuidedUprightActive) return;
                 if (!(event.target instanceof Element) || !event.target.closest('.ReactCrop__crop-selection')) return;
@@ -2194,47 +2171,6 @@ const ImageCanvas = memo(
                   }}
                 />
               </ReactCrop>
-
-              {cropGuideMenu && (
-                <div
-                  aria-label={t('editor.crop.tooltips.compositionOverlay')}
-                  className="crop-guide-menu"
-                  onContextMenu={(event) => event.preventDefault()}
-                  onPointerDown={(event) => event.stopPropagation()}
-                  ref={cropGuideMenuRef}
-                  role="menu"
-                  style={{ left: cropGuideMenu.x, top: cropGuideMenu.y }}
-                >
-                  <div className="crop-guide-menu-title">{t('editor.crop.tooltips.compositionOverlay')}</div>
-                  <div className="crop-guide-menu-options">
-                    {cropGuideOptions.map((guide) => {
-                      const isActive = guide.id === (cropGuideMode || 'none');
-                      return (
-                        <button
-                          aria-checked={isActive}
-                          className={clsx('crop-guide-menu-item', guide.id === 'none' && 'is-separated')}
-                          key={guide.id}
-                          onClick={() => {
-                            onCropGuideChange?.(guide.id);
-                            setCropGuideMenu(null);
-                          }}
-                          role="menuitemradio"
-                          type="button"
-                        >
-                          <Check aria-hidden="true" className={clsx(!isActive && 'opacity-0')} size={13} />
-                          <span>{guide.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="crop-guide-menu-shortcuts" aria-hidden="true">
-                    <span>{t('editor.crop.tooltips.cycleGuides')}</span>
-                    <kbd>{cropGuideCycleShortcut}</kbd>
-                    <span>{t('editor.crop.tooltips.rotateGuide')}</span>
-                    <kbd>{cropGuideRotateShortcut}</kbd>
-                  </div>
-                </div>
-              )}
 
               {isStraightenActive && (
                 <CropStraightenOverlay key={selectedImage.path} onStraighten={onStraighten} />

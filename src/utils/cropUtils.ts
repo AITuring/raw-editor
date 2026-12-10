@@ -1,4 +1,4 @@
-import type { Crop } from 'react-image-crop';
+import type { Crop, PixelCrop } from 'react-image-crop';
 import type { Adjustments } from './adjustments';
 
 export type CropConstraintTransform = Pick<
@@ -433,14 +433,17 @@ export function cropToPixels(crop: Crop, width: number, height: number): Crop {
   };
 }
 
-export function getCropOutputDimensions(
+export function resolveCropPixelRect(
   imageWidth: number,
   imageHeight: number,
   orientationSteps: number,
   crop?: Crop | null,
-): { width: number; height: number } {
+): PixelCrop {
   const oriented = getOrientedDimensions(imageWidth, imageHeight, orientationSteps);
   const full = {
+    unit: 'px' as const,
+    x: 0,
+    y: 0,
     width: Math.max(1, Math.round(oriented.width) || 1),
     height: Math.max(1, Math.round(oriented.height) || 1),
   };
@@ -452,7 +455,19 @@ export function getCropOutputDimensions(
   const top = Math.max(0, Math.round(y));
   const croppedWidth = Math.min(Math.round(width), full.width - left);
   const croppedHeight = Math.min(Math.round(height), full.height - top);
-  return croppedWidth > 0 && croppedHeight > 0 ? { width: croppedWidth, height: croppedHeight } : full;
+  return croppedWidth > 0 && croppedHeight > 0
+    ? { unit: 'px', x: left, y: top, width: croppedWidth, height: croppedHeight }
+    : full;
+}
+
+export function getCropOutputDimensions(
+  imageWidth: number,
+  imageHeight: number,
+  orientationSteps: number,
+  crop?: Crop | null,
+): { width: number; height: number } {
+  const { width, height } = resolveCropPixelRect(imageWidth, imageHeight, orientationSteps, crop);
+  return { width, height };
 }
 
 export function finalizeCropBounds(
@@ -527,6 +542,79 @@ export function fitTransferredCrop(
     width: fittedWidth,
     height: fittedHeight,
   };
+}
+
+export type CropSyncMode = 'ratio' | 'frame';
+
+type CropSource = {
+  width: number;
+  height: number;
+  adjustments: Pick<Adjustments, 'crop' | 'aspectRatio' | 'orientationSteps'>;
+};
+type CropTarget = { width: number; height: number; adjustments: Adjustments };
+
+export function getCropSyncEdits(
+  mode: CropSyncMode,
+  source: CropSource,
+  target: CropTarget,
+): Pick<Adjustments, 'crop' | 'aspectRatio'> | null {
+  const from = source.adjustments;
+  const to = target.adjustments;
+  const sourceFrame = resolveCropPixelRect(source.width, source.height, from.orientationSteps, from.crop);
+  const oriented = getOrientedDimensions(target.width, target.height, to.orientationSteps);
+  const targetFrame = resolveCropPixelRect(target.width, target.height, to.orientationSteps, to.crop);
+  const sourceRatio = from.aspectRatio ?? sourceFrame.width / sourceFrame.height;
+  const landscapeRatio = Math.max(sourceRatio, 1 / sourceRatio);
+  const targetIsPortrait =
+    targetFrame.width === targetFrame.height
+      ? oriented.width < oriented.height
+      : targetFrame.width < targetFrame.height;
+  const ratio = mode === 'frame' ? from.aspectRatio : targetIsPortrait ? 1 / landscapeRatio : landscapeRatio;
+  let desired: Crop;
+
+  if (mode === 'frame') {
+    const transferred = cropForTransfer(sourceFrame, source.width, source.height, from.orientationSteps);
+    desired = fitTransferredCrop(transferred, target.width, target.height, to.orientationSteps, ratio);
+  } else {
+    const frame = targetFrame;
+    const aspect = ratio ?? sourceRatio;
+    const width = Math.min(frame.width, frame.height * aspect);
+    const height = width / aspect;
+    desired = {
+      unit: 'px',
+      width,
+      height,
+      x: frame.x + (frame.width - width) / 2,
+      y: frame.y + (frame.height - height) / 2,
+    };
+  }
+
+  const resolve = (frame: Crop) =>
+    finalizeCropBounds(frame, oriented.width, oriented.height, to.rotation ?? 0, to.constrainCrop ?? false, to, ratio);
+  let best = resolve(desired);
+  if (!best && to.constrainCrop) {
+    let low = 0;
+    let high = 1;
+    for (let step = 0; step < 18; step += 1) {
+      const scale = (low + high) / 2;
+      const width = desired.width * scale;
+      const height = desired.height * scale;
+      const candidate = resolve({
+        unit: 'px',
+        width,
+        height,
+        x: desired.x + (desired.width - width) / 2,
+        y: desired.y + (desired.height - height) / 2,
+      });
+      if (candidate) {
+        best = candidate;
+        low = scale;
+      } else {
+        high = scale;
+      }
+    }
+  }
+  return best ? { crop: best, aspectRatio: ratio } : null;
 }
 
 export function normalizeCropToSourcePixels(
