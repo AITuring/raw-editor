@@ -453,6 +453,12 @@
     }
   },
   "editor": {
+    "openingImage": "正在打开照片…",
+    "preparingDevelopedPreview": "正在生成可编辑预览…",
+    "whiteBalance": {
+      "pickNeutral": "请选择一处有细节的中性灰区域。",
+      "sampleFailed": "无法采样白平衡：{{error}}"
+    },
     "adjustments": {
       "actions": {
         "applyPrevious": "应用上一个设置",
@@ -477,6 +483,8 @@
         "optics": "光学"
       },
       "snapshots": {
+        "loadFailed": "无法加载快照：{{error}}",
+        "saveFailed": "无法保存快照：{{error}}",
         "delete": "删除快照",
         "save": "保存快照",
         "title": "快照"
@@ -610,6 +618,8 @@
       "before": "原图"
     },
     "crop": {
+      "preparingPreview": "正在生成裁切预览…",
+      "previewUnavailable": "裁切预览加载失败。",
       "angleLabel": "角度",
       "aspectRatioHeading": "纵横比",
       "autoStraighten": "自动",
@@ -732,6 +742,7 @@
         "transform": "透视和梯形校正",
         "unconstrainAspect": "解锁纵横比"
       },
+      "transferFailed": "无法同步调整：{{error}}",
       "trimTransparent": "裁去空白边缘",
       "trimTransparentTooltip": "自动裁切旋转或几何透视产生的空白边缘",
       "upright": {
@@ -1095,6 +1106,7 @@
       "cancelExport": "取消导出",
       "cancelled": "导出已取消",
       "cancelling": "正在取消导出…",
+      "choosingDestination": "请选择保存位置…",
       "estimatedAverageSize": "（平均 {{size}}）",
       "estimatedSize": "预计文件大小：约 {{size}}",
       "estimatedTotalSize": "预计总大小：约 {{size}}",

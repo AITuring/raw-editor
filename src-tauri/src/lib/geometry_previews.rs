@@ -330,6 +330,160 @@ fn original_preview_keeps_framing_without_tone_or_local_edits() {
 }
 
 #[tauri::command]
+pub(super) async fn sample_white_balance(
+    path: String,
+    adjustments: serde_json::Value,
+    normalized_x: f32,
+    normalized_y: f32,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<[f64; 2]>, String> {
+    let loaded = state
+        .original_image
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|loaded| loaded.path == path)
+        .cloned()
+        .ok_or("The selected image is still loading")?;
+
+    tokio::task::spawn_blocking(move || {
+        let geometry = crate::image_processing::CompositeGeometryRows::new_borrowed(
+            loaded.image.as_ref(),
+            crate::image_processing::get_geometry_params_from_json(&adjustments),
+            adjustments["orientationSteps"].as_u64().unwrap_or_default() as u8,
+            adjustments["flipHorizontal"].as_bool().unwrap_or_default(),
+            adjustments["flipVertical"].as_bool().unwrap_or_default(),
+            adjustments["rotation"].as_f64().unwrap_or_default() as f32,
+            &adjustments["crop"],
+        );
+        geometry
+            .sample_white_balance_rgb(normalized_x, normalized_y, loaded.is_raw)
+            .and_then(white_balance_for_sample)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+// Invert the shader's daylight chromaticity and Bradford white adaptation.
+// The sampled chromaticity is the source white that the shader maps to D65.
+fn white_balance_for_sample([r, g, b]: [f64; 3]) -> Option<[f64; 2]> {
+    let x = 0.4124564 * r + 0.3575761 * g + 0.1804375 * b;
+    let y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
+    let z = 0.0193339 * r + 0.1191920 * g + 0.9503041 * b;
+    let total = x + y + z;
+    if y < 0.002 || total <= 0.0 || r <= 0.0 || g <= 0.0 || b <= 0.0 {
+        return None;
+    }
+    if (r.max(g).max(b) - r.min(g).min(b)) / r.max(g).max(b) < 0.001 {
+        return Some([0.0, 0.0]);
+    }
+    let daylight_x = |mired: f64| {
+        let inv_t = mired / 1.0e6;
+        if mired >= 1.0e6 / 7000.0 {
+            -4.6070e9 * inv_t.powi(3) + 2.9678e6 * inv_t.powi(2) + 99.11 * inv_t + 0.244063
+        } else {
+            -2.0064e9 * inv_t.powi(3) + 1.9018e6 * inv_t.powi(2) + 247.48 * inv_t + 0.237040
+        }
+    };
+    let (mut low, mut high) = (40.0, 373.75154);
+    for _ in 0..24 {
+        let middle = (low + high) / 2.0;
+        if daylight_x(middle) < x / total {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    let mired = (low + high) / 2.0;
+    let white_x = daylight_x(mired);
+    let white_y = -3.0 * white_x * white_x + 2.870 * white_x - 0.275;
+    Some([
+        ((153.75154 - mired) / 55.0 * 25.0).clamp(-100.0, 100.0),
+        ((y / total - white_y) / 0.11 * 100.0).clamp(-100.0, 100.0),
+    ])
+}
+
+#[cfg(test)]
+#[test]
+fn workflow_white_balance_uses_the_cropped_rotated_source() {
+    let image = DynamicImage::ImageRgb32F(image::Rgb32FImage::from_fn(20, 20, |x, _| {
+        image::Rgb(if x >= 10 {
+            [0.30, 0.22, 0.17]
+        } else {
+            [0.17, 0.22, 0.30]
+        })
+    }));
+    let sample = |top| {
+        let rows = crate::image_processing::CompositeGeometryRows::new_borrowed(
+            &image,
+            Default::default(),
+            1,
+            false,
+            false,
+            0.0,
+            &serde_json::json!({"x": 2, "y": top, "width": 10, "height": 8}),
+        );
+        white_balance_for_sample(rows.sample_white_balance_rgb(0.5, 0.5, true).unwrap()).unwrap()
+    };
+    assert!(sample(0)[0] > 0.0);
+    assert!(sample(12)[0] < 0.0);
+    assert_eq!(
+        white_balance_for_sample([0.18, 0.18, 0.18]),
+        Some([0.0, 0.0])
+    );
+    assert_eq!(white_balance_for_sample([0.0, 0.0, 0.0]), None);
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires the local landscape RAW fixture"]
+fn workflow_real_nef_white_balance_before_after_crop() {
+    let path = std::env::var("RAW_EDITOR_WORKFLOW_LANDSCAPE").expect("landscape RAW fixture");
+    let bytes = std::fs::read(&path).unwrap();
+    let image = crate::image_loader::load_base_image_from_bytes_without_exif_persistence(
+        &bytes,
+        &path,
+        false,
+        &crate::app_settings::AppSettings::default(),
+        None,
+    )
+    .unwrap();
+    let (width, height) = image.dimensions();
+    assert!(width > height);
+    let left = (width - height) / 2;
+    let source_x = (width as f32 * 0.4654) as u32;
+    let source_y = (height as f32 * 0.894) as u32;
+    let sample = |crop: &serde_json::Value, normalized_x: f32| {
+        let rows = crate::image_processing::CompositeGeometryRows::new_borrowed(
+            &image,
+            Default::default(),
+            0,
+            false,
+            false,
+            0.0,
+            crop,
+        );
+        white_balance_for_sample(
+            rows.sample_white_balance_rgb(
+                normalized_x,
+                (source_y as f32 + 0.5) / height as f32,
+                true,
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let full = sample(
+        &serde_json::Value::Null,
+        (source_x as f32 + 0.5) / width as f32,
+    );
+    let crop = serde_json::json!({ "x": left, "y": 0, "width": height, "height": height });
+    let cropped = sample(&crop, (source_x as f32 + 0.5 - left as f32) / height as f32);
+    assert_eq!(full, cropped);
+    println!("Real RAW white balance before and after crop: {full:?}, {cropped:?}");
+}
+
+#[tauri::command]
 pub(super) async fn generate_original_transformed_preview(
     js_adjustments: serde_json::Value,
     path: String,

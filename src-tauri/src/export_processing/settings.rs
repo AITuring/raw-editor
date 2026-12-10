@@ -66,6 +66,22 @@ const fn default_export_dpi() -> u32 {
     300
 }
 
+impl ExportSettings {
+    pub(super) fn output_color_space(
+        &self,
+        format: &str,
+    ) -> crate::color_management::OutputColorSpace {
+        use crate::color_management::OutputColorSpace;
+        if self.hdr_output || matches!(format, "dng" | "avif") {
+            return OutputColorSpace::Srgb;
+        }
+        self.color_space
+            .as_deref()
+            .map(OutputColorSpace::from_str_lossy)
+            .unwrap_or_default()
+    }
+}
+
 const fn default_embed_color_profile() -> bool {
     true
 }

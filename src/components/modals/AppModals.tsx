@@ -22,7 +22,7 @@ import ImportSettingsModal from './ImportSettingsModal';
 import CullingModal from './CullingModal';
 import CollageModal from './CollageModal';
 import ImageStackModal from './ImageStackModal';
-import ExportImageDialog from '../../features/export/ExportImageDialog';
+import ExportImageDialog, { type ExportPhaseListener } from '../../features/export/ExportImageDialog';
 import { AppSettings, AlbumItem, AlbumGroup, Invokes } from '../ui/AppProperties';
 import { Status } from '../ui/ExportImportProperties';
 import { CopyPasteSettings } from '../../utils/adjustments';
@@ -184,7 +184,7 @@ export default function AppModals(props: AppModalsProps) {
   }, [imageList, imageStackModalState.sourcePaths]);
 
   const handleEditorExport = useCallback(
-    async (settings: ExportDialogSettings): Promise<string | null> => {
+    async (settings: ExportDialogSettings, onPhaseChange: ExportPhaseListener): Promise<string | null> => {
       const { selectedImage: currentImage, adjustments: currentEditAdjustments } = useEditorStore.getState();
       if (!currentImage) throw new Error(t('export.status.noImageSelected'));
 
@@ -192,6 +192,7 @@ export default function AppModals(props: AppModalsProps) {
       if (!format) throw new Error(`Unsupported export format: ${settings.format}`);
 
       const suggestedPath = buildSuggestedExportPath(currentImage.path, '_edited', settings.format);
+      if (osPlatform !== 'android') onPhaseChange('choosingDestination');
       const selectedOutputPath =
         osPlatform === 'android'
           ? suggestedPath.split(/[\\/]/).pop() || suggestedPath
@@ -203,6 +204,7 @@ export default function AppModals(props: AppModalsProps) {
       if (!selectedOutputPath) return null;
       const outputPath = ensureExportPathExtension(selectedOutputPath, settings.format);
 
+      onPhaseChange('encoding');
       setExportState({
         errorMessage: '',
         progress: { current: 0, total: 1 },
@@ -308,6 +310,7 @@ export default function AppModals(props: AppModalsProps) {
   return (
     <>
       <ExportImageDialog
+        advancedOutput
         initialFormat="jpeg"
         isOpen={isEditorExportDialogOpen}
         metadata={selectedImage?.exif ?? null}

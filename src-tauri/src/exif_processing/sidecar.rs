@@ -120,6 +120,46 @@ fn write_metadata_without_backup(
 }
 
 pub fn save_sidecar(sidecar_path: &Path, metadata: &ImageMetadata) -> Result<(), String> {
+    let _write_guard = SIDECAR_WRITE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    save_sidecar_locked(sidecar_path, metadata.clone(), true)
+}
+
+pub fn save_editor_snapshots(
+    sidecar_path: &Path,
+    snapshots: serde_json::Value,
+) -> Result<(), String> {
+    let _write_guard = SIDECAR_WRITE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    let mut metadata = match read_sidecar_document(sidecar_path) {
+        Ok((metadata, _)) => metadata,
+        Err(SidecarReadError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            ImageMetadata::default()
+        }
+        Err(SidecarReadError::FutureVersion(version)) => {
+            return Err(format!(
+                "refusing to overwrite newer sidecar schema version {version}"
+            ));
+        }
+        Err(primary_error) => read_sidecar_document(&sidecar_backup_path(sidecar_path))
+            .map(|(metadata, _)| metadata)
+            .map_err(|backup_error| format!("{primary_error}; sidecar backup: {backup_error}"))?,
+    };
+    metadata.extra.insert("editorSnapshots".into(), snapshots);
+    save_sidecar_locked(sidecar_path, metadata, false)
+}
+
+// The write lock covers both reading the latest snapshot list and replacing the
+// sidecar. Ordinary edits may have read metadata before a snapshot was saved.
+fn save_sidecar_locked(
+    sidecar_path: &Path,
+    mut metadata: ImageMetadata,
+    preserve_snapshots: bool,
+) -> Result<(), String> {
     if metadata.version != SIDECAR_SCHEMA_VERSION {
         return Err(format!(
             "cannot save sidecar schema version {}; expected {SIDECAR_SCHEMA_VERSION}",
@@ -133,13 +173,21 @@ pub fn save_sidecar(sidecar_path: &Path, metadata: &ImageMetadata) -> Result<(),
         ));
     }
 
-    let _write_guard = SIDECAR_WRITE_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-
     if sidecar_path.is_file() {
         match read_sidecar_document(sidecar_path) {
-            Ok(_) => {
+            Ok((current_metadata, _)) => {
+                if preserve_snapshots {
+                    match current_metadata.extra.get("editorSnapshots") {
+                        Some(snapshots) => {
+                            metadata
+                                .extra
+                                .insert("editorSnapshots".into(), snapshots.clone());
+                        }
+                        None => {
+                            metadata.extra.remove("editorSnapshots");
+                        }
+                    }
+                }
                 let current = fs::read(sidecar_path).map_err(|error| error.to_string())?;
                 atomic_write_bytes(&sidecar_backup_path(sidecar_path), &current)
                     .map_err(|error| error.to_string())?;
@@ -155,7 +203,7 @@ pub fn save_sidecar(sidecar_path: &Path, metadata: &ImageMetadata) -> Result<(),
         }
     }
 
-    write_metadata_without_backup(sidecar_path, metadata)
+    write_metadata_without_backup(sidecar_path, &metadata)
 }
 
 pub fn truncate_large_exif(value: &str) -> String {

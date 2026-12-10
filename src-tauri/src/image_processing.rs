@@ -148,21 +148,20 @@ pub async fn calculate_auto_adjustments(
     white_balance: Option<bool>,
     state: tauri::State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
-    let original_image = state
-        .original_image
-        .lock()
-        .unwrap()
-        .as_ref()
-        .filter(|loaded| loaded.path == path)
-        .ok_or("The selected image is still loading")?
-        .image
-        .clone();
+    let (original_image, is_raw) = {
+        let original = state.original_image.lock().unwrap();
+        let loaded = original
+            .as_ref()
+            .filter(|loaded| loaded.path == path)
+            .ok_or("The selected image is still loading")?;
+        (Arc::clone(&loaded.image), loaded.is_raw)
+    };
 
     tokio::task::spawn_blocking(move || {
         if white_balance.unwrap_or(false) {
             auto_adjust::auto_white_balance_for_image(&original_image)
         } else {
-            auto_results_to_json(&perform_auto_analysis(&original_image))
+            auto_results_to_json(&perform_auto_analysis(&original_image, is_raw))
         }
     })
     .await

@@ -26,6 +26,7 @@ interface SliderProps {
   step: number;
   toDisplayValue?(value: number): number;
   value: number;
+  valuePending?: boolean;
   trackClassName?: string;
   fillOrigin?: 'min' | 'default';
   suffix?: string;
@@ -42,7 +43,7 @@ const hasFineAdjustmentModifier = (event: MouseEvent | TouchEvent | React.MouseE
 
 const Slider = ({
   defaultValue = 0,
-  disabled = false,
+  disabled: isDisabled = false,
   displayDecimals,
   label,
   max,
@@ -55,10 +56,12 @@ const Slider = ({
   displayStep = step,
   toDisplayValue = identityValue,
   value,
+  valuePending = false,
   trackClassName,
   fillOrigin = 'default',
   suffix = '',
 }: SliderProps) => {
+  const disabled = isDisabled || valuePending;
   const { t } = useTranslation();
   const [displayValue, setDisplayValue] = useState<number>(value);
   const [isDragging, setIsDragging] = useState(false);
@@ -584,10 +587,13 @@ const Slider = ({
 
   const internalNumericValue = isNaN(Number(value)) ? 0 : Number(value);
   const numericValue = toDisplayValue(internalNumericValue);
-  const isAdjusted = internalNumericValue !== defaultValue;
-  const formattedValue = `${showPositiveSign && numericValue > 0 ? '+' : ''}${
-    resolvedDisplayDecimals > 0 && numericValue === 0 ? '0' : numericValue.toFixed(resolvedDisplayDecimals)
-  }`;
+  const isAdjusted = !valuePending && internalNumericValue !== defaultValue;
+  const formattedValue = valuePending
+    ? '—'
+    : `${showPositiveSign && numericValue > 0 ? '+' : ''}${
+        resolvedDisplayDecimals > 0 && numericValue === 0 ? '0' : numericValue.toFixed(resolvedDisplayDecimals)
+      }`;
+  const valueSuffix = valuePending ? '' : suffix;
 
   return (
     <div
@@ -616,7 +622,7 @@ const Slider = ({
           </div>
         )}
         <div className="camera-raw-slider-value w-12 shrink-0 text-right tabular-nums">
-          {isEditing ? (
+          {isEditing && !valuePending ? (
             <input
               aria-label={typeof label === 'string' ? label : undefined}
               className="camera-raw-slider-number h-5 w-full rounded-[2px] border border-border-color bg-card-active px-1 py-0 text-right text-[12px] text-text-primary focus-visible:border-accent"
@@ -634,7 +640,7 @@ const Slider = ({
             />
           ) : (
             <button
-              aria-label={typeof label === 'string' ? `${label}: ${formattedValue}${suffix}` : undefined}
+              aria-label={typeof label === 'string' ? `${label}: ${formattedValue}${valueSuffix}` : undefined}
               className={`camera-raw-slider-number block min-h-6 w-full text-right text-[12px] leading-5 text-text-primary select-none ${
                 disabled ? '' : 'cursor-text'
               }`}
@@ -646,7 +652,7 @@ const Slider = ({
               type="button"
             >
               {formattedValue}
-              {suffix && <span className="camera-raw-slider-unit ms-0.5 text-[10px]">{suffix}</span>}
+              {valueSuffix && <span className="camera-raw-slider-unit ms-0.5 text-[10px]">{valueSuffix}</span>}
             </button>
           )}
         </div>
@@ -658,7 +664,7 @@ const Slider = ({
             trackClassName ? '' : 'ui-slider-rail'
           } ${trackClassName || ''}`}
         />
-        {!trackClassName && (
+        {!valuePending && !trackClassName && (
           <div
             className={`camera-raw-slider-fill ui-slider-fill absolute top-1/2 -translate-y-1/2 rounded-full pointer-events-none ${
               isDragging ? 'is-active' : ''
@@ -669,15 +675,16 @@ const Slider = ({
             }}
           />
         )}
-        {!trackClassName && originPercentage > 0 && originPercentage < 100 && (
+        {!valuePending && !trackClassName && originPercentage > 0 && originPercentage < 100 && (
           <span aria-hidden="true" className="camera-raw-slider-origin" style={{ left: `${originPercentage}%` }} />
         )}
         <input
+          aria-hidden={valuePending || undefined}
           aria-label={typeof label === 'string' ? label : undefined}
           ref={rangeInputRef}
           className={`camera-raw-slider-input absolute left-0 top-1/2 z-10 m-0 h-5 w-full -translate-y-1/2 appearance-none bg-transparent p-0 slider-input ${
             isDragging ? 'slider-thumb-active' : ''
-          } ${disabled ? 'cursor-not-allowed' : ''}`}
+          } ${valuePending ? 'invisible' : ''} ${disabled ? 'cursor-not-allowed' : ''}`}
           disabled={disabled}
           style={{ margin: 0, touchAction: isDragging ? 'none' : 'pan-y' }}
           max={String(max)}

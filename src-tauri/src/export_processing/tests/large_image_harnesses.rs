@@ -193,7 +193,7 @@ fn synthetic_60mp_streaming_export_harness() {
         &output_format,
         92,
         default_export_bit_depth_for_format(&output_format),
-        true,
+        Some(crate::color_management::srgb_v4_profile()),
         if let Some(metadata) = benchmark_metadata.as_ref().filter(|_| is_tiff_output) {
             StreamingExportMetadata::TiffDirectories(metadata)
         } else if let Some(payload) = export_exif.as_deref() {

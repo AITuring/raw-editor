@@ -206,6 +206,29 @@ pub(crate) fn encode_streaming_jpeg<F>(
 where
     F: FnOnce(&mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String>,
 {
+    encode_streaming_jpeg_with_icc(
+        output,
+        width,
+        height,
+        jpeg_quality,
+        embed_color_profile.then(srgb_v4_profile),
+        export_exif,
+        render_rows,
+    )
+}
+
+pub(super) fn encode_streaming_jpeg_with_icc<F>(
+    output: &mut fs::File,
+    width: u32,
+    height: u32,
+    jpeg_quality: u8,
+    icc_profile: Option<&[u8]>,
+    export_exif: Option<&[u8]>,
+    render_rows: F,
+) -> Result<(), String>
+where
+    F: FnOnce(&mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String>,
+{
     if width > u32::from(u16::MAX) || height > u32::from(u16::MAX) {
         return Err(format!(
             "JPEG dimensions {width}x{height} exceed the format limit of 65535 pixels per axis"
@@ -224,8 +247,7 @@ where
             .map_err(|error| format!("Failed to configure streaming JPEG encoder: {error}"))?;
         const ICC_MARKER_OVERHEAD: usize = 14;
         const MAX_MARKER_PAYLOAD: usize = 65_533;
-        if embed_color_profile {
-            let icc_profile = srgb_v4_profile();
+        if let Some(icc_profile) = icc_profile {
             // mozjpeg 0.10.13 numbers helper-generated ICC chunks from zero, while
             // the JPEG ICC convention and image decoders require one-based indices.
             let icc_chunk_size = MAX_MARKER_PAYLOAD - ICC_MARKER_OVERHEAD;
@@ -291,7 +313,7 @@ pub(super) fn encode_streaming_png<F>(
     width: u32,
     height: u32,
     bit_depth: u8,
-    embed_color_profile: bool,
+    icc_profile: Option<&[u8]>,
     export_exif: Option<&[u8]>,
     render_rows: F,
 ) -> Result<(), String>
@@ -306,7 +328,7 @@ where
     } else {
         BitDepth::Eight
     };
-    info.icc_profile = embed_color_profile.then(|| Cow::Owned(srgb_v4_profile().to_vec()));
+    info.icc_profile = icc_profile.map(|profile| Cow::Owned(profile.to_vec()));
     info.exif_metadata = export_exif.map(|metadata| Cow::Owned(metadata.to_vec()));
     let writer = BufWriter::new(output);
     let encoder = PngStreamEncoder::with_info(writer, info)

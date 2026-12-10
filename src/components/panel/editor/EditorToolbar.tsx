@@ -42,6 +42,10 @@ const EditorToolbar = memo(
   }: EditorToolbarProps) => {
     const { t } = useTranslation();
     const [historyPath, setHistoryPath] = useState<string | null>(null);
+    const cameraModel = typeof selectedImage.exif?.Model === 'string' ? selectedImage.exif.Model.trim() : '';
+    const dimensions =
+      selectedImage.width > 0 && selectedImage.height > 0 ? `${selectedImage.width} × ${selectedImage.height}` : null;
+    const captureIdentity = [cameraModel, dimensions].filter(Boolean).join(' · ');
     const isHistoryVisible = historyPath === selectedImage.path && adjustmentsHistory.length > 1;
     const historyContainerRef = useRef<HTMLDivElement>(null);
     const historyButtonRef = useRef<HTMLButtonElement>(null);
@@ -117,9 +121,9 @@ const EditorToolbar = memo(
               )}
               {isLoading && <Loader2 aria-hidden="true" className="animate-spin text-status-info" size={11} />}
             </div>
-            {!isAndroid && selectedImage.width > 0 && selectedImage.height > 0 && (
-              <span className="block text-[10px] tabular-nums text-text-secondary">
-                {selectedImage.width} × {selectedImage.height}
+            {!isAndroid && captureIdentity && (
+              <span className="block truncate text-[10px] tabular-nums text-text-secondary" title={captureIdentity}>
+                {captureIdentity}
               </span>
             )}
           </div>

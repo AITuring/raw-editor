@@ -373,6 +373,40 @@ export function cropToPixels(crop: Crop, width: number, height: number): Crop {
   };
 }
 
+export function cropForTransfer(crop: Crop, imageWidth: number, imageHeight: number, orientation: number): Crop {
+  if (crop.unit === '%') return crop;
+  const { width, height } = getOrientedDimensions(imageWidth, imageHeight, orientation);
+  if (width <= 0 || height <= 0) throw new Error('Source dimensions are unavailable');
+  return {
+    unit: '%',
+    x: (crop.x / width) * 100,
+    y: (crop.y / height) * 100,
+    width: (crop.width / width) * 100,
+    height: (crop.height / height) * 100,
+  };
+}
+
+export function fitTransferredCrop(
+  crop: Crop,
+  imageWidth: number,
+  imageHeight: number,
+  orientation: number,
+  ratio?: number | null,
+): Crop {
+  const { width, height } = getOrientedDimensions(imageWidth, imageHeight, orientation);
+  const pixels = cropToPixels(crop, width, height);
+  if (!ratio || ratio <= 0 || crop.unit !== '%') return pixels;
+  const fittedWidth = Math.min(pixels.width, pixels.height * ratio);
+  const fittedHeight = fittedWidth / ratio;
+  return {
+    unit: 'px',
+    x: pixels.x + (pixels.width - fittedWidth) / 2,
+    y: pixels.y + (pixels.height - fittedHeight) / 2,
+    width: fittedWidth,
+    height: fittedHeight,
+  };
+}
+
 export function normalizeCropToSourcePixels(
   adjustments: Adjustments,
   imageWidth: number,

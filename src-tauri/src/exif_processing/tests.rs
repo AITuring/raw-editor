@@ -130,3 +130,33 @@ fn invalid_rating_is_rejected_before_persistence() {
     assert!(save_sidecar(&path, &metadata).is_err());
     assert!(!path.exists());
 }
+
+#[test]
+fn workflow_snapshots_survive_stale_autosave_and_deletion() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("photo.rrdata");
+    let mut stale = ImageMetadata {
+        rating: 3,
+        adjustments: serde_json::json!({ "exposure": 0.25 }),
+        ..Default::default()
+    };
+    save_sidecar(&path, &stale).unwrap();
+    let snapshots = serde_json::json!([
+        { "id": "version-a", "name": "Archive", "timestamp": 10, "adjustments": { "exposure": 0.25 } }
+    ]);
+    save_editor_snapshots(&path, snapshots.clone()).unwrap();
+
+    stale.adjustments["exposure"] = serde_json::json!(0.75);
+    save_sidecar(&path, &stale).unwrap();
+    let reopened = load_sidecar_checked(&path).unwrap();
+    assert_eq!(reopened.extra["editorSnapshots"], snapshots);
+    assert_eq!(reopened.adjustments["exposure"], 0.75);
+    assert_eq!(reopened.rating, 3);
+
+    save_editor_snapshots(&path, serde_json::json!([])).unwrap();
+    save_sidecar(&path, &reopened).unwrap();
+    assert_eq!(
+        load_sidecar_checked(&path).unwrap().extra["editorSnapshots"],
+        serde_json::json!([])
+    );
+}

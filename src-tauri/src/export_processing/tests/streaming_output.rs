@@ -189,7 +189,7 @@ fn streaming_export_requires_exactly_one_complete_frame() {
         "png",
         90,
         8,
-        true,
+        Some(crate::color_management::srgb_v4_profile()),
         StreamingExportMetadata::None,
         |sink| {
             sink(&[0; 4 * 4])?;
@@ -208,7 +208,7 @@ fn streaming_export_requires_exactly_one_complete_frame() {
         "png",
         90,
         8,
-        true,
+        Some(crate::color_management::srgb_v4_profile()),
         StreamingExportMetadata::None,
         |sink| {
             sink(&[0; 4 * 4])?;
@@ -230,7 +230,7 @@ fn streaming_export_requires_exactly_one_complete_frame() {
         "jpeg",
         90,
         8,
-        true,
+        Some(crate::color_management::srgb_v4_profile()),
         StreamingExportMetadata::None,
         |_| Ok(()),
     )
@@ -366,4 +366,47 @@ fn streamed_export_temp_preserves_existing_file_permissions() {
         .mode()
         & 0o777;
     assert_eq!(mode, 0o640);
+}
+
+#[test]
+fn workflow_export_embeds_the_selected_color_profile() {
+    use crate::color_management::OutputColorSpace;
+    let rgba = [192, 50, 12, 255].repeat(4);
+    for target in [OutputColorSpace::DisplayP3, OutputColorSpace::Rec2020] {
+        let profile = target.icc_profile().unwrap();
+        assert_ne!(profile, crate::color_management::srgb_v4_profile());
+        validate_icc_profile(profile).unwrap();
+        for format in ["jpeg", "png", "tiff"] {
+            let mut file = tempfile::tempfile().unwrap();
+            encode_streaming_rgba_rows(
+                &mut file,
+                4,
+                2,
+                format,
+                95,
+                8,
+                Some(profile),
+                StreamingExportMetadata::None,
+                |sink| {
+                    sink(&rgba)?;
+                    sink(&rgba)
+                },
+            )
+            .unwrap();
+            file.rewind().unwrap();
+            let profile_read = match format {
+                "jpeg" => JpegDecoder::new(std::io::BufReader::new(file))
+                    .unwrap()
+                    .icc_profile(),
+                "png" => PngDecoder::new(std::io::BufReader::new(file))
+                    .unwrap()
+                    .icc_profile(),
+                _ => TiffDecoder::new(std::io::BufReader::new(file))
+                    .unwrap()
+                    .icc_profile(),
+            }
+            .unwrap();
+            assert_eq!(profile_read.as_deref(), Some(profile));
+        }
+    }
 }

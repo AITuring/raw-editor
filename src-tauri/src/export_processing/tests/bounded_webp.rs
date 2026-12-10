@@ -180,7 +180,7 @@ fn streaming_webp_picture_view_matches_reference_bytes_for_rgb_and_rgba_across_b
                     w,
                     h,
                     85,
-                    embed_icc,
+                    embed_icc.then(crate::color_management::srgb_v4_profile),
                     has_alpha,
                     &cancellation_token,
                     |sink| {

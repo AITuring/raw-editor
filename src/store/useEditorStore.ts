@@ -1,12 +1,15 @@
+import { invoke } from '@tauri-apps/api/core';
 import { create } from 'zustand';
-import { Adjustments, MaskContainer } from '../utils/adjustments';
-import { SelectedImage, WaveformData, BrushSettings } from '../components/ui/AppProperties';
+import { Adjustments, MaskContainer, normalizeLoadedAdjustments } from '../utils/adjustments';
+import { SelectedImage, WaveformData, BrushSettings, Invokes } from '../components/ui/AppProperties';
 import { ChannelConfig } from '../components/adjustments/Curves';
 import { ImageDimensions } from '../hooks/useImageRenderSize';
 import { ToolType } from '../components/panel/right/Masks';
 import type { CropGuideMode, UprightGuide, UprightMode } from '../types/crop';
 import { LEGACY_DEFAULT_IMAGE_STATE, legacyStateToAdjustments } from '../basic/legacyAdjustmentAdapter';
 import { revokeImageObjectUrlLater } from '../utils/imageObjectUrl';
+import { message } from '../components/ui/messageApi';
+import i18n from '../i18n';
 import type { ColorSample, PinnedColorSampler } from '../utils/colorSampler';
 
 export interface InteractivePatch {
@@ -25,6 +28,15 @@ interface BaseRenderSize extends ImageDimensions {
   offsetX: number;
   offsetY: number;
 }
+
+interface EditorSnapshot {
+  id: string;
+  name: string;
+  timestamp: number;
+  adjustments: Adjustments;
+}
+
+let snapshotWrite: Promise<void> | null = null;
 
 interface EditorState {
   // Core Image & Adjustments
@@ -47,18 +59,19 @@ interface EditorState {
   visualizeSpotsThreshold: number;
   showDepthMapOverlay: boolean;
   isLensBlurFocusPickActive: boolean;
-  snapshots: Array<{
-    id: string;
-    name: string;
-    timestamp: number;
-    adjustments: Adjustments;
-  }>;
+  snapshots: EditorSnapshot[];
+  snapshotPath: string | null;
+  snapshotSaving: boolean;
   activeSnapshotId: string | null;
 
   // Previews & Overlays
   finalPreviewUrl: string | null;
+  provisionalPreviewSize: ImageDimensions | null;
   uncroppedAdjustedPreviewUrl: string | null;
   isCropPreviewUpdating: boolean;
+  isCropPreviewDecoding: boolean;
+  cropPreviewFailed: boolean;
+  cropPreviewRetry: number;
   transformedOriginalUrl: string | null;
   interactivePatch: InteractivePatch | null;
   showOriginal: boolean;
@@ -123,12 +136,14 @@ interface EditorState {
   redo: () => void;
   resetHistory: (initialState: Adjustments) => void;
   goToHistoryIndex: (index: number) => void;
+  loadSnapshots: (path: string) => Promise<void>;
+  saveSnapshots: (snapshots: EditorSnapshot[], activeSnapshotId: string | null) => Promise<void>;
   addSnapshot: (name?: string) => void;
   restoreSnapshot: (id: string) => void;
   deleteSnapshot: (id: string) => void;
 }
 
-export const useEditorStore = create<EditorState>((set) => ({
+export const useEditorStore = create<EditorState>((set, get) => ({
   selectedImage: null,
   adjustments: BASIC_INITIAL_ADJUSTMENTS,
   previewOverride: null,
@@ -147,11 +162,17 @@ export const useEditorStore = create<EditorState>((set) => ({
   showDepthMapOverlay: false,
   isLensBlurFocusPickActive: false,
   snapshots: [],
+  snapshotPath: null,
+  snapshotSaving: false,
   activeSnapshotId: null,
 
   finalPreviewUrl: null,
+  provisionalPreviewSize: null,
   uncroppedAdjustedPreviewUrl: null,
   isCropPreviewUpdating: false,
+  isCropPreviewDecoding: false,
+  cropPreviewFailed: false,
+  cropPreviewRetry: 0,
   showOriginal: false,
   splitCompare: false,
   splitComparePosition: 50,
@@ -280,20 +301,18 @@ export const useEditorStore = create<EditorState>((set) => ({
     }),
 
   resetHistory: (initialState) =>
-    set((state) => ({
+    set({
       cropEditBase: null,
       history: [initialState],
       historyIndex: 0,
       adjustments: initialState,
       openedAdjustments: structuredClone(initialState),
-      previousImageAdjustments: state.selectedImage ? structuredClone(state.adjustments) : state.previousImageAdjustments,
-      snapshots: [],
       activeSnapshotId: null,
       splitCompare: false,
       tatMode: 'off',
       cursorColorSample: null,
       pinnedColorSamplers: [],
-    })),
+    }),
 
   goToHistoryIndex: (index) =>
     set((state) => {
@@ -303,31 +322,62 @@ export const useEditorStore = create<EditorState>((set) => ({
       return state;
     }),
 
-  addSnapshot: (name) =>
-    set((state) => {
-      const nextIndex = state.snapshots.length + 1;
-      const snapshotId =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `snap-${Date.now()}-${nextIndex}`;
-      const cloned = structuredClone(state.adjustments);
-      delete cloned.showSharpnessMask;
-      const entry = {
-        id: snapshotId,
-        name: name?.trim() || `#${nextIndex}`,
-        timestamp: Date.now(),
-        adjustments: cloned,
-      };
-      return {
-        snapshots: [...state.snapshots, entry],
-        activeSnapshotId: snapshotId,
-      };
-    }),
+  loadSnapshots: async (path) => {
+    const revision = get().imageLoadRevision;
+    const isCurrent = () => get().selectedImage?.path === path && get().imageLoadRevision === revision;
+    set({ snapshots: [], snapshotPath: null, activeSnapshotId: null });
+    try {
+      if (snapshotWrite) await snapshotWrite.catch(() => {});
+      if (!isCurrent()) return;
+      const metadata = await invoke<{ editorSnapshots?: EditorSnapshot[] }>(Invokes.LoadMetadata, { path });
+      if (!isCurrent()) return;
+      const snapshots = (Array.isArray(metadata.editorSnapshots) ? metadata.editorSnapshots : [])
+        .filter((entry) => typeof entry?.id === 'string' && typeof entry.name === 'string' && entry.adjustments)
+        .map((entry) => ({ ...entry, adjustments: normalizeLoadedAdjustments(entry.adjustments) }));
+      set({ snapshots, snapshotPath: path });
+    } catch (error) {
+      if (isCurrent()) message.error(i18n.t('editor.adjustments.snapshots.loadFailed', { error: String(error) }));
+    }
+  },
+
+  saveSnapshots: async (snapshots, activeSnapshotId) => {
+    const { selectedImage, snapshotPath } = get();
+    if (!selectedImage?.isReady || selectedImage.path !== snapshotPath || snapshotWrite) return;
+    const path = selectedImage.path;
+    set({ snapshotSaving: true });
+    const write = invoke<void>(Invokes.SaveEditorSnapshots, { path, snapshots });
+    snapshotWrite = write;
+    try {
+      await write;
+      if (get().snapshotPath === path && get().selectedImage?.path === path) {
+        set({ snapshots, activeSnapshotId });
+      }
+    } catch (error) {
+      message.error(i18n.t('editor.adjustments.snapshots.saveFailed', { error: String(error) }));
+    } finally {
+      snapshotWrite = null;
+      set({ snapshotSaving: false });
+    }
+  },
+
+  addSnapshot: (name) => {
+    const { snapshots, adjustments, cropEditBase, saveSnapshots } = get();
+    const cloned = structuredClone(cropEditBase ?? adjustments);
+    delete cloned.showSharpnessMask;
+    const id =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `snap-${Date.now()}-${snapshots.length}`;
+    let nextIndex = snapshots.length + 1;
+    while (snapshots.some((entry) => entry.name === `#${nextIndex}`)) nextIndex++;
+    const entry = { id, name: name?.trim() || `#${nextIndex}`, timestamp: Date.now(), adjustments: cloned };
+    void saveSnapshots([...snapshots, entry], id);
+  },
 
   restoreSnapshot: (id) =>
     set((state) => {
       const target = state.snapshots.find((snap) => snap.id === id);
-      if (!target) return state;
+      if (!target || state.snapshotPath !== state.selectedImage?.path || state.cropEditBase) return state;
       const restored = structuredClone(target.adjustments);
       const newHistory = state.history.slice(0, state.historyIndex + 1);
       newHistory.push(restored);
@@ -340,9 +390,11 @@ export const useEditorStore = create<EditorState>((set) => ({
       };
     }),
 
-  deleteSnapshot: (id) =>
-    set((state) => ({
-      snapshots: state.snapshots.filter((snap) => snap.id !== id),
-      activeSnapshotId: state.activeSnapshotId === id ? null : state.activeSnapshotId,
-    })),
+  deleteSnapshot: (id) => {
+    const { snapshots, activeSnapshotId, saveSnapshots } = get();
+    void saveSnapshots(
+      snapshots.filter((snapshot) => snapshot.id !== id),
+      activeSnapshotId === id ? null : activeSnapshotId,
+    );
+  },
 }));

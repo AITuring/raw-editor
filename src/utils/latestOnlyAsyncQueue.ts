@@ -93,6 +93,7 @@ export function createLatestOnlyAsyncQueue<Input, Output>(
     },
     cancel() {
       generation += 1;
+      runningKey = undefined;
       pendingInput = undefined;
       pendingKey = undefined;
       hasPendingInput = false;

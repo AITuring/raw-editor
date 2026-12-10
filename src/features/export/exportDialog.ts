@@ -2,6 +2,7 @@ import type { Crop } from 'react-image-crop';
 import { cropToPixels, getOrientedDimensions } from '../../utils/cropUtils';
 import type {
   ExportBitDepth,
+  ExportColorSpace,
   ExportMetadataOverrides,
   ExportSettings,
 } from '../../components/ui/ExportImportProperties';
@@ -22,10 +23,14 @@ export interface ExportDialogSettings {
   artist: string;
   bitDepth: ExportBitDepth;
   contact: string;
+  colorSpace: ExportColorSpace;
   copyright: string;
   description: string;
   embedColorProfile: boolean;
   format: ExportDialogFormat;
+  hdrOutput: boolean;
+  outputSharpening: NonNullable<ExportSettings['outputSharpening']>;
+  outputSharpeningAmount: NonNullable<ExportSettings['outputSharpeningAmount']>;
   jpegQuality: number;
   metadataEditedFields: Record<'artist' | 'contact' | 'copyright' | 'description', boolean>;
   metadataMode: ExportMetadataMode;
@@ -229,9 +234,15 @@ export const buildBackendExportSettings = (
 ): ExportSettings => {
   const widthChanged = settings.resizeWidth !== settings.sourceWidth;
   const heightChanged = settings.resizeHeight !== settings.sourceHeight;
+  const hdrOutput = settings.format === 'jpeg' && settings.hdrOutput;
+  const colorSpace = hdrOutput ? 'srgb' : settings.colorSpace;
   return {
     bitDepth: settings.bitDepth,
-    embedColorProfile: settings.embedColorProfile,
+    colorSpace,
+    hdrOutput,
+    outputSharpening: settings.outputSharpening === 'none' ? undefined : settings.outputSharpening,
+    outputSharpeningAmount: settings.outputSharpening === 'none' ? undefined : settings.outputSharpeningAmount,
+    embedColorProfile: colorSpace !== 'srgb' || settings.embedColorProfile,
     filenameTemplate,
     jpegQuality: settings.jpegQuality,
     keepMetadata: settings.metadataMode === 'all',
@@ -276,7 +287,11 @@ export const createInitialExportDialogSettings = (
 ): ExportDialogSettings => ({
   ...readExportMetadataFields(metadata),
   bitDepth: initialFormat === 'jpeg' ? 8 : 16,
+  colorSpace: 'srgb',
   embedColorProfile: true,
+  hdrOutput: false,
+  outputSharpening: 'none',
+  outputSharpeningAmount: 'standard',
   format: initialFormat,
   jpegQuality: 95,
   metadataEditedFields: {

@@ -45,6 +45,7 @@ fn build_export_metadata(
     keep_metadata: bool,
     strip_gps: bool,
     overrides: Option<&ExportMetadataOverrides>,
+    output_is_srgb: bool,
 ) -> Result<Option<(Metadata, FileExtension)>, String> {
     let has_overrides = overrides.is_some_and(ExportMetadataOverrides::has_instructions);
     if !keep_metadata && !has_overrides {
@@ -521,7 +522,13 @@ fn build_export_metadata(
 
     metadata.set_tag(ExifTag::Software("RAW Editor".to_string()));
     metadata.set_tag(ExifTag::Orientation(vec![1u16]));
-    metadata.set_tag(ExifTag::ColorSpace(vec![1u16]));
+    // EXIF has no dedicated code for Display P3 or Rec.2020. Readers should use
+    // the embedded ICC profile to interpret the RGB samples in those files.
+    metadata.set_tag(ExifTag::ColorSpace(vec![if output_is_srgb {
+        1
+    } else {
+        u16::MAX
+    }]));
 
     Ok(Some((metadata, file_type)))
 }
@@ -532,6 +539,7 @@ pub(crate) fn export_metadata_tiff_payload(
     keep_metadata: bool,
     strip_gps: bool,
     overrides: Option<&ExportMetadataOverrides>,
+    output_is_srgb: bool,
 ) -> Result<Option<Vec<u8>>, String> {
     let Some((metadata, _)) = build_export_metadata(
         original_path_str,
@@ -539,6 +547,7 @@ pub(crate) fn export_metadata_tiff_payload(
         keep_metadata,
         strip_gps,
         overrides,
+        output_is_srgb,
     )?
     else {
         return Ok(None);
@@ -572,6 +581,7 @@ pub(crate) fn export_metadata_for_streaming_tiff(
     keep_metadata: bool,
     strip_gps: bool,
     overrides: Option<&ExportMetadataOverrides>,
+    output_is_srgb: bool,
 ) -> Result<Option<Metadata>, String> {
     Ok(build_export_metadata(
         original_path_str,
@@ -579,6 +589,7 @@ pub(crate) fn export_metadata_for_streaming_tiff(
         keep_metadata,
         strip_gps,
         overrides,
+        output_is_srgb,
     )?
     .map(|(metadata, _)| metadata))
 }
@@ -590,6 +601,7 @@ pub fn write_image_with_metadata(
     keep_metadata: bool,
     strip_gps: bool,
     overrides: Option<&ExportMetadataOverrides>,
+    output_is_srgb: bool,
 ) -> Result<(), String> {
     // Desktop TIFF exports attach selected metadata while the streaming encoder is still writing
     // the file. Avoid little_exif's whole-file TIFF rewrite on legacy/full-frame paths.
@@ -603,6 +615,7 @@ pub fn write_image_with_metadata(
         keep_metadata,
         strip_gps,
         overrides,
+        output_is_srgb,
     )?
     else {
         return Ok(());

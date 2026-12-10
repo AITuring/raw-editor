@@ -72,6 +72,22 @@ pub(super) fn encode_image_to_bytes_with_profile(
     embed_color_profile: bool,
     bit_depth: u8,
 ) -> Result<Vec<u8>, String> {
+    encode_image_to_bytes_with_icc(
+        image,
+        output_format,
+        jpeg_quality,
+        embed_color_profile.then(srgb_v4_profile),
+        bit_depth,
+    )
+}
+
+pub(super) fn encode_image_to_bytes_with_icc(
+    image: &DynamicImage,
+    output_format: &str,
+    jpeg_quality: u8,
+    icc_profile: Option<&[u8]>,
+    bit_depth: u8,
+) -> Result<Vec<u8>, String> {
     let mut image_bytes = Vec::new();
     let mut cursor = Cursor::new(&mut image_bytes);
 
@@ -82,8 +98,8 @@ pub(super) fn encode_image_to_bytes_with_profile(
         "jxl" => {
             let (width, height) = image.dimensions();
             let has_alpha = image.color().has_alpha();
-            let metadata = if embed_color_profile {
-                JxlImageMetadata::new().with_icc_profile(srgb_v4_profile())
+            let metadata = if let Some(icc_profile) = icc_profile {
+                JxlImageMetadata::new().with_icc_profile(icc_profile)
             } else {
                 JxlImageMetadata::new()
             };
@@ -130,10 +146,10 @@ pub(super) fn encode_image_to_bytes_with_profile(
             let encoder = webp::Encoder::from_image(image)
                 .map_err(|_| "Failed to create WebP encoder".to_string())?;
             let webp_mem = encoder.encode(jpeg_quality as f32);
-            return if embed_color_profile {
+            return if let Some(icc_profile) = icc_profile {
                 embed_icc_in_webp(
                     webp_mem.as_ref(),
-                    srgb_v4_profile(),
+                    icc_profile,
                     image.width(),
                     image.height(),
                     image.color().has_alpha(),
@@ -145,9 +161,9 @@ pub(super) fn encode_image_to_bytes_with_profile(
         "jpg" | "jpeg" => {
             let rgb_image = image.to_rgb8();
             let mut encoder = JpegEncoder::new_with_quality(&mut cursor, jpeg_quality);
-            if embed_color_profile {
+            if let Some(icc_profile) = icc_profile {
                 encoder
-                    .set_icc_profile(srgb_v4_profile().to_vec())
+                    .set_icc_profile(icc_profile.to_vec())
                     .map_err(|e| format!("Failed to attach JPEG ICC profile: {e}"))?;
             }
             rgb_image
@@ -170,9 +186,9 @@ pub(super) fn encode_image_to_bytes_with_profile(
             };
 
             let mut encoder = PngEncoder::new(&mut cursor);
-            if embed_color_profile {
+            if let Some(icc_profile) = icc_profile {
                 encoder
-                    .set_icc_profile(srgb_v4_profile().to_vec())
+                    .set_icc_profile(icc_profile.to_vec())
                     .map_err(|e| format!("Failed to attach PNG ICC profile: {e}"))?;
             }
             image_to_encode
@@ -181,9 +197,9 @@ pub(super) fn encode_image_to_bytes_with_profile(
         }
         "tif" | "tiff" => {
             let mut encoder = TiffEncoder::new(&mut cursor);
-            if embed_color_profile {
+            if let Some(icc_profile) = icc_profile {
                 encoder
-                    .set_icc_profile(srgb_v4_profile().to_vec())
+                    .set_icc_profile(icc_profile.to_vec())
                     .map_err(|e| format!("Failed to attach TIFF ICC profile: {e}"))?;
             }
             if effective_export_bit_depth("tiff", bit_depth) == 16 {

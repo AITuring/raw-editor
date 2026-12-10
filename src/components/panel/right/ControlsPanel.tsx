@@ -13,7 +13,12 @@ import OpticsPanel from '../../adjustments/Optics';
 import CollapsibleSection from '../../ui/CollapsibleSection';
 import Button from '../../ui/Button';
 import Slider from '../../ui/Slider';
-import { Adjustments, INITIAL_ADJUSTMENTS, CAMERA_RAW_ADJUSTMENT_SECTIONS } from '../../../utils/adjustments';
+import {
+  Adjustments,
+  ADJUSTMENT_GROUPS,
+  INITIAL_ADJUSTMENTS,
+  CAMERA_RAW_ADJUSTMENT_SECTIONS,
+} from '../../../utils/adjustments';
 import { useContextMenu } from '../../../context/ContextMenuContext';
 import { Invokes, OPTION_SEPARATOR } from '../../ui/AppProperties';
 import { message } from '../../ui/messageApi';
@@ -44,6 +49,17 @@ const CAMERA_RAW_SECTIONS = [
 
 type CameraRawSectionName = (typeof CAMERA_RAW_SECTIONS)[number]['name'];
 
+const PHOTO_SPECIFIC_EDITS = [
+  ...ADJUSTMENT_GROUPS.geometry.flatMap((group) => group.keys),
+  'aiPatches',
+  'dcpProfilePath',
+  'lensDistortionParams',
+  'masks',
+  'rating',
+];
+
+const EMPTY_SNAPSHOTS: ReturnType<typeof useEditorStore.getState>['snapshots'] = [];
+
 export default function Controls() {
   const { t } = useTranslation();
   const { showContextMenu } = useContextMenu();
@@ -73,6 +89,7 @@ export default function Controls() {
     isWbPickerActive,
     setEditor,
     snapshots,
+    snapshotReady,
     activeSnapshotId,
     addSnapshot,
     restoreSnapshot,
@@ -88,7 +105,8 @@ export default function Controls() {
       selectedImage: state.selectedImage,
       isWbPickerActive: state.isWbPickerActive,
       setEditor: state.setEditor,
-      snapshots: state.snapshots,
+      snapshots: state.snapshotPath === state.selectedImage?.path ? state.snapshots : EMPTY_SNAPSHOTS,
+      snapshotReady: state.snapshotPath === state.selectedImage?.path && !state.snapshotSaving,
       activeSnapshotId: state.activeSnapshotId,
       addSnapshot: state.addSnapshot,
       restoreSnapshot: state.restoreSnapshot,
@@ -615,9 +633,7 @@ export default function Controls() {
                       onClick={() =>
                         setAdjustments((prev: Adjustments) => ({
                           ...structuredClone(previousImageAdjustments),
-                          crop: prev.crop,
-                          masks: prev.masks,
-                          aiPatches: prev.aiPatches,
+                          ...Object.fromEntries(PHOTO_SPECIFIC_EDITS.map((key) => [key, prev[key]])),
                         }))
                       }
                       title={t('editor.adjustments.actions.applyPrevious')}
@@ -628,7 +644,7 @@ export default function Controls() {
                   )}
                   <button
                     className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-text-primary hover:bg-bg-tertiary"
-                    disabled={!selectedImage.isReady}
+                    disabled={!selectedImage.isReady || !snapshotReady}
                     onClick={() => addSnapshot()}
                     type="button"
                   >
@@ -653,6 +669,7 @@ export default function Controls() {
                         <button
                           aria-label={t('editor.adjustments.snapshots.delete')}
                           className="opacity-70 hover:opacity-100"
+                          disabled={!snapshotReady}
                           onClick={() => deleteSnapshot(snap.id)}
                           type="button"
                         >

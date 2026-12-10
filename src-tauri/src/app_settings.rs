@@ -606,7 +606,7 @@ impl Default for AppSettings {
             dcp_profile_path: None,
             enable_xmp_sync: Some(true),
             create_xmp_if_missing: Some(false),
-            is_waveform_visible: Some(false),
+            is_waveform_visible: Some(true),
             waveform_height: Some(220),
             active_waveform_channel: Some("luma".to_string()),
             #[cfg(any(target_os = "linux", target_os = "android"))]

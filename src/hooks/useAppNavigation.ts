@@ -158,6 +158,10 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
       debouncedSave.flush();
       debouncedSetHistory.cancel();
 
+      if (selectedImage?.isReady) {
+        setEditor({ previousImageAdjustments: structuredClone(useEditorStore.getState().adjustments) });
+      }
+
       if (selectedImage?.path && cachedEditStateRef.current) {
         globalImageCache.set(selectedImage.path, {
           ...cachedEditStateRef.current,
@@ -171,7 +175,12 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
       // the next selected path. Keep the target thumbnail/cached JPEG visible;
       // full mode may replace it only after WGPU confirms that exact image.
       const requestedRevision = useEditorStore.getState().imageLoadRevision + 1;
-      setEditor({ hasRenderedFirstFrame: false, imageLoadRevision: requestedRevision, previewOverride: null });
+      setEditor({
+        hasRenderedFirstFrame: false,
+        imageLoadRevision: requestedRevision,
+        previewOverride: null,
+        provisionalPreviewSize: null,
+      });
 
       selectedImagePathRef.current = path;
 
@@ -218,7 +227,7 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
           histogram: cached.histogram,
           waveform: cached.waveform,
           finalPreviewUrl: cached.finalPreviewUrl,
-          uncroppedAdjustedPreviewUrl: cached.uncroppedPreviewUrl,
+          uncroppedAdjustedPreviewUrl: null,
         });
 
         setEditor({ adjustments: cached.adjustments });
@@ -250,6 +259,7 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
             console.error('Background load_image failed on cache hit:', err);
             isBackendReadyRef.current = true;
             currentResRef.current = 0;
+            setEditor({ imageLoadError: String(err) });
           });
 
         invoke(Invokes.LoadMetadata, { path })
@@ -287,7 +297,7 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
       const imageFile = useLibraryStore.getState().imageList.find((img) => img.path === path);
       setEditor({
         selectedImage: {
-          exif: null,
+          exif: imageFile?.exif ?? null,
           group_id: imageFile?.group_id ?? null,
           height: 0,
           isRaw: false,
@@ -420,7 +430,16 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
         if (!preserveEditor && selectedImage) {
           debouncedSave.flush();
           debouncedSetHistory.cancel();
-          setEditor({ selectedImage: null, finalPreviewUrl: null, uncroppedAdjustedPreviewUrl: null, histogram: null });
+          if (selectedImage?.isReady) {
+            setEditor({ previousImageAdjustments: structuredClone(useEditorStore.getState().adjustments) });
+          }
+          setEditor({
+            selectedImage: null,
+            finalPreviewUrl: null,
+            provisionalPreviewSize: null,
+            uncroppedAdjustedPreviewUrl: null,
+            histogram: null,
+          });
           setEditor({ adjustments: INITIAL_ADJUSTMENTS });
           resetHistory(INITIAL_ADJUSTMENTS);
           useEditorStore.getState().patchesSentToBackend.clear();

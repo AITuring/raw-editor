@@ -51,7 +51,7 @@ fn encode_streaming_fixture_with_metadata(
         output_format,
         jpeg_quality,
         default_export_bit_depth_for_format(output_format),
-        true,
+        Some(crate::color_management::srgb_v4_profile()),
         export_metadata,
         |sink| {
             for row in rgba.as_raw().chunks_exact(row_bytes) {

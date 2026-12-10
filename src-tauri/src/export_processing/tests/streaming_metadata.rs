@@ -95,10 +95,16 @@ fn streaming_jpeg_png_and_tiff_embed_bounded_exif_and_strip_gps() {
     std::fs::write(&source_path, source).expect("write EXIF source");
     let source_path = source_path.to_string_lossy();
 
-    let retained =
-        exif_processing::export_metadata_tiff_payload(&source_path, "jpeg", true, false, None)
-            .expect("build retained EXIF")
-            .expect("retained EXIF must exist");
+    let retained = exif_processing::export_metadata_tiff_payload(
+        &source_path,
+        "jpeg",
+        true,
+        false,
+        None,
+        true,
+    )
+    .expect("build retained EXIF")
+    .expect("retained EXIF must exist");
     let jpeg = encode_streaming_fixture_with_exif(&image, "jpeg", 92, Some(&retained))
         .expect("stream JPEG with EXIF");
     assert_decoder_contract(
@@ -133,6 +139,7 @@ fn streaming_jpeg_png_and_tiff_embed_bounded_exif_and_strip_gps() {
             copyright: None,
             description: None,
         }),
+        true,
     )
     .expect("build EXIF with an explicit cleared artist")
     .expect("cleared EXIF must still contain retained metadata");
@@ -147,7 +154,7 @@ fn streaming_jpeg_png_and_tiff_embed_bounded_exif_and_strip_gps() {
     );
 
     let stripped =
-        exif_processing::export_metadata_tiff_payload(&source_path, "png", true, true, None)
+        exif_processing::export_metadata_tiff_payload(&source_path, "png", true, true, None, true)
             .expect("build stripped EXIF")
             .expect("stripped EXIF must exist");
     let png = encode_streaming_fixture_with_exif(&image, "png", 92, Some(&stripped))
@@ -174,7 +181,7 @@ fn streaming_jpeg_png_and_tiff_embed_bounded_exif_and_strip_gps() {
     );
 
     let retained_tiff_metadata =
-        exif_processing::export_metadata_for_streaming_tiff(&source_path, true, false, None)
+        exif_processing::export_metadata_for_streaming_tiff(&source_path, true, false, None, true)
             .expect("build retained TIFF metadata")
             .expect("retained TIFF metadata must exist");
     let tiff = encode_streaming_fixture_with_tiff_metadata(&image, Some(&retained_tiff_metadata))
@@ -217,6 +224,7 @@ fn streaming_jpeg_png_and_tiff_embed_bounded_exif_and_strip_gps() {
         true,
         false,
         None,
+        true,
     )
     .expect("copy TIFF source metadata")
     .expect("copied TIFF metadata must exist");
@@ -236,7 +244,7 @@ fn streaming_jpeg_png_and_tiff_embed_bounded_exif_and_strip_gps() {
     );
 
     let stripped_tiff_metadata =
-        exif_processing::export_metadata_for_streaming_tiff(&source_path, true, true, None)
+        exif_processing::export_metadata_for_streaming_tiff(&source_path, true, true, None, true)
             .expect("build stripped TIFF metadata")
             .expect("stripped TIFF metadata must exist");
     let stripped_tiff =

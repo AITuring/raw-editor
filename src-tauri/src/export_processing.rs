@@ -94,12 +94,13 @@ use file_output::{
 
 mod webp_output;
 
+use webp_output::encode_streaming_webp;
 #[cfg(test)]
 use webp_output::{
     WEBP_IMPORT_BAND_ROWS, WEBP_OUTPUT_COPY_BUFFER_BYTES, WebpFileWriterContext, WebpPictureGuard,
     check_webp_encoding_progress, rewrite_webp_icc_bounded, save_webp_with_bounded_output,
+    save_webp_with_bounded_output_with_profile,
 };
-use webp_output::{encode_streaming_webp, save_webp_with_bounded_output_with_profile};
 
 mod streaming_encoders;
 

@@ -5,7 +5,6 @@ export interface ImageCacheEntry {
   histogram: any;
   waveform: any;
   finalPreviewUrl: string | null;
-  uncroppedPreviewUrl: string | null;
   selectedImage: any;
   originalSize: { width: number; height: number };
   previewSize: { width: number; height: number };
@@ -28,7 +27,6 @@ export class ImageLRUCache {
     this.cache.set(key, entry);
 
     if (entry.finalPreviewUrl) this.protectedBlobUrls.delete(entry.finalPreviewUrl);
-    if (entry.uncroppedPreviewUrl) this.protectedBlobUrls.delete(entry.uncroppedPreviewUrl);
 
     return entry;
   }
@@ -47,9 +45,6 @@ export class ImageLRUCache {
 
     if (entry.finalPreviewUrl?.startsWith('blob:')) {
       this.protectedBlobUrls.add(entry.finalPreviewUrl);
-    }
-    if (entry.uncroppedPreviewUrl?.startsWith('blob:')) {
-      this.protectedBlobUrls.add(entry.uncroppedPreviewUrl);
     }
 
     this.cache.set(key, entry);
@@ -84,16 +79,10 @@ export class ImageLRUCache {
   }
 
   private cleanupEntry(old: ImageCacheEntry, replacement?: ImageCacheEntry): void {
-    const revokeIfUnused = (url: string | null) => {
-      if (!url?.startsWith('blob:')) return;
-      const reused = replacement && (replacement.finalPreviewUrl === url || replacement.uncroppedPreviewUrl === url);
-      if (!reused) {
-        this.protectedBlobUrls.delete(url);
-        URL.revokeObjectURL(url);
-      }
-    };
-    revokeIfUnused(old.finalPreviewUrl);
-    revokeIfUnused(old.uncroppedPreviewUrl);
+    const url = old.finalPreviewUrl;
+    if (!url?.startsWith('blob:') || replacement?.finalPreviewUrl === url) return;
+    this.protectedBlobUrls.delete(url);
+    URL.revokeObjectURL(url);
   }
 }
 

@@ -1,14 +1,15 @@
 use std::fs::File;
 use std::io::{BufWriter, Cursor};
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use base64::{Engine as _, engine::general_purpose};
 use image::codecs::{jpeg::JpegEncoder, png::PngEncoder, tiff::TiffEncoder};
 use image::{DynamicImage, ImageEncoder, ImageFormat};
 use moxcms::{
-    CicpColorPrimaries, CicpProfile, ColorProfile, DataColorSpace, Layout, MatrixCoefficients,
-    ParsingOptions, TransferCharacteristics, TransformOptions,
+    CicpColorPrimaries, CicpProfile, ColorProfile, DataColorSpace, Layout, LocalizableString,
+    MatrixCoefficients, ParsingOptions, ProfileText, TransferCharacteristics, TransformF32Executor,
+    TransformOptions,
 };
 use mozjpeg_rs::{Encoder, Preset};
 
@@ -465,6 +466,33 @@ impl OutputColorSpace {
         }
     }
 
+    pub fn icc_profile(self) -> Result<&'static [u8], String> {
+        static DISPLAY_P3: OnceLock<Result<Vec<u8>, String>> = OnceLock::new();
+        static REC2020: OnceLock<Result<Vec<u8>, String>> = OnceLock::new();
+        let profile = match self {
+            Self::Srgb => return Ok(srgb_v4_profile()),
+            Self::DisplayP3 => &DISPLAY_P3,
+            Self::Rec2020 => &REC2020,
+        };
+        profile
+            .get_or_init(|| {
+                let mut profile = self.moxcms_profile();
+                let name = if self == Self::DisplayP3 {
+                    "Display P3"
+                } else {
+                    "Rec.2020 (sRGB transfer)"
+                };
+                profile.description = Some(ProfileText::Localizable(vec![LocalizableString::new(
+                    "en".into(),
+                    "US".into(),
+                    name.into(),
+                )]));
+                profile.encode().map_err(|error| error.to_string())
+            })
+            .as_deref()
+            .map_err(Clone::clone)
+    }
+
     fn moxcms_profile(self) -> ColorProfile {
         match self {
             Self::Srgb => ColorProfile::new_srgb(),
@@ -489,44 +517,41 @@ pub fn convert_encoded_srgb_to_output_space(
     pixels: &mut [f32],
     target: OutputColorSpace,
 ) -> Result<bool, String> {
-    if target == OutputColorSpace::Srgb || pixels.is_empty() {
+    if pixels.is_empty() {
         return Ok(false);
     }
-    let source_profile = ColorProfile::new_srgb();
-    let destination_profile = target.moxcms_profile();
-    let transform_options = TransformOptions::default();
-
-    match source_profile.create_in_place_transform_f32(
-        Layout::Rgb,
-        &destination_profile,
-        transform_options,
-    ) {
-        Ok(transform) => transform
-            .transform(pixels)
-            .map_err(|error| format!("failed to convert sRGB to {}: {error}", target.as_str()))?,
-        Err(_) => {
-            let transform = source_profile
+    // Row exports reuse the same RGB transform across the whole photo.
+    type OutputTransform = Result<Arc<TransformF32Executor>, String>;
+    static DISPLAY_P3_TRANSFORM: OnceLock<OutputTransform> = OnceLock::new();
+    static REC2020_TRANSFORM: OnceLock<OutputTransform> = OnceLock::new();
+    let cache = match target {
+        OutputColorSpace::Srgb => return Ok(false),
+        OutputColorSpace::DisplayP3 => &DISPLAY_P3_TRANSFORM,
+        OutputColorSpace::Rec2020 => &REC2020_TRANSFORM,
+    };
+    let transform = cache
+        .get_or_init(|| {
+            ColorProfile::new_srgb()
                 .create_transform_f32(
                     Layout::Rgb,
-                    &destination_profile,
+                    &target.moxcms_profile(),
                     Layout::Rgb,
-                    transform_options,
+                    TransformOptions::default(),
                 )
                 .map_err(|error| {
                     format!(
                         "failed to build output transform to {}: {error}",
                         target.as_str()
                     )
-                })?;
-            let mut converted = vec![0.0_f32; pixels.len()];
-            transform
-                .transform(pixels, &mut converted)
-                .map_err(|error| {
-                    format!("failed to convert sRGB to {}: {error}", target.as_str())
-                })?;
-            pixels.copy_from_slice(&converted);
-        }
-    }
+                })
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let mut converted = vec![0.0; pixels.len()];
+    transform
+        .transform(pixels, &mut converted)
+        .map_err(|error| format!("failed to convert sRGB to {}: {error}", target.as_str()))?;
+    pixels.copy_from_slice(&converted);
 
     pixels
         .iter_mut()

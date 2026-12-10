@@ -50,9 +50,22 @@ function getWhiteBalanceSource(image: SelectedImage | null | undefined, revision
   return image?.isReady ? JSON.stringify([image.path, revision]) : null;
 }
 
+function canEditPhotoWhiteBalance(state: ReturnType<typeof useEditorStore.getState>): boolean {
+  return Boolean(
+    state.selectedImage?.isReady &&
+      state.selectedImage.isNativeReady !== false &&
+      !state.imageLoadError &&
+      !state.provisionalPreviewSize &&
+      (state.finalPreviewUrl || state.hasRenderedFirstFrame),
+  );
+}
+
 function matchesWhiteBalanceSource(source: string): boolean {
-  const { selectedImage, imageLoadRevision } = useEditorStore.getState();
-  return getWhiteBalanceSource(selectedImage, imageLoadRevision) === source;
+  const editor = useEditorStore.getState();
+  return (
+    canEditPhotoWhiteBalance(editor) &&
+    getWhiteBalanceSource(editor.selectedImage, editor.imageLoadRevision) === source
+  );
 }
 
 function getWhiteBalancePreset(
@@ -358,7 +371,10 @@ export default function ColorPanel({
   const [whiteBalanceRequestSource, setWhiteBalanceRequestSource] = useState<string | null>(null);
   const whiteBalanceModeId = useId();
   const imageLoadRevision = useEditorStore((state) => state.imageLoadRevision);
+  const canEditPhoto = useEditorStore(canEditPhotoWhiteBalance);
   const whiteBalanceSource = getWhiteBalanceSource(selectedImage, imageLoadRevision);
+  const whiteBalanceValuePending = !isForMask && !whiteBalanceSource;
+  const canEditWhiteBalance = isForMask || (Boolean(whiteBalanceSource) && canEditPhoto);
   const previewSequence = useRef(0);
   const whiteBalancePreview = useRef<Adjustments | null>(null);
   const autoWhiteBalance = useRef<{ source: string; promise: Promise<WhiteBalanceValues> } | null>(null);
@@ -378,6 +394,13 @@ export default function ColorPanel({
   );
 
   const handleAdjustmentChange = (key: ColorAdjustment, value: string) => {
+    if (
+      !isForMask &&
+      (key === ColorAdjustment.Temperature || key === ColorAdjustment.Tint) &&
+      (!whiteBalanceSource || !matchesWhiteBalanceSource(whiteBalanceSource))
+    ) {
+      return;
+    }
     setAdjustments((prev: Adjustments) => ({
       ...prev,
       [key]: parseFloat(value),
@@ -409,7 +432,7 @@ export default function ColorPanel({
       {
         value: 'auto' as const,
         label: t('adjustments.color.whiteBalanceModes.auto'),
-        disabled: isForMask || !whiteBalanceSource || selectedImage?.isNativeReady === false,
+        disabled: isForMask || !canEditWhiteBalance,
       },
       { value: 'daylight' as const, label: t('adjustments.color.whiteBalanceModes.daylight') },
       { value: 'cloudy' as const, label: t('adjustments.color.whiteBalanceModes.cloudy') },
@@ -419,7 +442,7 @@ export default function ColorPanel({
       { value: 'flash' as const, label: t('adjustments.color.whiteBalanceModes.flash') },
       { value: 'custom' as const, label: t('adjustments.color.whiteBalanceModes.custom') },
     ],
-    [isForMask, selectedImage?.isNativeReady, t, whiteBalanceSource],
+    [canEditWhiteBalance, isForMask, t],
   );
 
   const clearWhiteBalancePreview = useCallback(() => {
@@ -454,7 +477,16 @@ export default function ColorPanel({
   const handleWhiteBalanceHover = useCallback(
     (mode: WhiteBalanceMode | null) => {
       clearWhiteBalancePreview();
-      if (isForMask || !whiteBalanceSource || !selectedImage?.path || !mode || mode === 'custom') return;
+      if (
+        isForMask ||
+        !whiteBalanceSource ||
+        !selectedImage?.path ||
+        !mode ||
+        mode === 'custom' ||
+        !matchesWhiteBalanceSource(whiteBalanceSource)
+      ) {
+        return;
+      }
 
       const sequence = previewSequence.current;
       const showPreview = (values: WhiteBalanceValues) => {
@@ -466,29 +498,23 @@ export default function ColorPanel({
       };
 
       if (mode === 'auto') {
-        if (selectedImage.isNativeReady === false) return;
         void calculateWhiteBalance(whiteBalanceSource, selectedImage.path).then(showPreview).catch(() => {});
       } else {
         showPreview(getWhiteBalancePreset(mode, asShotKelvin));
       }
     },
-    [asShotKelvin, calculateWhiteBalance, clearWhiteBalancePreview, isForMask, selectedImage?.isNativeReady, selectedImage?.path, whiteBalanceSource],
+    [asShotKelvin, calculateWhiteBalance, clearWhiteBalancePreview, isForMask, selectedImage?.path, whiteBalanceSource],
   );
 
   const handleWhiteBalanceModeChange = async (mode: WhiteBalanceMode) => {
     clearWhiteBalancePreview();
+    if (!isForMask && (!whiteBalanceSource || !matchesWhiteBalanceSource(whiteBalanceSource))) return;
     if (mode !== 'auto') {
       const values = mode === 'custom' ? {} : getWhiteBalancePreset(mode, asShotKelvin);
       setAdjustments((previous) => ({ ...previous, ...values, whiteBalanceMode: mode }));
       return;
     }
-    if (
-      isForMask ||
-      !whiteBalanceSource ||
-      !selectedImage?.path ||
-      selectedImage.isNativeReady === false ||
-      !matchesWhiteBalanceSource(whiteBalanceSource)
-    ) return;
+    if (isForMask || !whiteBalanceSource || !selectedImage?.path) return;
 
     const original = useEditorStore.getState().adjustments;
     const canApply = (current: Adjustments) =>
@@ -563,19 +589,21 @@ export default function ColorPanel({
               <Dropdown<WhiteBalanceMode>
                 ariaLabel={t('adjustments.color.whiteBalance')}
                 className="min-w-0 flex-1"
-                disabled={isCalculatingWhiteBalance}
+                disabled={!canEditWhiteBalance || isCalculatingWhiteBalance}
                 id={whiteBalanceModeId}
                 key={whiteBalanceSource ?? 'unloaded'}
                 onChange={(mode) => void handleWhiteBalanceModeChange(mode)}
                 onOptionHover={handleWhiteBalanceHover}
                 options={whiteBalanceOptions}
+                placeholder="—"
                 triggerClassName="camera-raw-select"
-                value={isCalculatingWhiteBalance ? 'auto' : whiteBalanceMode}
+                value={whiteBalanceValuePending ? null : isCalculatingWhiteBalance ? 'auto' : whiteBalanceMode}
               />
               {!isForMask && toggleWbPicker && (
                 <button
                   aria-label={t('adjustments.color.wbPickerTooltip')}
                   aria-pressed={isWbPickerActive}
+                  disabled={!canEditWhiteBalance}
                   onClick={toggleWbPicker}
                   className={`camera-raw-wb-picker ${isWbPickerActive ? 'is-active' : ''}`}
                   data-tooltip={t('adjustments.color.wbPickerTooltip')}
@@ -598,7 +626,7 @@ export default function ColorPanel({
             </div>
           )}
           <Slider
-            disabled={isCalculatingWhiteBalance}
+            disabled={!canEditWhiteBalance || isCalculatingWhiteBalance}
             displayDecimals={0}
             displayStep={50}
             fromDisplayValue={kelvinToTemperature}
@@ -611,11 +639,12 @@ export default function ColorPanel({
             suffix="K"
             toDisplayValue={temperatureToKelvin}
             value={adjustments.temperature || 0}
+            valuePending={whiteBalanceValuePending}
             trackClassName="temperature-gradient-track"
             onDragStateChange={onDragStateChange}
           />
           <Slider
-            disabled={isCalculatingWhiteBalance}
+            disabled={!canEditWhiteBalance || isCalculatingWhiteBalance}
             displayDecimals={0}
             displayStep={1}
             fromDisplayValue={cameraRawTintToRelative}
@@ -626,6 +655,7 @@ export default function ColorPanel({
             step={1}
             toDisplayValue={relativeTintToCameraRaw}
             value={adjustments.tint || 0}
+            valuePending={whiteBalanceValuePending}
             trackClassName="tint-gradient-track"
             onDragStateChange={onDragStateChange}
           />

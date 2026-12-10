@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
 import ReactCrop from 'react-image-crop';
 import 'react-image-crop/dist/ReactCrop.css';
@@ -24,7 +25,8 @@ import { BASIC_MODE } from '../../../basic/runtime';
 import type { CursorPreview, DrawnLine, ImageCanvasProps } from './ImageCanvas/types';
 import { getEdgeFadeStyle } from './ImageCanvas/edgeFade';
 import { useUIStore } from '../../../store/useUIStore';
-import { Panel } from '../../ui/AppProperties';
+import { Invokes, Panel } from '../../ui/AppProperties';
+import { message } from '../../ui/messageApi';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { prepareSamplerCanvas, sampleColorAtNormalized } from '../../../utils/colorSampler';
 import { generateVisualizeSpotsUrl, sampleDepthAtNormalized } from '../../../utils/spotVisualizer';
@@ -86,8 +88,7 @@ const ImageCanvas = memo(
     transformState,
     hasRenderedFirstFrame,
   }: ImageCanvasProps) => {
-    const [decodedCropPreview, setDecodedCropPreview] = useState(false);
-    const isCropViewVisible = isCropping && decodedCropPreview;
+    const isCropViewVisible = isCropping && Boolean(uncroppedAdjustedPreviewUrl);
     const cropImageRef = useRef<HTMLImageElement>(null);
     const [displayedMaskUrl, setDisplayedMaskUrl] = useState<string | null>(null);
     const [originalLoaded, setOriginalLoaded] = useState<boolean>(false);
@@ -592,107 +593,58 @@ const ImageCanvas = memo(
       return markers;
     }, [adjustments, isAiEditing, isMasking]);
 
-    useEffect(() => {
-      if (!isCropping) setDecodedCropPreview(false);
-    }, [isCropping, selectedImage.path]);
-
+    const wbRequest = useRef(0);
     const handleWbClick = useCallback(
-      (e: any) => {
-        const sampleUrl = selectedImage?.thumbnailUrl || finalPreviewUrl;
-        if (!isWbPickerActive || !sampleUrl || !onWbPicked) return;
+      async (e: any) => {
+        const editor = useEditorStore.getState();
+        if (!isWbPickerActive || !editor.selectedImage?.isReady || editor.selectedImage.isNativeReady === false) return;
+        if (editor.showOriginal || editor.splitCompare || editor.cropEditBase || editor.provisionalPreviewSize) return;
 
-        const stage = e.target.getStage();
-        const pointerPos = getCanvasPointer(stage);
-        if (!pointerPos) return;
+        const pos = getCanvasPointer(e.target.getStage());
+        if (!pos || !imageRenderSize.width || !imageRenderSize.height) return;
+        const normalizedX = pos.x / imageRenderSize.width;
+        const normalizedY = pos.y / imageRenderSize.height;
+        if (normalizedX < 0 || normalizedX > 1 || normalizedY < 0 || normalizedY > 1) return;
 
-        const x = pointerPos.x / imageRenderSize.scale;
-        const y = pointerPos.y / imageRenderSize.scale;
-
-        const imgLogicalWidth = imageRenderSize.width / imageRenderSize.scale;
-        const imgLogicalHeight = imageRenderSize.height / imageRenderSize.scale;
-
-        if (x < 0 || x > imgLogicalWidth || y < 0 || y > imgLogicalHeight) return;
-
-        const img = new Image();
-        img.crossOrigin = 'Anonymous';
-        img.src = sampleUrl;
-
-        img.onload = () => {
-          const radius = 5;
-          const side = radius * 2 + 1;
-
-          const canvas = document.createElement('canvas');
-          canvas.width = side;
-          canvas.height = side;
-          const ctx = canvas.getContext('2d', { willReadFrequently: true });
-          if (!ctx) return;
-
-          const scaleX = img.width / imgLogicalWidth;
-          const scaleY = img.height / imgLogicalHeight;
-          const srcX = Math.floor(x * scaleX);
-          const srcY = Math.floor(y * scaleY);
-
-          const startX = Math.max(0, srcX - radius);
-          const startY = Math.max(0, srcY - radius);
-          const endX = Math.min(img.width, srcX + radius + 1);
-          const endY = Math.min(img.height, srcY + radius + 1);
-          const sw = endX - startX;
-          const sh = endY - startY;
-
-          if (sw <= 0 || sh <= 0) return;
-
-          ctx.drawImage(img, startX, startY, sw, sh, 0, 0, sw, sh);
-
-          const imageData = ctx.getImageData(0, 0, sw, sh);
-          const data = imageData.data;
-
-          let rTotal = 0,
-            gTotal = 0,
-            bTotal = 0;
-          let count = 0;
-
-          for (let i = 0; i < data.length; i += 4) {
-            rTotal += data[i];
-            gTotal += data[i + 1];
-            bTotal += data[i + 2];
-            count++;
-          }
-
-          if (count === 0) return;
-
-          const avgR = rTotal / count;
-          const avgG = gTotal / count;
-          const avgB = bTotal / count;
-
-          const linR = Math.pow(avgR / 255.0, 2.2);
-          const linG = Math.pow(avgG / 255.0, 2.2);
-          const linB = Math.pow(avgB / 255.0, 2.2);
-
-          const sumRB = linR + linB;
-          const deltaTemp = sumRB > 0.0001 ? ((linB - linR) / sumRB) * 125.0 : 0;
-
-          const linM = sumRB / 2.0;
-          const sumGM = linG + linM;
-          const deltaTint = sumGM > 0.0001 ? ((linG - linM) / sumGM) * 400.0 : 0;
-
-          setAdjustments((prev: Adjustments) => ({
-            ...prev,
-            temperature: Math.max(-100, Math.min(100, deltaTemp)),
-            tint: Math.max(-100, Math.min(100, deltaTint)),
-            whiteBalanceMode: 'custom',
-          }));
-
-          onWbPicked();
+        const { path } = editor.selectedImage;
+        const sequence = ++wbRequest.current;
+        const requestIsCurrent = () => {
+          const current = useEditorStore.getState();
+          return (
+            sequence === wbRequest.current &&
+            current.selectedImage?.path === path &&
+            current.imageLoadRevision === editor.imageLoadRevision &&
+            current.adjustments === editor.adjustments &&
+            current.isWbPickerActive
+          );
         };
+        try {
+          const result = await invoke<[number, number] | null>(Invokes.SampleWhiteBalance, {
+            path,
+            adjustments: editor.adjustments,
+            normalizedX,
+            normalizedY,
+          });
+          if (!requestIsCurrent()) return;
+          if (!result) {
+            message.info(t('editor.whiteBalance.pickNeutral'));
+            return;
+          }
+          const [temperature, tint] = result;
+          setAdjustments((prev: Adjustments) => ({ ...prev, temperature, tint, whiteBalanceMode: 'custom' }));
+          onWbPicked?.();
+        } catch (error) {
+          if (requestIsCurrent()) message.error(t('editor.whiteBalance.sampleFailed', { error: String(error) }));
+        }
       },
       [
+        getCanvasPointer,
+        imageRenderSize.width,
+        imageRenderSize.height,
         isWbPickerActive,
-        selectedImage?.thumbnailUrl,
-        finalPreviewUrl,
-        imageRenderSize,
         onWbPicked,
         setAdjustments,
-        getCanvasPointer,
+        t,
       ],
     );
 
@@ -1831,7 +1783,7 @@ const ImageCanvas = memo(
           className="absolute inset-0 w-full h-full transition-opacity duration-200 flex items-center justify-center"
           style={{
             opacity: isCropViewVisible ? 0 : 1,
-            pointerEvents: isCropViewVisible ? 'none' : 'auto',
+            pointerEvents: isCropping ? 'none' : 'auto',
           }}
         >
           <div
@@ -2255,7 +2207,7 @@ const ImageCanvas = memo(
         </div>
 
         <div
-          className="absolute inset-0 w-full h-full flex items-center justify-center transition-opacity duration-200"
+          className="absolute inset-0 w-full h-full flex items-center justify-center"
           style={{
             opacity: isCropViewVisible ? 1 : 0,
             pointerEvents: isCropViewVisible ? 'auto' : 'none',
@@ -2305,7 +2257,6 @@ const ImageCanvas = memo(
               >
                 <img
                   alt={t('editor.crop.title')}
-                  onLoad={() => setDecodedCropPreview(true)}
                   ref={cropImageRef}
                   src={cropPreviewUrl}
                   style={{

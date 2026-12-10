@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
 
-use super::downscale_f32_image;
+use super::{apply_linear_to_srgb, downscale_f32_image};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct AutoAdjustmentResults {
@@ -28,7 +28,7 @@ pub(super) fn auto_white_balance_for_image(image: &DynamicImage) -> serde_json::
     json!({ "temperature": temperature, "tint": tint })
 }
 
-pub fn perform_auto_analysis(image: &DynamicImage) -> AutoAdjustmentResults {
+pub fn perform_auto_analysis(image: &DynamicImage, is_raw: bool) -> AutoAdjustmentResults {
     const LUMA_R: f32 = 0.2126;
     const LUMA_G: f32 = 0.7152;
     const LUMA_B: f32 = 0.0722;
@@ -59,6 +59,14 @@ pub fn perform_auto_analysis(image: &DynamicImage) -> AutoAdjustmentResults {
     const EXPOSURE_OUTPUT_SCALE: f64 = 20.0;
 
     let analysis_preview = downscale_f32_image(image, ANALYSIS_MAX_DIM, ANALYSIS_MAX_DIM);
+    // Auto's histogram thresholds describe visible 8-bit tones. Encode the
+    // linear RAW proxy into sRGB before binning and leave rendered sources as-is.
+    // Extended highlights stay in the source and count as clipped in this SDR proxy.
+    let analysis_preview = if is_raw {
+        apply_linear_to_srgb(analysis_preview)
+    } else {
+        analysis_preview
+    };
     let rgb_image = analysis_preview.to_rgb8();
     let total_pixels = (rgb_image.width() * rgb_image.height()) as f64;
     let mut luma_hist = vec![0u32; 256];
@@ -161,7 +169,7 @@ fn auto_tone_writes_only_the_six_visible_tone_controls() {
     let image = DynamicImage::ImageRgb8(RgbImage::from_fn(40, 32, |x, y| {
         image::Rgb([32 + x as u8, 18 + y as u8, 9])
     }));
-    let payload = auto_results_to_json(&perform_auto_analysis(&image));
+    let payload = auto_results_to_json(&perform_auto_analysis(&image, false));
     let fields = payload.as_object().unwrap();
     assert_eq!(fields.len(), 6);
     for name in [
@@ -179,6 +187,28 @@ fn auto_tone_writes_only_the_six_visible_tone_controls() {
     assert_eq!(wb_payload.as_object().unwrap().len(), 2);
     assert!(wb_payload["temperature"].is_number());
     assert!(wb_payload["tint"].is_number());
+}
+
+#[cfg(test)]
+#[test]
+fn auto_tone_uses_the_same_visible_bins_for_rendered_and_linear_raw_samples() {
+    let rendered = DynamicImage::ImageRgb8(RgbImage::from_fn(189, 2, |x, _| {
+        image::Rgb([32 + x as u8; 3])
+    }));
+    let linear = super::apply_srgb_to_linear(DynamicImage::ImageRgb32F(rendered.to_rgb32f()));
+    let rendered_tone = auto_results_to_json(&perform_auto_analysis(&rendered, false));
+
+    assert_eq!(
+        rendered_tone,
+        json!({
+            "exposure": 0.01, "contrast": 2.0, "highlights": 0.0,
+            "shadows": 0.0, "blacks": -16.0, "whites": -7.0
+        })
+    );
+    assert_eq!(
+        auto_results_to_json(&perform_auto_analysis(&linear, true)),
+        rendered_tone
+    );
 }
 
 pub(super) fn white_balance_multipliers(temperature: f64, tint: f64) -> (f64, f64, f64) {

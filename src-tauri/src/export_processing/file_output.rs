@@ -3,6 +3,7 @@
 //! Metadata, timestamps, temporary files beside the destination and the
 //! preserved permissions of an existing output.
 
+use crate::color_management::{OutputColorSpace, convert_rgba8_srgb_to_output_space};
 use crate::exif_processing;
 use image::{DynamicImage, GrayImage};
 use std::fs;
@@ -12,8 +13,9 @@ use tempfile::NamedTempFile;
 
 #[cfg(target_os = "android")]
 use super::mime_type_for_extension;
-use super::save_webp_with_bounded_output_with_profile;
-use super::{ExportSettings, encode_image_to_bytes_with_profile, ensure_export_not_cancelled};
+use super::encode_bytes::encode_image_to_bytes_with_icc;
+use super::webp_output::save_webp_with_bounded_output_with_icc;
+use super::{ExportSettings, ensure_export_not_cancelled};
 
 pub(super) fn set_timestamps_from_exif(src: &Path, dst: &Path) {
     let capture_dt = exif_processing::get_creation_date_from_path(src);
@@ -41,12 +43,29 @@ pub(super) fn save_image_with_metadata(
         .unwrap_or("")
         .to_lowercase();
 
+    let target_space = export_settings.output_color_space(&extension);
+    let icc_profile =
+        if export_settings.embed_color_profile || target_space != OutputColorSpace::Srgb {
+            Some(target_space.icc_profile()?)
+        } else {
+            None
+        };
+    let converted;
+    let image = if target_space != OutputColorSpace::Srgb {
+        let mut pixels = image.to_rgba8();
+        convert_rgba8_srgb_to_output_space(pixels.as_mut(), target_space)?;
+        converted = DynamicImage::ImageRgba8(pixels);
+        &converted
+    } else {
+        image
+    };
+
     if extension == "webp" {
-        return save_webp_with_bounded_output_with_profile(
+        return save_webp_with_bounded_output_with_icc(
             image,
             output_path,
             export_settings.jpeg_quality,
-            export_settings.embed_color_profile,
+            icc_profile,
             cancellation_token,
         );
     }
@@ -60,6 +79,7 @@ pub(super) fn save_image_with_metadata(
             export_settings.keep_metadata,
             export_settings.strip_gps,
             export_settings.metadata_overrides.as_ref(),
+            target_space == OutputColorSpace::Srgb,
         )?;
         super::dng_writer::encode_hdr_gain_map_jpeg(
             image,
@@ -69,11 +89,11 @@ pub(super) fn save_image_with_metadata(
             exif.as_deref(),
         )?
     } else {
-        encode_image_to_bytes_with_profile(
+        encode_image_to_bytes_with_icc(
             image,
             &extension,
             export_settings.jpeg_quality,
-            export_settings.embed_color_profile,
+            icc_profile,
             export_settings.bit_depth,
         )?
     };
@@ -87,6 +107,7 @@ pub(super) fn save_image_with_metadata(
             export_settings.keep_metadata,
             export_settings.strip_gps,
             export_settings.metadata_overrides.as_ref(),
+            target_space == OutputColorSpace::Srgb,
         )?;
     }
     ensure_export_not_cancelled(cancellation_token)?;

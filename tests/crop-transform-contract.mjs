@@ -53,13 +53,23 @@ assert.match(
 );
 assert.match(
   processingHookSource,
-  /useEffect\(\(\) => \(\) => uncroppedPreviewQueue\.cancel\(\)/,
+  /\(\) => \(\) => \{\s*requestedUncroppedPreviewRef\.current = null;\s*cropPreviewSessionRef\.current \+= 1;\s*uncroppedPreviewQueue\.cancel\(\)/,
   'Strict Mode cleanup must cancel rather than permanently dispose the crop preview queue',
 );
 assert.doesNotMatch(
   processingHookSource,
   /\(\) => uncroppedPreviewQueue\.dispose\(\)/,
   'Strict Mode must not leave the memoized crop preview queue disposed',
+);
+assert.match(
+  editorSource,
+  /hidden=\{isCropViewVisible \|\| isWgpuActive\}/,
+  'the developed preview must remain visible while the crop preview is loading',
+);
+assert.match(
+  processingHookSource,
+  /image\.decode\(\)\.then\(\s*\(\) => \{\s*if \(isCurrentCropPreview\(request\)\) \{\s*setEditor\(\{ uncroppedAdjustedPreviewUrl: url/,
+  'switch to the crop bitmap only when it has decoded and still belongs to the current request',
 );
 assert.match(
   tauriCommands,
@@ -288,11 +298,13 @@ assert.deepEqual(busyTransitions, [true, false]);
 queue.submit('cancelled');
 assert.equal(pendingExecutions.length, 3);
 queue.cancel();
+queue.submit('cancelled');
+assert.equal(pendingExecutions.length, 3, 'reentering Crop must wait for the old request to settle');
 pendingExecutions[2].resolve('stale-result');
 await new Promise((resolvePromise) => setImmediate(resolvePromise));
 assert.deepEqual(queueResults, ['first-result', 'latest-result'], 'cancelled results must never replace the preview');
-queue.submit('resumed');
-assert.equal(pendingExecutions.length, 4, 'a Strict Mode cleanup cancellation must leave the queue reusable');
+assert.equal(pendingExecutions.length, 4, 'reentering Crop must issue a fresh request even with the same key');
+assert.equal(pendingExecutions[3].input, 'cancelled');
 pendingExecutions[3].resolve('resumed-result');
 await new Promise((resolvePromise) => setImmediate(resolvePromise));
 assert.deepEqual(queueResults, ['first-result', 'latest-result', 'resumed-result']);

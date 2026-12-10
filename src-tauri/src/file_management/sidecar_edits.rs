@@ -5,7 +5,7 @@
 
 use crate::AppState;
 use crate::app_settings::load_settings;
-use crate::formats::is_supported_image_file;
+use crate::formats::{is_raw_file, is_supported_image_file};
 use crate::gpu_processing;
 use crate::image_loader;
 use crate::image_processing::ImageMetadata;
@@ -141,6 +141,16 @@ pub fn resolve_lens_params_in_adjustments(
 }
 
 #[tauri::command]
+pub async fn save_editor_snapshots(path: String, snapshots: Vec<Value>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (_, sidecar_path) = parse_virtual_path(&path);
+        crate::exif_processing::save_editor_snapshots(&sidecar_path, Value::Array(snapshots))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub fn save_metadata_and_update_thumbnail(
     path: String,
     adjustments: Value,
@@ -246,6 +256,76 @@ pub fn save_metadata_and_update_thumbnail(
     Ok(())
 }
 
+fn crop_source_dimensions(
+    source: &Path,
+    settings: &crate::app_settings::AppSettings,
+) -> Result<[u32; 2], String> {
+    let bytes = fs::read(source).map_err(|error| error.to_string())?;
+    let image = image_loader::load_base_image_from_bytes_without_exif_persistence(
+        &bytes,
+        &source.to_string_lossy(),
+        false,
+        settings,
+        None,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok([image.width(), image.height()])
+}
+
+#[tauri::command]
+pub async fn read_crop_source_dimensions(
+    path: String,
+    app_handle: AppHandle,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = load_settings(app_handle).unwrap_or_default();
+        let (source, _) = parse_virtual_path(&path);
+        let [width, height] = crop_source_dimensions(&source, &settings)?;
+        Ok(serde_json::json!({ "width": width, "height": height }))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn fit_transferred_crop(
+    adjustments: &mut Value,
+    mut width: u32,
+    mut height: u32,
+) -> Result<(), String> {
+    if matches!(adjustments["orientationSteps"].as_u64(), Some(1 | 3)) {
+        std::mem::swap(&mut width, &mut height);
+    }
+    let crop = &adjustments["crop"];
+    let coordinate = |name: &str, extent: u32| {
+        crop[name]
+            .as_f64()
+            .map(|value| value / 100.0 * f64::from(extent))
+            .ok_or_else(|| format!("Invalid synchronized crop coordinate: {name}"))
+    };
+    let x = coordinate("x", width)?;
+    let y = coordinate("y", height)?;
+    let original_width = coordinate("width", width)?;
+    let original_height = coordinate("height", height)?;
+    let (crop_width, crop_height) = adjustments["aspectRatio"]
+        .as_f64()
+        .filter(|ratio| *ratio > 0.0)
+        .map_or((original_width, original_height), |ratio| {
+            let width = original_width.min(original_height * ratio);
+            (width, width / ratio)
+        });
+    if crop_width < 0.5 || crop_height < 0.5 {
+        return Err("Synchronized crop is smaller than one pixel".into());
+    }
+    adjustments["crop"] = serde_json::json!({
+        "unit": "px",
+        "x": x + (original_width - crop_width) / 2.0,
+        "y": y + (original_height - crop_height) / 2.0,
+        "width": crop_width,
+        "height": crop_height,
+    });
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn apply_adjustments_to_paths(
     paths: Vec<String>,
@@ -264,44 +344,56 @@ pub async fn apply_adjustments_to_paths(
             .unwrap()
             .clone();
 
-        let outcomes: Vec<Result<String, String>> = paths
-            .par_iter()
-            .map(|path| {
-                let (_, sidecar_path) = parse_virtual_path(path);
+        let transfers_crop = adjustments["crop"]["unit"].as_str() == Some("%");
+        let update_path = |path: &String| -> Result<String, String> {
+            let (source, sidecar_path) = parse_virtual_path(path);
+            let crop_dimensions = transfers_crop
+                .then(|| crop_source_dimensions(&source, &settings))
+                .transpose()
+                .map_err(|error| format!("{path}: {error}"))?;
 
-                let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+            let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
 
-                let mut new_adjustments = existing_metadata.adjustments;
-                if new_adjustments.is_null() {
-                    new_adjustments = serde_json::json!({});
+            let mut new_adjustments = existing_metadata.adjustments;
+            if new_adjustments.is_null() {
+                new_adjustments = serde_json::json!({});
+            }
+
+            if let (Some(new_map), Some(pasted_map)) =
+                (new_adjustments.as_object_mut(), adjustments.as_object())
+            {
+                for (k, v) in pasted_map {
+                    new_map.insert(k.clone(), v.clone());
                 }
+            }
 
-                if let (Some(new_map), Some(pasted_map)) =
-                    (new_adjustments.as_object_mut(), adjustments.as_object())
-                {
-                    for (k, v) in pasted_map {
-                        new_map.insert(k.clone(), v.clone());
-                    }
-                }
+            if let Some([width, height]) = crop_dimensions {
+                fit_transferred_crop(&mut new_adjustments, width, height)
+                    .map_err(|error| format!("{path}: {error}"))?;
+            }
 
-                resolve_lens_params_in_adjustments(
-                    &mut new_adjustments,
-                    &existing_metadata.exif,
-                    lens_db.as_deref(),
-                );
+            resolve_lens_params_in_adjustments(
+                &mut new_adjustments,
+                &existing_metadata.exif,
+                lens_db.as_deref(),
+            );
 
-                existing_metadata.adjustments = new_adjustments;
+            existing_metadata.adjustments = new_adjustments;
+            crate::exif_processing::save_sidecar(&sidecar_path, &existing_metadata)
+                .map_err(|error| format!("{path}: {error}"))?;
 
-                crate::exif_processing::save_sidecar(&sidecar_path, &existing_metadata)
-                    .map_err(|error| format!("{}: {error}", path))?;
-
-                if enable_xmp_sync {
-                    let source_path = parse_virtual_path(path).0;
-                    sync_metadata_to_xmp(&source_path, &existing_metadata, create_xmp_if_missing);
-                }
-                Ok(path.clone())
-            })
-            .collect();
+            if enable_xmp_sync {
+                sync_metadata_to_xmp(&source, &existing_metadata, create_xmp_if_missing);
+            }
+            Ok(path.clone())
+        };
+        // RAW dimensions are taken from the decoded, EXIF-oriented source.
+        // Bound peak memory by processing one full-resolution source at a time.
+        let outcomes: Vec<_> = if transfers_crop {
+            paths.iter().map(update_path).collect()
+        } else {
+            paths.par_iter().map(update_path).collect()
+        };
 
         let (mut paths, mut errors) = (Vec::new(), Vec::new());
         for outcome in outcomes {
@@ -478,7 +570,7 @@ pub async fn apply_auto_adjustments_to_paths(
                 )
                 .map_err(|e| e.to_string())?;
 
-                let auto_results = perform_auto_analysis(&image);
+                let auto_results = perform_auto_analysis(&image, is_raw_file(&source_path));
                 let auto_adjustments_json = auto_results_to_json(&auto_results);
 
                 let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
@@ -646,4 +738,45 @@ pub fn clear_all_sidecars(root_path: String) -> Result<usize, String> {
     }
 
     Ok(deleted_count)
+}
+
+#[cfg(test)]
+#[test]
+fn workflow_crop_transfer_respects_target_size_orientation_and_locked_ratio() {
+    let mut edits = serde_json::json!({
+        "orientationSteps": 1,
+        "aspectRatio": 1.0,
+        "crop": { "unit": "%", "x": 20.0, "y": 20.0, "width": 50.0, "height": 50.0 }
+    });
+    fit_transferred_crop(&mut edits, 4000, 2000).unwrap();
+    assert_eq!(edits["crop"]["unit"], "px");
+    assert_eq!(edits["crop"]["x"], 400.0);
+    assert_eq!(edits["crop"]["y"], 1300.0);
+    assert_eq!(edits["crop"]["width"], 1000.0);
+    assert_eq!(edits["crop"]["height"], 1000.0);
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires local landscape and portrait RAW fixtures"]
+fn workflow_real_nef_crop_transfer() {
+    let source = std::env::var("RAW_EDITOR_WORKFLOW_LANDSCAPE").expect("landscape RAW fixture");
+    let target = std::env::var("RAW_EDITOR_WORKFLOW_PORTRAIT").expect("portrait RAW fixture");
+    let settings = crate::app_settings::AppSettings::default();
+    let [source_w, source_h] = crop_source_dimensions(Path::new(&source), &settings).unwrap();
+    let [target_w, target_h] = crop_source_dimensions(Path::new(&target), &settings).unwrap();
+    assert!(source_w > source_h && target_w < target_h);
+    let crop_width_pct = f64::from(source_h) * 100.0 / f64::from(source_w);
+    let mut edits = serde_json::json!({
+        "aspectRatio": 1.0,
+        "crop": { "unit": "%", "x": (100.0 - crop_width_pct) / 2.0, "y": 0.0, "width": crop_width_pct, "height": 100.0 }
+    });
+    fit_transferred_crop(&mut edits, target_w, target_h).unwrap();
+    let crop = &edits["crop"];
+    let width = crop["width"].as_f64().unwrap();
+    let height = crop["height"].as_f64().unwrap();
+    assert_eq!(width, height);
+    assert!((crop["x"].as_f64().unwrap() + width / 2.0 - f64::from(target_w) / 2.0).abs() < 0.01);
+    assert!((crop["y"].as_f64().unwrap() + height / 2.0 - f64::from(target_h) / 2.0).abs() < 0.01);
+    println!("Real RAW crop transfer: {source_w}x{source_h} -> {target_w}x{target_h}, {crop}");
 }

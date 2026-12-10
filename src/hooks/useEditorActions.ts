@@ -16,7 +16,7 @@ import {
   LensAdjustment,
   normalizeLoadedAdjustments,
 } from '../utils/adjustments';
-import { calculateCenteredCrop, rotateCropQuarterTurn } from '../utils/cropUtils';
+import { calculateCenteredCrop, cropForTransfer, fitTransferredCrop, rotateCropQuarterTurn } from '../utils/cropUtils';
 import { Invokes } from '../components/ui/AppProperties';
 import { globalImageCache } from '../utils/ImageLRUCache';
 import { getExifExposureValue } from '../utils/exifFormatting';
@@ -36,6 +36,18 @@ export const debouncedSave = debounce((path: string, adjustmentsToSave: Adjustme
     message.error(`Failed to save changes: ${err}`);
   });
 }, 300);
+
+let pendingBatchEdit = Promise.resolve();
+
+export function applyEditsToPaths(paths: string[], adjustments: Partial<Adjustments>): Promise<void> {
+  // Repeated syncs must reach disk in the order in which the edits were made.
+  // A crop transfer may wait for the target RAW to be decoded.
+  const applied = pendingBatchEdit.then(() =>
+    invoke<void>(Invokes.ApplyAdjustmentsToPaths, { paths, adjustments }),
+  );
+  pendingBatchEdit = applied.catch(() => {});
+  return applied;
+}
 
 export function useEditorActions() {
   const setEditor = useEditorStore((s) => s.setEditor);
@@ -202,7 +214,7 @@ export function useEditorActions() {
     const pathOverride = typeof pathOrEvent === 'string' ? pathOrEvent : undefined;
     const { selectedImage, adjustments } = useEditorStore.getState();
     const { libraryActivePath, multiSelectedPaths } = useLibraryStore.getState();
-    let sourceAdjustments: any = null;
+    let sourceAdjustments: Adjustments | null = null;
 
     const pathToCopyFrom =
       pathOverride || (selectedImage ? selectedImage.path : libraryActivePath || multiSelectedPaths[0]);
@@ -230,6 +242,25 @@ export function useEditorActions() {
     for (const key of COPYABLE_ADJUSTMENT_KEYS) {
       if (Object.prototype.hasOwnProperty.call(sourceAdjustments, key)) {
         adjustmentsToCopy[key] = structuredClone(sourceAdjustments[key]);
+      }
+    }
+    if (adjustmentsToCopy.crop && adjustmentsToCopy.crop.unit !== '%') {
+      try {
+        const dimensions =
+          selectedImage?.path === pathToCopyFrom && selectedImage.isReady
+            ? selectedImage
+            : await invoke<{ width: number; height: number }>(Invokes.ReadCropSourceDimensions, {
+                path: pathToCopyFrom,
+              });
+        adjustmentsToCopy.crop = cropForTransfer(
+          adjustmentsToCopy.crop,
+          dimensions.width,
+          dimensions.height,
+          sourceAdjustments.orientationSteps ?? 0,
+        );
+      } catch (error) {
+        message.error(i18n.t('editor.crop.transferFailed', { error: String(error) }));
+        return;
       }
     }
     useEditorStore.getState().setEditor({ copiedAdjustments: adjustmentsToCopy });
@@ -278,11 +309,21 @@ export function useEditorActions() {
 
       pathsToUpdate.forEach((p) => globalImageCache.delete(p));
 
-      if (selectedImage && pathsToUpdate.includes(selectedImage.path)) {
-        setAdjustments({ ...adjustments, ...adjustmentsToApply });
+      if (selectedImage?.isReady && pathsToUpdate.includes(selectedImage.path)) {
+        const next = { ...adjustments, ...adjustmentsToApply };
+        if (adjustmentsToApply.crop?.unit === '%') {
+          next.crop = fitTransferredCrop(
+            adjustmentsToApply.crop,
+            selectedImage.width,
+            selectedImage.height,
+            next.orientationSteps ?? 0,
+            next.aspectRatio,
+          );
+        }
+        setAdjustments(next);
       }
 
-      invoke(Invokes.ApplyAdjustmentsToPaths, { paths: pathsToUpdate, adjustments: adjustmentsToApply })
+      applyEditsToPaths(pathsToUpdate, adjustmentsToApply)
         .then(() => {
           if (selectedImage && pathsToUpdate.includes(selectedImage.path)) {
             invoke('load_metadata', { path: selectedImage.path }).then((meta: any) => {
@@ -346,12 +387,17 @@ export function useEditorActions() {
       return;
     }
 
-    targetPaths.forEach((p) => globalImageCache.delete(p));
     try {
-      await invoke(Invokes.ApplyAdjustmentsToPaths, {
-        paths: targetPaths,
-        adjustments: adjustmentsToApply,
-      });
+      if (adjustmentsToApply.crop) {
+        adjustmentsToApply.crop = cropForTransfer(
+          adjustmentsToApply.crop,
+          selectedImage.width,
+          selectedImage.height,
+          adjustments.orientationSteps ?? 0,
+        );
+      }
+      targetPaths.forEach((p) => globalImageCache.delete(p));
+      await applyEditsToPaths(targetPaths, adjustmentsToApply);
       setProcess({ isPasted: true });
       message.success(i18n.t('ui.bottomBar.syncSuccess', { total: targetPaths.length }));
     } catch (err) {
@@ -401,7 +447,7 @@ export function useEditorActions() {
       }
       for (const [exposure, group] of pathsByExposure) {
         group.forEach((path) => globalImageCache.delete(path));
-        await invoke(Invokes.ApplyAdjustmentsToPaths, { paths: group, adjustments: { exposure } });
+        await applyEditsToPaths(group, { exposure });
       }
       const total = targetPaths.length - skipped;
       if (skipped > 0) {

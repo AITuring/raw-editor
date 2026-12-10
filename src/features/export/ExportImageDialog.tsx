@@ -19,13 +19,17 @@ import {
 } from './exportDialog';
 import type { ExportDialogFormat, ExportDialogSettings, ExportDialogSource, ExportMetadataMode } from './exportDialog';
 
+type ExportPhase = 'choosingDestination' | 'encoding';
+export type ExportPhaseListener = (phase: ExportPhase) => void;
+
 interface ExportImageDialogProps {
+  advancedOutput?: boolean;
   initialFormat?: ExportDialogFormat;
   isOpen: boolean;
   metadata?: Record<string, unknown> | null;
   onClose(): void;
   onEstimateSize?(settings: ExportDialogSettings): Promise<number | null>;
-  onExport(settings: ExportDialogSettings): Promise<string | null>;
+  onExport(settings: ExportDialogSettings, onPhaseChange: ExportPhaseListener): Promise<string | null>;
   onExported?(path: string): void;
   source: ExportDialogSource | null;
 }
@@ -129,6 +133,7 @@ export default function ExportImageDialog({ isOpen, source, ...props }: ExportIm
 }
 
 function ExportImageDialogContent({
+  advancedOutput = false,
   initialFormat = 'jpeg',
   metadata,
   onClose,
@@ -149,7 +154,8 @@ function ExportImageDialogContent({
     return { ...draft, ...fields };
   }, [draft, metadata]);
   const isMountedRef = useRef(false);
-  const [isExporting, setIsExporting] = useState(false);
+  const [exportPhase, setExportPhase] = useState<ExportPhase | null>(null);
+  const isExporting = exportPhase !== null;
   const [isMetadataExpanded, setIsMetadataExpanded] = useState(false);
   const [refinedSizeEstimate, setRefinedSizeEstimate] = useState<{
     bytes: number;
@@ -274,13 +280,15 @@ function ExportImageDialogContent({
 
   const handleExport = async () => {
     if (isExporting) return;
-    setIsExporting(true);
+    setExportPhase('encoding');
     setError(null);
     try {
-      const path = await onExport(settings);
+      const path = await onExport(settings, (phase) => {
+        if (isMountedRef.current) setExportPhase(phase);
+      });
       if (!isMountedRef.current) return;
       if (!path) {
-        setIsExporting(false);
+        setExportPhase(null);
         return;
       }
       onExported?.(path);
@@ -288,7 +296,7 @@ function ExportImageDialogContent({
     } catch (exportError) {
       if (!isMountedRef.current) return;
       setError(exportError instanceof Error ? exportError.message : String(exportError));
-      setIsExporting(false);
+      setExportPhase(null);
     }
   };
 
@@ -310,6 +318,11 @@ function ExportImageDialogContent({
     copyrightFields.push({ field: 'description', label: t('export.exportDialog.description'), maxLength: 2_048 });
   }
   const supports16Bit = supports16BitExport(settings.format);
+  const isHdrJpeg = settings.format === 'jpeg' && settings.hdrOutput;
+  const colorSpace = isHdrJpeg ? 'srgb' : settings.colorSpace;
+  const formatLabel = isHdrJpeg
+    ? 'JPEG HDR'
+    : EXPORT_DIALOG_FORMATS.find((format) => format.id === settings.format)?.label;
   const metadataEntries = buildExportMetadataEntries(metadata, settings);
   const estimatedFileSizes = Object.fromEntries(
     EXPORT_DIALOG_FORMATS.map((format) => [
@@ -477,6 +490,14 @@ function ExportImageDialogContent({
                     />
                   </label>
                 )}
+                {advancedOutput && settings.format === 'jpeg' && (
+                  <Switch
+                    checked={settings.hdrOutput}
+                    className="mt-2"
+                    label={t('export.hdr.gainMapLabel')}
+                    onChange={(hdrOutput) => updateSettings({ hdrOutput })}
+                  />
+                )}
                 <div className="mt-3">
                   <div className="mb-1.5 flex items-center justify-between text-xs text-text-secondary">
                     <span>{t('export.exportDialog.bitDepth')}</span>
@@ -627,17 +648,78 @@ function ExportImageDialogContent({
 
                   <section className={sectionClassName}>
                     <h3 className="mb-2 text-xs font-semibold text-text-primary">{t('export.exportDialog.colorSpace')}</h3>
-                    <div className="mb-2 flex h-8 items-center justify-between rounded-md border border-border-color bg-bg-primary/35 px-2.5 text-xs">
-                      <span className="text-text-secondary">{t('export.exportDialog.convertTo')}</span>
-                      <strong className="font-medium text-text-primary">{t('export.exportDialog.srgb')}</strong>
-                    </div>
+                    {advancedOutput ? (
+                      <label className="mb-2 flex items-center justify-between gap-2 text-xs text-text-secondary">
+                        {t('export.exportDialog.convertTo')}
+                        <select
+                          className={fieldClassName}
+                          disabled={isHdrJpeg}
+                          onChange={(event) =>
+                            updateSettings({ colorSpace: event.target.value as ExportDialogSettings['colorSpace'] })
+                          }
+                          value={colorSpace}
+                        >
+                          <option value="srgb">{t('export.exportDialog.srgb')}</option>
+                          <option value="display-p3">Display P3</option>
+                          <option value="rec2020">Rec.2020</option>
+                        </select>
+                      </label>
+                    ) : (
+                      <div className="mb-2 flex h-8 items-center justify-between rounded-md border border-border-color bg-bg-primary/35 px-2.5 text-xs">
+                        <span className="text-text-secondary">{t('export.exportDialog.convertTo')}</span>
+                        <strong className="font-medium text-text-primary">{t('export.exportDialog.srgb')}</strong>
+                      </div>
+                    )}
                     <Switch
-                      checked={settings.embedColorProfile}
+                      checked={settings.embedColorProfile || colorSpace !== 'srgb'}
+                      disabled={colorSpace !== 'srgb'}
                       id="export-dialog-embed-profile"
                       label={t('export.exportDialog.embedProfile')}
                       onChange={(embedColorProfile) => updateSettings({ embedColorProfile })}
                     />
                   </section>
+                  {advancedOutput && (
+                    <>
+                      <section className={sectionClassName}>
+                        <label className="block text-xs text-text-secondary">
+                          <span className="mb-2 block font-semibold text-text-primary">
+                            {t('export.sections.outputSharpening')}
+                          </span>
+                          <select
+                            className={fieldClassName}
+                            onChange={(event) =>
+                              updateSettings({
+                                outputSharpening: event.target.value as ExportDialogSettings['outputSharpening'],
+                              })
+                            }
+                            value={settings.outputSharpening}
+                          >
+                            <option value="none">{t('export.sharpening.none')}</option>
+                            <option value="screen">{t('export.sharpening.screen')}</option>
+                            <option value="matte">{t('export.sharpening.matte')}</option>
+                            <option value="glossy">{t('export.sharpening.glossy')}</option>
+                          </select>
+                        </label>
+                        {settings.outputSharpening !== 'none' && (
+                          <select
+                            aria-label={t('export.sections.outputSharpening')}
+                            className={`${fieldClassName} mt-2`}
+                            onChange={(event) =>
+                              updateSettings({
+                                outputSharpeningAmount: event.target
+                                  .value as ExportDialogSettings['outputSharpeningAmount'],
+                              })
+                            }
+                            value={settings.outputSharpeningAmount}
+                          >
+                            <option value="low">{t('export.sharpening.amountLow')}</option>
+                            <option value="standard">{t('export.sharpening.amountStandard')}</option>
+                            <option value="high">{t('export.sharpening.amountHigh')}</option>
+                          </select>
+                        )}
+                      </section>
+                    </>
+                  )}
                   <div className="flex items-center justify-between gap-3 px-1 text-[11px] text-text-secondary">
                     <span>{t('export.exportDialog.resample')}</span>
                     <span className="text-text-primary">{t('export.exportDialog.resampleLanczos')}</span>
@@ -656,9 +738,7 @@ function ExportImageDialogContent({
               </p>
             ) : (
               <p className="flex flex-wrap gap-x-2 text-[11px] text-text-secondary tabular-nums" aria-live="polite">
-                <span className="font-medium text-text-primary">
-                  {EXPORT_DIALOG_FORMATS.find((format) => format.id === settings.format)?.label}
-                </span>
+                <span className="font-medium text-text-primary">{formatLabel}</span>
                 <span>{settings.resizeWidth} × {settings.resizeHeight}</span>
                 <span>≈ {formatEstimatedBytes(estimatedFileSizes[settings.format])}</span>
               </p>
@@ -678,7 +758,11 @@ function ExportImageDialogContent({
               ) : (
                 <Save aria-hidden="true" size={15} />
               )}
-              {isExporting ? t('export.status.exporting') : t('export.exportDialog.export')}
+              {exportPhase === 'choosingDestination'
+                ? t('export.status.choosingDestination')
+                : isExporting
+                  ? t('export.status.exporting')
+                  : t('export.exportDialog.export')}
             </Button>
           </div>
         </footer>

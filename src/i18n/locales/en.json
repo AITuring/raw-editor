@@ -453,6 +453,12 @@
     }
   },
   "editor": {
+    "openingImage": "Opening image…",
+    "preparingDevelopedPreview": "Preparing editable preview…",
+    "whiteBalance": {
+      "pickNeutral": "Choose a neutral midtone with visible detail.",
+      "sampleFailed": "Could not sample white balance: {{error}}"
+    },
     "adjustments": {
       "actions": {
         "applyPrevious": "Apply Previous",
@@ -477,6 +483,8 @@
         "optics": "Optics"
       },
       "snapshots": {
+        "loadFailed": "Could not load snapshots: {{error}}",
+        "saveFailed": "Could not save snapshots: {{error}}",
         "delete": "Delete snapshot",
         "save": "Save",
         "title": "Snapshots"
@@ -612,6 +620,8 @@
       "before": "Before"
     },
     "crop": {
+      "preparingPreview": "Preparing crop preview…",
+      "previewUnavailable": "Could not load the crop preview.",
       "angleLabel": "Angle",
       "aspectRatioHeading": "Aspect Ratio",
       "autoStraighten": "Auto",
@@ -734,6 +744,7 @@
         "transform": "Perspective and keystone correction",
         "unconstrainAspect": "Unlock aspect ratio"
       },
+      "transferFailed": "Could not transfer edits: {{error}}",
       "trimTransparent": "Trim",
       "trimTransparentTooltip": "Automatically trim blank edges from rotation or geometry warp",
       "upright": {
@@ -1097,6 +1108,7 @@
       "cancelExport": "Cancel Export",
       "cancelled": "Export cancelled",
       "cancelling": "Cancelling export…",
+      "choosingDestination": "Choose where to save…",
       "estimatedAverageSize": " ({{size}} avg)",
       "estimatedSize": "Estimated file size: ~{{size}}",
       "estimatedTotalSize": "Estimated total size: ~{{size}}",

@@ -8,7 +8,9 @@ use crate::image_processing::SIDECAR_SCHEMA_VERSION;
 
 mod sidecar;
 
-pub use sidecar::{load_sidecar, load_sidecar_checked, save_sidecar, truncate_large_exif};
+pub use sidecar::{
+    load_sidecar, load_sidecar_checked, save_editor_snapshots, save_sidecar, truncate_large_exif,
+};
 #[cfg(test)]
 use sidecar::{read_sidecar_document, sidecar_backup_path};
 

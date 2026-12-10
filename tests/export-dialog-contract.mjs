@@ -26,6 +26,15 @@ assert.match(dialogSource, /embedColorProfile/);
 assert.match(dialogSource, /sourceSize=\{\{ width: settings\.resizeWidth, height: settings\.resizeHeight \}\}/);
 assert.match(appModalsSource, /<ExportImageDialog/);
 assert.match(appModalsSource, /onEstimateSize=\{handleEstimateEditorExportSize\}/);
+assert.match(
+  appModalsSource,
+  /onPhaseChange\('choosingDestination'\)[\s\S]*?await save\([\s\S]*?if \(!selectedOutputPath\) return null;[\s\S]*?onPhaseChange\('encoding'\)/,
+);
+assert.match(dialogSource, /t\('export.status.choosingDestination'\)/);
+assert.ok(
+  dialogSource.indexOf("t('export.hdr.gainMapLabel')") < dialogSource.indexOf('group/export-advanced'),
+  'The JPEG HDR control should be visible without expanding advanced metadata settings',
+);
 assert.match(stackModalSource, /<ExportImageDialog/);
 assert.match(stackModalSource, /if \(isSaving \|\| !finalImageBase64\) return null;/);
 assert.match(stackModalSource, /disabled=\{isSaving \|\| isProcessing\}/);
@@ -81,6 +90,26 @@ assert.equal(initial.artist, 'Museum Team');
 assert.equal(initial.bitDepth, 8);
 assert.equal(buildBackendExportSettings(initial, null).resize, null);
 assert.equal(buildBackendExportSettings(initial, null).metadataOverrides, null);
+
+const wideGamut = buildBackendExportSettings(
+  {
+    ...initial,
+    colorSpace: 'display-p3',
+    embedColorProfile: false,
+    outputSharpening: 'screen',
+    outputSharpeningAmount: 'high',
+  },
+  null,
+);
+assert.equal(wideGamut.colorSpace, 'display-p3');
+assert.equal(wideGamut.embedColorProfile, true);
+assert.equal(wideGamut.outputSharpening, 'screen');
+assert.equal(wideGamut.outputSharpeningAmount, 'high');
+assert.equal(
+  buildBackendExportSettings({ ...initial, hdrOutput: true, colorSpace: 'rec2020' }, null).colorSpace,
+  'srgb',
+);
+assert.equal(buildBackendExportSettings({ ...initial, hdrOutput: true, format: 'tiff' }, null).hdrOutput, false);
 
 const stackInitial = createInitialExportDialogSettings({ width: 6480, height: 9664 }, 'tiff');
 assert.equal(stackInitial.bitDepth, 16);

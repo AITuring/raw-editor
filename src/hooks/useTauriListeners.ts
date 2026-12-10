@@ -350,7 +350,7 @@ export function useTauriListeners({
       }),
       listen('wgpu-frame-ready', (event: any) => {
         if (!BASIC_MODE && isEffectActive && event.payload?.path === useEditorStore.getState().selectedImage?.path) {
-          useEditorStore.getState().setEditor({ hasRenderedFirstFrame: true });
+          useEditorStore.getState().setEditor({ hasRenderedFirstFrame: true, provisionalPreviewSize: null });
         }
       }),
       listen('panorama-progress', (event: any) => {

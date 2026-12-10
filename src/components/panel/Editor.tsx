@@ -89,6 +89,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const adjustmentsHistory = useEditorStore((s) => s.history);
   const adjustmentsHistoryIndex = useEditorStore((s) => s.historyIndex);
   const finalPreviewUrl = useEditorStore((s) => s.finalPreviewUrl);
+  const provisionalPreviewSize = useEditorStore((s) => s.provisionalPreviewSize);
   const uncroppedAdjustedPreviewUrl = useEditorStore((s) => s.uncroppedAdjustedPreviewUrl);
   const transformedOriginalUrl = useEditorStore((s) => s.transformedOriginalUrl);
   const interactivePatch = useEditorStore((s) => s.interactivePatch);
@@ -104,6 +105,9 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const cropGuideRotation = useEditorStore((s) => s.cropGuideRotation);
   const isStraightenActive = useEditorStore((s) => s.isStraightenActive);
   const isGuidedUprightActive = useEditorStore((s) => s.isGuidedUprightActive);
+  const isCropPreviewUpdating = useEditorStore((s) => s.isCropPreviewUpdating);
+  const isCropPreviewDecoding = useEditorStore((s) => s.isCropPreviewDecoding);
+  const cropPreviewFailed = useEditorStore((s) => s.cropPreviewFailed);
   const uprightGuides = useEditorStore((s) => s.uprightGuides);
   const isWbPickerActive = useEditorStore((s) => s.isWbPickerActive);
   const liveRotation = useEditorStore((s) => s.liveRotation);
@@ -217,6 +221,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     setEditor((state) => ({
       imageLoadError: null,
       imageLoadRevision: state.imageLoadRevision + 1,
+      selectedImage: state.selectedImage && { ...state.selectedImage, isReady: false, isNativeReady: false },
     }));
   }, [setEditor]);
 
@@ -322,22 +327,23 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const isMasking = activeRightPanel === Panel.Masks;
   const isAiEditing = activeRightPanel === Panel.Ai;
 
+  const { crop: displayedCrop, orientationSteps: displayedOrientation } = cropEditBase ?? adjustments;
   const croppedDimensions = useMemo<ImageDimensions | null>(() => {
+    if (provisionalPreviewSize) return provisionalPreviewSize;
     if (!selectedImage?.width || !selectedImage?.height) {
       return null;
     }
-    if (adjustments.crop) {
-      return { width: adjustments.crop.width, height: adjustments.crop.height } as ImageDimensions;
+    if (displayedCrop) {
+      return { width: displayedCrop.width, height: displayedCrop.height };
     }
     if (selectedImage) {
-      const orientationSteps = adjustments.orientationSteps || 0;
-      const isSwapped = orientationSteps === 1 || orientationSteps === 3;
+      const isSwapped = displayedOrientation === 1 || displayedOrientation === 3;
       const width = isSwapped ? selectedImage.height : selectedImage.width;
       const height = isSwapped ? selectedImage.width : selectedImage.height;
       return { width, height } as ImageDimensions;
     }
     return null;
-  }, [selectedImage, adjustments.crop, adjustments.orientationSteps]);
+  }, [selectedImage, displayedCrop, displayedOrientation, provisionalPreviewSize]);
 
   const imageRenderSize = useImageRenderSize(imageContainerRef, croppedDimensions);
   const imageRenderSizeRef = useRef(imageRenderSize);
@@ -1169,7 +1175,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     }
   }, [isMasking, isAiEditing]);
 
-  const hasDisplayableImage = finalPreviewUrl || selectedImage?.thumbnailUrl;
+  const hasDisplayableImage = imageRenderSize.width > 0 && Boolean(finalPreviewUrl || selectedImage?.thumbnailUrl);
   const showSpinner = isLoading && !hasDisplayableImage;
 
   useLayoutEffect(() => {
@@ -2294,7 +2300,13 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
 
   const nativeDisplayEnabled = !BASIC_MODE && appSettings?.useWgpuRenderer !== false;
   const isWgpuActive = nativeDisplayEnabled && hasRenderedFirstFrame;
-  const hasRenderedAnyPreview = isWgpuActive || !!finalPreviewUrl;
+  const hasRenderedAnyPreview = isWgpuActive || Boolean(imageRenderSize.width && finalPreviewUrl);
+  const isCropViewVisible = isCropping && Boolean(uncroppedAdjustedPreviewUrl);
+  const showCropPreviewStatus =
+    isCropping && selectedImage.isReady && !imageLoadError &&
+    (cropPreviewFailed || isCropPreviewUpdating || isCropPreviewDecoding || !isCropViewVisible);
+  const isPreparingPreview =
+    !imageLoadError && !isWgpuActive && (!selectedImage.isReady || Boolean(provisionalPreviewSize));
 
   return (
     <div
@@ -2307,6 +2319,9 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       )}
     >
       {hasRenderedAnyPreview && <div className="hidden" data-bench-id="editor-first-frame" />}
+      {hasRenderedAnyPreview && !isPreparingPreview && (
+        <div className="hidden" data-bench-id="editor-developed-frame" />
+      )}
       <div
         className={clsx(
           'shrink-0 relative z-10',
@@ -2362,7 +2377,39 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
               isLoaderVisible ? 'opacity-100' : 'opacity-0 pointer-events-none',
             )}
           >
-            <Loader2 size={48} className="animate-spin text-status-info" />
+            <div className="flex items-center gap-2 text-xs text-text-secondary" role="status">
+              <Loader2 aria-hidden="true" size={16} className="animate-spin" />
+              {t('editor.openingImage')}
+            </div>
+          </div>
+        )}
+
+        {hasDisplayableImage && isPreparingPreview && !showCropPreviewStatus && (
+          <div
+            className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded border border-border-color bg-bg-secondary/90 px-3 py-1.5 text-xs text-text-secondary"
+            role="status"
+          >
+            {t('editor.preparingDevelopedPreview')}
+          </div>
+        )}
+
+        {showCropPreviewStatus && (
+          <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded border border-border-color bg-bg-secondary/90 px-3 py-1.5 text-xs text-text-secondary">
+            <span role="status">
+              {t(cropPreviewFailed ? 'editor.crop.previewUnavailable' : 'editor.crop.preparingPreview')}
+            </span>
+            {cropPreviewFailed && (
+              <button
+                className="ui-button ui-button--secondary ui-button--sm pointer-events-auto"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setEditor((state) => ({ cropPreviewRetry: state.cropPreviewRetry + 1, cropPreviewFailed: false }));
+                }}
+                type="button"
+              >
+                {t('modals.hdr.retry')}
+              </button>
+            )}
           </div>
         )}
 
@@ -2385,7 +2432,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
 
         <ScreenSpacePreview
           finalPreviewUrl={finalPreviewUrl}
-          hidden={isCropping || isWgpuActive}
+          hidden={isCropViewVisible || isWgpuActive}
           imagePath={selectedImage.path}
           interactivePatch={interactivePatch ?? null}
           isMaxZoom={isMaxZoom}

@@ -3,6 +3,7 @@
 //! Encodes through libwebp straight into the output file and rewrites the ICC
 //! chunk with a fixed copy buffer, honouring cancellation throughout.
 
+#[cfg(test)]
 use crate::color_management::srgb_v4_profile;
 use image::DynamicImage;
 use std::fs;
@@ -337,7 +338,7 @@ pub(super) fn encode_streaming_webp<F>(
     width: u32,
     height: u32,
     jpeg_quality: u8,
-    embed_color_profile: bool,
+    icc_profile: Option<&[u8]>,
     has_alpha: bool,
     cancellation_token: &AtomicBool,
     render_rows: F,
@@ -422,7 +423,7 @@ where
     drop(band_buffer);
     ensure_export_not_cancelled(cancellation_token)?;
 
-    if embed_color_profile {
+    if let Some(icc_profile) = icc_profile {
         let mut encoded_temporary = create_temporary_export(temp_anchor)?;
         run_webp_encode_to_file(
             &config,
@@ -440,7 +441,7 @@ where
         rewrite_webp_icc_bounded(
             encoded_temporary.as_file_mut(),
             output,
-            srgb_v4_profile(),
+            icc_profile,
             width,
             height,
             has_alpha,
@@ -754,11 +755,28 @@ pub(super) fn save_webp_with_bounded_output(
     )
 }
 
+#[cfg(test)]
 pub(super) fn save_webp_with_bounded_output_with_profile(
     image: &DynamicImage,
     output_path: &Path,
     jpeg_quality: u8,
     embed_color_profile: bool,
+    cancellation_token: &AtomicBool,
+) -> Result<(), String> {
+    save_webp_with_bounded_output_with_icc(
+        image,
+        output_path,
+        jpeg_quality,
+        embed_color_profile.then(srgb_v4_profile),
+        cancellation_token,
+    )
+}
+
+pub(super) fn save_webp_with_bounded_output_with_icc(
+    image: &DynamicImage,
+    output_path: &Path,
+    jpeg_quality: u8,
+    icc_profile: Option<&[u8]>,
     cancellation_token: &AtomicBool,
 ) -> Result<(), String> {
     ensure_export_not_cancelled(cancellation_token)?;
@@ -775,12 +793,12 @@ pub(super) fn save_webp_with_bounded_output_with_profile(
         .map_err(|error| format!("Failed to flush encoded WebP output: {error}"))?;
     ensure_export_not_cancelled(cancellation_token)?;
 
-    let final_temporary = if embed_color_profile {
+    let final_temporary = if let Some(icc_profile) = icc_profile {
         let mut rewritten_temporary = create_temporary_export(output_path)?;
         rewrite_webp_icc_bounded(
             encoded_temporary.as_file_mut(),
             rewritten_temporary.as_file_mut(),
-            srgb_v4_profile(),
+            icc_profile,
             image.width(),
             image.height(),
             image.color().has_alpha(),

@@ -2,7 +2,6 @@
 //!
 //! Writes strips as rows arrive and attaches the EXIF/GPS metadata directories.
 
-use crate::color_management::srgb_v4_profile;
 use little_exif::endian::Endian as ExifEndian;
 use little_exif::ifd::ExifTagGroup;
 use little_exif::metadata::Metadata as ExifMetadata;
@@ -103,7 +102,7 @@ pub(super) fn encode_streaming_tiff<F>(
     width: u32,
     height: u32,
     bit_depth: u8,
-    embed_color_profile: bool,
+    icc_profile: Option<&[u8]>,
     export_metadata: Option<&ExifMetadata>,
     render_rows: F,
 ) -> Result<(), String>
@@ -115,7 +114,7 @@ where
             output,
             width,
             height,
-            embed_color_profile,
+            icc_profile,
             export_metadata,
             |sample| u16::from(sample) * 257,
             render_rows,
@@ -125,7 +124,7 @@ where
             output,
             width,
             height,
-            embed_color_profile,
+            icc_profile,
             export_metadata,
             |sample| sample,
             render_rows,
@@ -205,7 +204,7 @@ fn encode_streaming_tiff_typed<C, F>(
     output: &mut fs::File,
     width: u32,
     height: u32,
-    embed_color_profile: bool,
+    icc_profile: Option<&[u8]>,
     export_metadata: Option<&ExifMetadata>,
     to_sample: fn(u8) -> C::Inner,
     render_rows: F,
@@ -290,10 +289,10 @@ where
             .write_tag(TiffTag::GpsDirectory, gps_directory.offset)
             .map_err(|error| format!("Failed to link TIFF GPS metadata: {error}"))?;
     }
-    if embed_color_profile {
+    if let Some(icc_profile) = icc_profile {
         image
             .encoder()
-            .write_tag(TiffTag::IccProfile, srgb_v4_profile())
+            .write_tag(TiffTag::IccProfile, icc_profile)
             .map_err(|error| format!("Failed to attach TIFF ICC profile: {error}"))?;
     }
     image

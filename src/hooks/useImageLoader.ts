@@ -17,12 +17,13 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
   const histogram = useEditorStore((s) => s.histogram);
   const waveform = useEditorStore((s) => s.waveform);
   const finalPreviewUrl = useEditorStore((s) => s.finalPreviewUrl);
-  const uncroppedAdjustedPreviewUrl = useEditorStore((s) => s.uncroppedAdjustedPreviewUrl);
+  const provisionalPreviewSize = useEditorStore((s) => s.provisionalPreviewSize);
   const originalSize = useEditorStore((s) => s.originalSize);
   const previewSize = useEditorStore((s) => s.previewSize);
   const hasRenderedFirstFrame = useEditorStore((s) => s.hasRenderedFirstFrame);
   const imageLoadRevision = useEditorStore((s) => s.imageLoadRevision);
   const pendingProfileReload = useRef<string | null>(null);
+  const prefetchedForPath = useRef<string | null>(null);
 
   const setEditor = useEditorStore((s) => s.setEditor);
   const resetHistory = useEditorStore((s) => s.resetHistory);
@@ -31,6 +32,11 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
 
   const isWgpuActive =
     !BASIC_MODE && appSettings?.useWgpuRenderer !== false && selectedImage?.isReady && hasRenderedFirstFrame;
+
+  const readySnapshotPath = selectedImage?.isReady ? selectedImage.path : null;
+  useEffect(() => {
+    if (readySnapshotPath) void useEditorStore.getState().loadSnapshots(readySnapshotPath);
+  }, [imageLoadRevision, readySnapshotPath]);
 
   useLayoutEffect(() => {
     if (pendingProfileReload.current !== selectedImage?.path) pendingProfileReload.current = null;
@@ -61,17 +67,31 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
             path: selectedImage.path,
           });
           if (!isEffectActive || !buffer || buffer.byteLength === 0) return;
-          const currentState = useEditorStore.getState();
-          if (currentState.selectedImage?.path !== selectedImage.path || currentState.selectedImage?.isReady) {
-            return;
-          }
           const nextUrl = createImageObjectUrl(buffer, 'image/jpeg');
           if (!nextUrl) return;
-          const prevUrl = currentState.finalPreviewUrl;
-          provisionalPreviewUrl = nextUrl;
-          setEditor({ finalPreviewUrl: nextUrl });
-          if (prevUrl && prevUrl !== nextUrl) {
-            revokeImageObjectUrlLater(prevUrl);
+          const image = new Image();
+          try {
+            image.src = nextUrl;
+            await image.decode();
+            const current = useEditorStore.getState();
+            if (
+              !isEffectActive ||
+              current.selectedImage?.path !== selectedImage.path ||
+              current.imageLoadRevision !== imageLoadRevision ||
+              current.selectedImage.isReady ||
+              !image.naturalWidth ||
+              !image.naturalHeight
+            )
+              return;
+
+            provisionalPreviewUrl = nextUrl;
+            setEditor({
+              finalPreviewUrl: nextUrl,
+              provisionalPreviewSize: { width: image.naturalWidth, height: image.naturalHeight },
+            });
+            revokeImageObjectUrlLater(current.finalPreviewUrl);
+          } finally {
+            if (provisionalPreviewUrl !== nextUrl) revokeImageObjectUrlLater(nextUrl);
           }
         } catch {
           // Best-effort fast embedded preview; full RAW decode continues unaffected.
@@ -109,8 +129,7 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
               width,
               height,
             );
-            setEditor({ adjustments: loaded });
-            resetHistory(loaded);
+            resetHistory(loaded.crop || loaded.aspectRatio ? loaded : { ...loaded, aspectRatio: width / height });
           }
           setEditor({ originalSize: { width, height } });
 
@@ -152,26 +171,6 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
             return state;
           });
 
-          setEditor((state) => {
-            if (!state.adjustments.aspectRatio && !state.adjustments.crop) {
-              return {
-                adjustments: { ...state.adjustments, aspectRatio: loadImageResult.width / loadImageResult.height },
-              };
-            }
-            return state;
-          });
-
-          const list = useLibraryStore.getState().imageList;
-          const currentIndex = list.findIndex((item) => item.path === selectedImage.path);
-          if (currentIndex >= 0 && !isProfileReload) {
-            const neighborPaths = [currentIndex + 1, currentIndex + 2, currentIndex - 1]
-              .filter((idx) => idx >= 0 && idx < list.length)
-              .map((idx) => list[idx].path)
-              .filter(Boolean);
-            if (neighborPaths.length > 0) {
-              invoke(Invokes.PrefetchNeighborImages, { paths: neighborPaths }).catch(() => {});
-            }
-          }
         } catch (err) {
           if (isEffectActive) {
             console.error('Failed to load image:', err);
@@ -188,7 +187,7 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
       };
 
       useEditorStore.getState().patchesSentToBackend.clear();
-      if (!isProfileReload) void loadProvisionalPreview();
+      if (!isProfileReload && !useEditorStore.getState().finalPreviewUrl) void loadProvisionalPreview();
       void loadFullImageData();
 
       return () => {
@@ -209,14 +208,24 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
     setLibrary,
   ]);
 
+  const developedPreviewReady = isWgpuActive || Boolean(finalPreviewUrl && !provisionalPreviewSize);
   useEffect(() => {
-    if (selectedImage?.path && selectedImage.isReady && (finalPreviewUrl || isWgpuActive)) {
+    if (!readySnapshotPath || !developedPreviewReady || prefetchedForPath.current === readySnapshotPath) return;
+    prefetchedForPath.current = readySnapshotPath;
+    const list = useLibraryStore.getState().imageList;
+    const index = list.findIndex((item) => item.path === readySnapshotPath);
+    if (index < 0) return;
+    const paths = [list[index + 1], list[index + 2], list[index - 1]].flatMap((item) => (item ? [item.path] : []));
+    if (paths.length) void invoke(Invokes.PrefetchNeighborImages, { paths }).catch(() => {});
+  }, [developedPreviewReady, readySnapshotPath]);
+
+  useEffect(() => {
+    if (selectedImage?.path && selectedImage.isReady && developedPreviewReady) {
       cachedEditStateRef.current = {
         adjustments,
         histogram,
         waveform,
         finalPreviewUrl,
-        uncroppedPreviewUrl: uncroppedAdjustedPreviewUrl,
         selectedImage,
         originalSize,
         previewSize,
@@ -230,10 +239,9 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
     histogram,
     waveform,
     finalPreviewUrl,
-    uncroppedAdjustedPreviewUrl,
     originalSize,
     previewSize,
-    isWgpuActive,
+    developedPreviewReady,
     cachedEditStateRef,
   ]);
 }

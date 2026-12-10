@@ -668,6 +668,40 @@ impl<'a> CompositeGeometryRows<'a> {
         }
     }
 
+    /// Samples linear RGB in the displayed crop, excluding transparent edge pixels.
+    pub fn sample_white_balance_rgb(&self, x: f32, y: f32, is_raw: bool) -> Option<[f64; 3]> {
+        let (width, height) = self.dimensions();
+        if width == 0 || height == 0 || !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
+            return None;
+        }
+        let cx = ((x * width as f32) as u32).min(width - 1);
+        let cy = ((y * height as f32) as u32).min(height - 1);
+        let context = self.context.sample_context();
+        let mut sum = [0.0; 3];
+        let mut count = 0;
+        for py in cy.saturating_sub(2)..(cy + 3).min(height) {
+            for px in cx.saturating_sub(2)..(cx + 3).min(width) {
+                let mut pixel = [0.0; 4];
+                self.sample_output_pixel(&context, self.crop.x + px, self.crop.y + py, &mut pixel);
+                if pixel[3] < 0.99 || pixel[..3].iter().any(|channel| !channel.is_finite()) {
+                    continue;
+                }
+                for (total, channel) in sum.iter_mut().zip(pixel) {
+                    let channel = f64::from(channel);
+                    *total += if is_raw {
+                        channel
+                    } else if channel < 0.04045 {
+                        channel / 12.92
+                    } else {
+                        ((channel + 0.055) / 1.055).powf(2.4)
+                    };
+                }
+                count += 1;
+            }
+        }
+        (count > 0).then(|| sum.map(|channel| channel / f64::from(count)))
+    }
+
     pub fn write_rgba16f_row(&self, y: u32, output: &mut [f16]) -> Result<(), String> {
         if y >= self.crop.height {
             return Err(format!(

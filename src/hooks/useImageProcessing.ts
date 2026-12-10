@@ -7,11 +7,14 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { Adjustments, COPYABLE_ADJUSTMENT_KEYS } from '../utils/adjustments';
 import { Invokes, Panel } from '../components/ui/AppProperties';
-import { debouncedSave } from './useEditorActions';
+import { applyEditsToPaths, debouncedSave } from './useEditorActions';
 import { globalImageCache } from '../utils/ImageLRUCache';
 import { parsePreviewResponse } from '../utils/previewProtocol';
-import { createImageObjectUrl } from '../utils/imageObjectUrl';
+import { createImageObjectUrl, revokeImageObjectUrl } from '../utils/imageObjectUrl';
 import { calculatePreviewTargetResolution, resolvePreviewRenderPlan } from '../utils/previewResolution';
+import { cropForTransfer } from '../utils/cropUtils';
+import { message } from '../components/ui/messageApi';
+import i18n from '../i18n';
 import { BASIC_MODE } from '../basic/runtime';
 import { createLatestOnlyAsyncQueue } from '../utils/latestOnlyAsyncQueue';
 
@@ -49,6 +52,7 @@ export function useImageProcessing(
   const adjustments = useEditorStore((state) => state.adjustments);
   const previewOverride = useEditorStore((state) => state.previewOverride);
   const cropEditBase = useEditorStore((state) => state.cropEditBase);
+  const cropPreviewRetry = useEditorStore((state) => state.cropPreviewRetry);
   const imageLoadRevision = useEditorStore((state) => state.imageLoadRevision);
   const isWaveformVisible = useEditorStore((state) => state.isWaveformVisible);
   const activeWaveformChannel = useEditorStore((state) => state.activeWaveformChannel);
@@ -72,6 +76,8 @@ export function useImageProcessing(
   const pendingApplyRef = useRef<PendingApplyRequest | null>(null);
   const currentOriginalResRef = useRef<number>(0);
   const originalPreviewJobIdRef = useRef(0);
+  const requestedUncroppedPreviewRef = useRef<string | null>(null);
+  const cropPreviewSessionRef = useRef(0);
   const lastViewportRequestKeyRef = useRef<string | null>(null);
   const dragIdleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeWaveformChannelRef = useRef(activeWaveformChannel);
@@ -355,7 +361,7 @@ export function useImageProcessing(
                   }
                 }, 250);
               }
-              return { finalPreviewUrl: url };
+              return { finalPreviewUrl: url, provisionalPreviewSize: null };
             });
 
             setEditor((state) => {
@@ -419,6 +425,18 @@ export function useImageProcessing(
     [selectedImage?.isReady, flushPipeline],
   );
 
+  const isCurrentCropPreview = useCallback((request: UncroppedPreviewRequest) => {
+    const editor = useEditorStore.getState();
+    const ui = useUIStore.getState();
+    return (
+      requestedUncroppedPreviewRef.current === request.key &&
+      editor.selectedImage?.path === request.path &&
+      editor.imageLoadRevision === request.revision &&
+      ui.activeView === 'editor' &&
+      ui.activeRightPanel === Panel.Crop
+    );
+  }, []);
+
   const uncroppedPreviewQueue = useMemo(
     () =>
       createLatestOnlyAsyncQueue<UncroppedPreviewRequest, ArrayBuffer>({
@@ -430,41 +448,76 @@ export function useImageProcessing(
         getKey: (request) => request.key,
         onBusyChange: (busy) => setEditor({ isCropPreviewUpdating: busy }),
         onError: (error, request) => {
-          if (request.path === selectedImagePathRef.current) {
+          if (isCurrentCropPreview(request)) {
             console.error('Failed to generate uncropped preview:', error);
+            setEditor({ uncroppedAdjustedPreviewUrl: null, cropPreviewFailed: true });
           }
         },
         onResult: (buffer, request) => {
-          if (
-            request.path !== selectedImagePathRef.current ||
-            request.revision !== useEditorStore.getState().imageLoadRevision
-          ) return;
+          if (!isCurrentCropPreview(request)) return;
           const url = createImageObjectUrl(buffer, 'image/jpeg');
           if (!url) {
-            console.error('Failed to generate uncropped preview: native command returned no image data');
+            setEditor({ uncroppedAdjustedPreviewUrl: null, cropPreviewFailed: true });
             return;
           }
-          setEditor({ uncroppedAdjustedPreviewUrl: url });
+          // Keep the developed image visible until the crop bitmap can be drawn.
+          const image = new Image();
+          setEditor({ isCropPreviewDecoding: true });
+          image.src = url;
+          void image.decode().then(
+            () => {
+              if (isCurrentCropPreview(request)) {
+                setEditor({ uncroppedAdjustedPreviewUrl: url, isCropPreviewDecoding: false, cropPreviewFailed: false });
+              } else {
+                revokeImageObjectUrl(url);
+              }
+            },
+            () => {
+              revokeImageObjectUrl(url);
+              if (isCurrentCropPreview(request)) {
+                setEditor({ uncroppedAdjustedPreviewUrl: null, isCropPreviewDecoding: false, cropPreviewFailed: true });
+              }
+            },
+          );
         },
       }),
-    [setEditor],
+    [isCurrentCropPreview, setEditor],
   );
 
   // React Strict Mode replays effect cleanup in development without recreating
   // this memoized queue. A permanent dispose here leaves crop preview submits
   // inert and produces a stable white workspace after switching to Crop.
-  useEffect(() => () => uncroppedPreviewQueue.cancel(), [uncroppedPreviewQueue]);
+  useEffect(
+    () => () => {
+      requestedUncroppedPreviewRef.current = null;
+      cropPreviewSessionRef.current += 1;
+      uncroppedPreviewQueue.cancel();
+    },
+    [uncroppedPreviewQueue],
+  );
 
   const generateUncroppedPreview = useCallback(() => {
     const currentPath = selectedImage?.path;
     if (!selectedImage?.isReady || selectedImage.isNativeReady === false || !currentPath) return;
+    const key = `${currentPath}:${imageLoadRevision}:${cropPreviewSessionRef.current}:${cropPreviewRetry}:${uncroppedPreviewKey}`;
+    requestedUncroppedPreviewRef.current = key;
+    setEditor({ cropPreviewFailed: false, isCropPreviewDecoding: false });
     uncroppedPreviewQueue.submit({
       adjustments: uncroppedPreviewAdjustmentsRef.current,
-      key: `${currentPath}:${imageLoadRevision}:${uncroppedPreviewKey}`,
+      key,
       path: currentPath,
       revision: imageLoadRevision,
     });
-  }, [imageLoadRevision, selectedImage?.isNativeReady, selectedImage?.isReady, selectedImage?.path, uncroppedPreviewKey, uncroppedPreviewQueue]);
+  }, [
+    cropPreviewRetry,
+    imageLoadRevision,
+    selectedImage?.isNativeReady,
+    selectedImage?.isReady,
+    selectedImage?.path,
+    setEditor,
+    uncroppedPreviewKey,
+    uncroppedPreviewQueue,
+  ]);
 
   const calculateTargetRes = useCallback(() => {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
@@ -546,8 +599,15 @@ export function useImageProcessing(
     if (activeView === 'editor' && activeRightPanel === Panel.Crop && selectedImage?.isReady) {
       generateUncroppedPreview();
     } else {
+      requestedUncroppedPreviewRef.current = null;
+      cropPreviewSessionRef.current += 1;
       uncroppedPreviewQueue.cancel();
-      setEditor({ uncroppedAdjustedPreviewUrl: null, isCropPreviewUpdating: false });
+      setEditor({
+        uncroppedAdjustedPreviewUrl: null,
+        isCropPreviewUpdating: false,
+        isCropPreviewDecoding: false,
+        cropPreviewFailed: false,
+      });
     }
   }, [
     activeView,
@@ -620,7 +680,14 @@ export function useImageProcessing(
 
         applyAdjustments(renderAdjustments, false, targetRes);
 
-        if (previewOverride || useEditorStore.getState().cropEditBase) return;
+        const editor = useEditorStore.getState();
+        if (previewOverride || editor.cropEditBase) return;
+        const previous = prevAdjustmentsRef.current;
+        if (previous?.path === selectedImage.path && previous.adjustments === adjustments) return;
+        if (previous?.path !== selectedImage.path && editor.history[0] === adjustments) {
+          prevAdjustmentsRef.current = { path: selectedImage.path, adjustments };
+          return;
+        }
 
         debouncedSave(selectedImage.path, adjustments);
 
@@ -638,9 +705,24 @@ export function useImageProcessing(
               }
             }
             if (Object.keys(delta).length > 0) {
+              if (
+                (delta.orientationSteps !== undefined || delta.aspectRatio !== undefined) &&
+                includedKeys.includes('crop') &&
+                adjustments.crop
+              ) {
+                delta.crop = adjustments.crop;
+              }
+              if (delta.crop) {
+                delta.crop = cropForTransfer(
+                  delta.crop,
+                  selectedImage.width,
+                  selectedImage.height,
+                  adjustments.orientationSteps ?? 0,
+                );
+              }
               otherPaths.forEach((p) => globalImageCache.delete(p));
-              invoke(Invokes.ApplyAdjustmentsToPaths, { paths: otherPaths, adjustments: delta }).catch((err) => {
-                console.error('Failed to apply adjustments to multi-selection:', err);
+              applyEditsToPaths(otherPaths, delta).catch((err) => {
+                message.error(i18n.t('editor.crop.transferFailed', { error: String(err) }));
               });
             }
           }

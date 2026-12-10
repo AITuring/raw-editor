@@ -257,6 +257,7 @@ pub(super) fn encode_image_stack_file(
             export_settings.keep_metadata,
             export_settings.strip_gps,
             export_settings.metadata_overrides.as_ref(),
+            true,
         )?
     };
 
@@ -281,6 +282,7 @@ pub(super) fn encode_image_stack_file(
             export_settings.keep_metadata,
             export_settings.strip_gps,
             export_settings.metadata_overrides.as_ref(),
+            true,
         )?;
         // The Coverage_Mask travels as alpha; the colour samples are the same
         // either way (需求 10.6).

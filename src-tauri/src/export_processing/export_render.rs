@@ -41,10 +41,11 @@ use std::sync::atomic::AtomicBool;
 
 #[cfg(not(target_os = "android"))]
 use super::preserve_existing_export_permissions;
+use super::streaming_encoders::encode_streaming_jpeg_with_icc;
 use super::{
     ExportSettings, apply_export_resize_and_watermark, calculate_resize_target,
-    create_temporary_export, encode_streaming_jpeg, encode_streaming_png, encode_streaming_tiff,
-    encode_streaming_webp, ensure_export_not_cancelled, transform_streaming_rgba_rows,
+    create_temporary_export, encode_streaming_png, encode_streaming_tiff, encode_streaming_webp,
+    ensure_export_not_cancelled, transform_streaming_rgba_rows,
 };
 
 pub(super) enum PreparedExportSource<'a> {
@@ -326,7 +327,7 @@ pub(super) fn encode_streaming_rgba_rows<F>(
     output_format: &str,
     jpeg_quality: u8,
     bit_depth: u8,
-    embed_color_profile: bool,
+    icc_profile: Option<&[u8]>,
     export_metadata: StreamingExportMetadata<'_>,
     render_rows: F,
 ) -> Result<(), String>
@@ -339,12 +340,12 @@ where
                 StreamingExportMetadata::ExifTiffPayload(payload) => Some(payload),
                 _ => None,
             };
-            encode_streaming_jpeg(
+            encode_streaming_jpeg_with_icc(
                 output,
                 width,
                 height,
                 jpeg_quality,
-                embed_color_profile,
+                icc_profile,
                 exif,
                 render_rows,
             )
@@ -359,7 +360,7 @@ where
                 width,
                 height,
                 bit_depth,
-                embed_color_profile,
+                icc_profile,
                 exif,
                 render_rows,
             )
@@ -374,7 +375,7 @@ where
                 width,
                 height,
                 bit_depth,
-                embed_color_profile,
+                icc_profile,
                 metadata,
                 render_rows,
             )
@@ -416,6 +417,7 @@ pub(super) fn process_and_save_streaming_export(
         .unwrap_or((source_width, source_height));
     let is_tiff_output = matches!(output_format.to_ascii_lowercase().as_str(), "tif" | "tiff");
     let is_webp_output = output_format.eq_ignore_ascii_case("webp");
+    let target_space = export_settings.output_color_space(output_format);
     let export_exif = if is_tiff_output || is_webp_output {
         None
     } else {
@@ -425,6 +427,7 @@ pub(super) fn process_and_save_streaming_export(
             export_settings.keep_metadata,
             export_settings.strip_gps,
             export_settings.metadata_overrides.as_ref(),
+            target_space == OutputColorSpace::Srgb,
         )?
     };
     let export_tiff_metadata = if is_tiff_output {
@@ -433,6 +436,7 @@ pub(super) fn process_and_save_streaming_export(
             export_settings.keep_metadata,
             export_settings.strip_gps,
             export_settings.metadata_overrides.as_ref(),
+            target_space == OutputColorSpace::Srgb,
         )?
     } else {
         None
@@ -451,10 +455,24 @@ pub(super) fn process_and_save_streaming_export(
     let lut = prepared.lut.clone();
     let unique_hash = prepared.unique_hash;
     let output_may_have_alpha = prepared.output_may_have_alpha;
+    let icc_profile =
+        if export_settings.embed_color_profile || target_space != OutputColorSpace::Srgb {
+            Some(target_space.icc_profile()?)
+        } else {
+            None
+        };
     let stream_gpu_rows = |encoder_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
+        let mut converted_row = Vec::new();
         let mut checked_encoder_sink = |row: &[u8]| -> Result<(), String> {
             ensure_export_not_cancelled(cancellation_token)?;
-            encoder_sink(row)
+            if target_space != OutputColorSpace::Srgb {
+                converted_row.clear();
+                converted_row.extend_from_slice(row);
+                convert_rgba8_srgb_to_output_space(&mut converted_row, target_space)?;
+                encoder_sink(&converted_row)
+            } else {
+                encoder_sink(row)
+            }
         };
         transform_streaming_rgba_rows(
             source_width,
@@ -464,22 +482,9 @@ pub(super) fn process_and_save_streaming_export(
             export_settings.watermark.as_ref(),
             &mut checked_encoder_sink,
             |transform_sink| {
-                let target_space = export_settings
-                    .color_space
-                    .as_deref()
-                    .map(OutputColorSpace::from_str_lossy)
-                    .unwrap_or_default();
-                let mut converted_row = Vec::new();
                 let mut checked_sink = |row: &[u8]| -> Result<(), String> {
                     ensure_export_not_cancelled(cancellation_token)?;
-                    if target_space != OutputColorSpace::Srgb {
-                        converted_row.clear();
-                        converted_row.extend_from_slice(row);
-                        convert_rgba8_srgb_to_output_space(&mut converted_row, target_space)?;
-                        transform_sink(&converted_row)
-                    } else {
-                        transform_sink(row)
-                    }
+                    transform_sink(row)
                 };
                 let rendered_dimensions = process_and_stream_rgba_rows(
                     context,
@@ -512,7 +517,7 @@ pub(super) fn process_and_save_streaming_export(
             target_width,
             target_height,
             export_settings.jpeg_quality,
-            export_settings.embed_color_profile,
+            icc_profile,
             output_may_have_alpha,
             cancellation_token,
             stream_gpu_rows,
@@ -525,7 +530,7 @@ pub(super) fn process_and_save_streaming_export(
             output_format,
             export_settings.jpeg_quality,
             export_settings.bit_depth,
-            export_settings.embed_color_profile,
+            icc_profile,
             streaming_metadata,
             stream_gpu_rows,
         )?;
