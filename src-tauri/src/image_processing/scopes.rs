@@ -1,7 +1,7 @@
 //! Histogram and waveform scopes.
 //!
-//! Per-channel histograms with smoothing and range normalisation, and the
-//! waveform/parade data the editor scopes display.
+//! RGB and luma distributions at output levels, and the waveform/parade data
+//! the editor scopes display.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -19,150 +19,158 @@ pub struct HistogramData {
 }
 
 pub fn calculate_histogram_from_image(image: &DynamicImage) -> Result<HistogramData, String> {
-    let init_hist = || ([0u32; 256], [0u32; 256], [0u32; 256], [0u32; 256]);
+    let rgb = |pixel: &[u8]| Some([pixel[0], pixel[1], pixel[2]]);
+    // An uncovered crop pixel does not contribute any samples, regardless of
+    // the color stored in its RGB channels.
+    let rgba = |pixel: &[u8]| (pixel[3] != 0).then(|| [pixel[0], pixel[1], pixel[2]]);
+    let rgb_float = |pixel: &[f32]| {
+        [pixel[0], pixel[1], pixel[2]].map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8)
+    };
+    let to_u8 = |value: u16| ((u32::from(value) + 128) / 257) as u8;
 
-    let reduce_hist = |mut a: ([u32; 256], [u32; 256], [u32; 256], [u32; 256]),
-                       b: ([u32; 256], [u32; 256], [u32; 256], [u32; 256])| {
-        for i in 0..256 {
-            a.0[i] += b.0[i];
-            a.1[i] += b.1[i];
-            a.2[i] += b.2[i];
-            a.3[i] += b.3[i];
+    let [red, green, blue, luma] = match image {
+        DynamicImage::ImageRgb8(image) => histogram_counts::<3, _>(image.as_raw(), rgb),
+        DynamicImage::ImageRgba8(image) => histogram_counts::<4, _>(image.as_raw(), rgba),
+        DynamicImage::ImageRgb32F(image) => {
+            histogram_counts::<3, _>(image.as_raw(), |pixel| Some(rgb_float(pixel)))
         }
-        a
+        DynamicImage::ImageRgba32F(image) => histogram_counts::<4, _>(image.as_raw(), |pixel| {
+            (pixel[3] > 0.0).then(|| rgb_float(pixel))
+        }),
+        DynamicImage::ImageRgba16(image) => histogram_counts::<4, _>(image.as_raw(), |pixel| {
+            (pixel[3] != 0).then(|| [pixel[0], pixel[1], pixel[2]].map(to_u8))
+        }),
+        DynamicImage::ImageLumaA16(image) => histogram_counts::<2, _>(image.as_raw(), |pixel| {
+            (pixel[1] != 0).then(|| [to_u8(pixel[0]); 3])
+        }),
+        _ => histogram_counts::<4, _>(image.to_rgba8().as_raw(), rgba),
     };
 
-    let (r_c, g_c, b_c, l_c) = match image {
-        DynamicImage::ImageRgb32F(f32_img) => {
-            let raw = f32_img.as_raw();
-            raw.par_chunks(30_000)
-                .fold(init_hist, |mut acc, chunk| {
-                    for pixel in chunk.chunks_exact(3).step_by(2) {
-                        let r = (pixel[0].clamp(0.0, 1.0) * 255.0) as usize;
-                        let g = (pixel[1].clamp(0.0, 1.0) * 255.0) as usize;
-                        let b = (pixel[2].clamp(0.0, 1.0) * 255.0) as usize;
-
-                        acc.0[r] += 1;
-                        acc.1[g] += 1;
-                        acc.2[b] += 1;
-
-                        let luma = (r * 218 + g * 732 + b * 74) >> 10;
-                        acc.3[luma.min(255)] += 1;
-                    }
-                    acc
-                })
-                .reduce(init_hist, reduce_hist)
-        }
-        _ => {
-            let rgb = image.to_rgb8();
-            let raw = rgb.as_raw();
-            raw.par_chunks(30_000)
-                .fold(init_hist, |mut acc, chunk| {
-                    for pixel in chunk.chunks_exact(3).step_by(2) {
-                        let r = pixel[0] as usize;
-                        let g = pixel[1] as usize;
-                        let b = pixel[2] as usize;
-
-                        acc.0[r] += 1;
-                        acc.1[g] += 1;
-                        acc.2[b] += 1;
-
-                        let luma = (r * 218 + g * 732 + b * 74) >> 10;
-                        acc.3[luma.min(255)] += 1;
-                    }
-                    acc
-                })
-                .reduce(init_hist, reduce_hist)
-        }
+    // Keep relative RGB heights and leave empty bins at zero, including the
+    // clipping endpoints. The tone curve displays luma on its own scale.
+    let rgb_peak = red
+        .iter()
+        .chain(&green)
+        .chain(&blue)
+        .copied()
+        .max()
+        .unwrap_or(0);
+    let luma_peak = luma.iter().copied().max().unwrap_or(0);
+    let normalize = |bins: [u32; 256], peak: u32| {
+        bins.into_iter()
+            .map(|count| count as f32 / peak.max(1) as f32)
+            .collect()
     };
-
-    let mut red: Vec<f32> = r_c.into_iter().map(|c| c as f32).collect();
-    let mut green: Vec<f32> = g_c.into_iter().map(|c| c as f32).collect();
-    let mut blue: Vec<f32> = b_c.into_iter().map(|c| c as f32).collect();
-    let mut luma: Vec<f32> = l_c.into_iter().map(|c| c as f32).collect();
-
-    let smoothing_sigma = 2.0;
-    apply_gaussian_smoothing(&mut red, smoothing_sigma);
-    apply_gaussian_smoothing(&mut green, smoothing_sigma);
-    apply_gaussian_smoothing(&mut blue, smoothing_sigma);
-    apply_gaussian_smoothing(&mut luma, smoothing_sigma);
-
-    normalize_histogram_range(&mut red, 0.99);
-    normalize_histogram_range(&mut green, 0.99);
-    normalize_histogram_range(&mut blue, 0.99);
-    normalize_histogram_range(&mut luma, 0.99);
 
     Ok(HistogramData {
-        red,
-        green,
-        blue,
-        luma,
+        red: normalize(red, rgb_peak),
+        green: normalize(green, rgb_peak),
+        blue: normalize(blue, rgb_peak),
+        luma: normalize(luma, luma_peak),
     })
 }
 
-pub(super) fn apply_gaussian_smoothing(histogram: &mut [f32], sigma: f32) {
-    if sigma <= 0.0 {
-        return;
-    }
-
-    let kernel_radius = (sigma * 3.0).ceil() as usize;
-    if kernel_radius == 0 || kernel_radius >= histogram.len() {
-        return;
-    }
-
-    let kernel_size = 2 * kernel_radius + 1;
-    let mut kernel = vec![0.0; kernel_size];
-    let mut kernel_sum = 0.0;
-
-    let two_sigma_sq = 2.0 * sigma * sigma;
-    for (i, kernel_val) in kernel.iter_mut().enumerate() {
-        let x = (i as i32 - kernel_radius as i32) as f32;
-        let val = (-x * x / two_sigma_sq).exp();
-        *kernel_val = val;
-        kernel_sum += val;
-    }
-
-    if kernel_sum > 0.0 {
-        for val in &mut kernel {
-            *val /= kernel_sum;
-        }
-    }
-
-    let original = histogram.to_owned();
-    let len = histogram.len();
-
-    for (i, hist_val) in histogram.iter_mut().enumerate() {
-        let mut smoothed_val = 0.0;
-        for (k, &kernel_val) in kernel.iter().enumerate() {
-            let offset = k as i32 - kernel_radius as i32;
-            let sample_index = i as i32 + offset;
-            let clamped_index = sample_index.clamp(0, len as i32 - 1) as usize;
-            smoothed_val += original[clamped_index] * kernel_val;
-        }
-        *hist_val = smoothed_val;
-    }
+fn histogram_counts<const CHANNELS: usize, T: Sync>(
+    raw: &[T],
+    sample: impl Fn(&[T]) -> Option<[u8; 3]> + Sync,
+) -> [[u32; 256]; 4] {
+    raw.par_chunks(CHANNELS * 4096)
+        .fold(
+            || [[0; 256]; 4],
+            |mut counts, chunk| {
+                let [red, green, blue, luma] = &mut counts;
+                for pixel in chunk.chunks_exact(CHANNELS).filter_map(&sample) {
+                    let [r, g, b] = pixel.map(usize::from);
+                    red[r] += 1;
+                    green[g] += 1;
+                    blue[b] += 1;
+                    luma[(r * 218 + g * 732 + b * 74) >> 10] += 1;
+                }
+                counts
+            },
+        )
+        .reduce(
+            || [[0; 256]; 4],
+            |mut a, b| {
+                for (a, b) in a.iter_mut().flatten().zip(b.into_iter().flatten()) {
+                    *a += b;
+                }
+                a
+            },
+        )
 }
 
-pub(super) fn normalize_histogram_range(histogram: &mut [f32], percentile_clip: f32) {
-    if histogram.is_empty() {
-        return;
+#[cfg(test)]
+mod histogram_tests {
+    use super::*;
+    use image::{ImageBuffer, Rgb, Rgba};
+
+    #[test]
+    fn all_columns_contribute_to_one_rgb_scale() {
+        let image = ImageBuffer::<Rgb<u8>, _>::from_raw(
+            2,
+            2,
+            vec![128, 64, 32, 128, 96, 32, 128, 64, 32, 128, 32, 255],
+        )
+        .unwrap();
+
+        let histogram = calculate_histogram_from_image(&DynamicImage::ImageRgb8(image)).unwrap();
+
+        assert_eq!(histogram.red[128], 1.0);
+        assert_eq!(histogram.green[64], 0.5);
+        assert_eq!(histogram.green[96], 0.25);
+        assert_eq!(histogram.blue[32], 0.75);
+        assert_eq!(histogram.blue[254], 0.0);
+        assert_eq!(histogram.blue[255], 0.25);
     }
 
-    let mut sorted_data = histogram.to_owned();
-    sorted_data.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    #[test]
+    fn empty_crop_pixels_do_not_count_but_covered_black_does() {
+        let image = ImageBuffer::<Rgba<u8>, _>::from_raw(
+            4,
+            1,
+            vec![0, 0, 0, 0, 255, 128, 255, 0, 0, 0, 0, 255, 0, 64, 128, 1],
+        )
+        .unwrap();
 
-    let clip_index = ((sorted_data.len() - 1) as f32 * percentile_clip).round() as usize;
-    let max_val = sorted_data[clip_index.min(sorted_data.len() - 1)];
+        let histogram = calculate_histogram_from_image(&DynamicImage::ImageRgba8(image)).unwrap();
 
-    if max_val > 1e-6 {
-        let scale_factor = 1.0 / max_val;
-        for value in histogram.iter_mut() {
-            *value = (*value * scale_factor).min(1.0);
+        assert_eq!(histogram.red[0], 1.0);
+        assert_eq!(histogram.red[255], 0.0);
+        assert_eq!(histogram.green[0], 0.5);
+        assert_eq!(histogram.green[64], 0.5);
+        assert_eq!(histogram.green[128], 0.0);
+        assert_eq!(histogram.blue[128], 0.5);
+        assert_eq!(histogram.luma[0], 1.0);
+        assert_eq!(histogram.luma[1], 0.0);
+    }
+
+    #[test]
+    fn fully_transparent_image_has_no_histogram_samples() {
+        let image = DynamicImage::new_rgba8(1, 1);
+
+        let histogram = calculate_histogram_from_image(&image).unwrap();
+
+        for bins in [
+            histogram.red,
+            histogram.green,
+            histogram.blue,
+            histogram.luma,
+        ] {
+            assert_eq!(bins, vec![0.0; 256]);
         }
-    } else {
-        for value in histogram.iter_mut() {
-            *value = 0.0;
-        }
+    }
+
+    #[test]
+    fn float_levels_are_rounded_and_clamped_to_output_bins() {
+        let image = ImageBuffer::<Rgb<f32>, _>::from_pixel(1, 1, Rgb([0.5, 1.1, -0.1]));
+
+        let histogram = calculate_histogram_from_image(&DynamicImage::ImageRgb32F(image)).unwrap();
+
+        assert_eq!(histogram.red[127], 0.0);
+        assert_eq!(histogram.red[128], 1.0);
+        assert_eq!(histogram.green[255], 1.0);
+        assert_eq!(histogram.blue[0], 1.0);
     }
 }
 

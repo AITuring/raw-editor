@@ -1,14 +1,14 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useId, useMemo } from 'react';
 import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
 import { AlertOctagon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { WaveformData } from '../../ui/AppProperties';
+import type { HistogramData, WaveformData } from '../../ui/AppProperties';
 import { DisplayMode } from '../../../utils/adjustments';
 import type { ClippingWarning, ClippingWarnings } from '../../../utils/adjustments/clippingWarnings';
 
 interface WaveformProps {
   waveformData: WaveformData | null;
-  histogram?: any;
+  histogram?: HistogramData | null;
   displayMode: string;
   setDisplayMode: (mode: string) => void;
   histogramOnly?: boolean;
@@ -57,34 +57,33 @@ const modeButtons = [
 
 const HISTOGRAM_WIDTH = 256;
 const HISTOGRAM_HEIGHT = 96;
-const HISTOGRAM_TOP = 5;
-const HISTOGRAM_BASELINE = 92;
+const HISTOGRAM_TOP = 6;
+const HISTOGRAM_BASELINE = 95;
 
-const HistogramView = ({ histogram, label }: { histogram: any; label: string }) => {
-  if (!histogram || !histogram.red || !histogram.green || !histogram.blue) return null;
+const histogramChannels = ['red', 'green', 'blue'] as const;
 
-  const getPath = (data: number[], closePath: boolean) => {
-    const values = Array.isArray(data) ? data : [];
-    if (values.length === 0) return '';
+function getHistogramPath(values: number[]) {
+  if (values.length < 2) return '';
 
-    const points = values
-      .map((value, index) => {
-        const normalizedX = values.length === 1 ? 0 : index / (values.length - 1);
-        const normalizedValue = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
-        const x = normalizedX * HISTOGRAM_WIDTH;
-        const y = HISTOGRAM_BASELINE - normalizedValue * (HISTOGRAM_BASELINE - HISTOGRAM_TOP);
-        return `${x.toFixed(2)},${y.toFixed(2)}`;
-      })
-      .join(' L');
+  const points = values.map((value, index) => {
+    const x = (index / (values.length - 1)) * HISTOGRAM_WIDTH;
+    const height = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+    const y = HISTOGRAM_BASELINE - height * (HISTOGRAM_BASELINE - HISTOGRAM_TOP);
+    return `${x.toFixed(2)},${y.toFixed(2)}`;
+  });
 
-    return closePath ? `M0,${HISTOGRAM_BASELINE} L${points} L${HISTOGRAM_WIDTH},${HISTOGRAM_BASELINE} Z` : `M${points}`;
-  };
+  return `M0,${HISTOGRAM_BASELINE} L${points.join(' L')} L${HISTOGRAM_WIDTH},${HISTOGRAM_BASELINE} Z`;
+}
 
-  const channels = [
-    { key: 'red', color: '#ff4f58', data: histogram.red },
-    { key: 'green', color: '#42d474', data: histogram.green },
-    { key: 'blue', color: '#4f8cff', data: histogram.blue },
-  ];
+const HistogramView = ({ histogram, label }: { histogram: HistogramData; label: string }) => {
+  const id = useId();
+  const channels = useMemo(
+    () => histogramChannels.map((key) => ({ key, path: getHistogramPath(histogram[key]) })),
+    [histogram],
+  );
+
+  const path = (channel: (typeof histogramChannels)[number]) => `#${id}-${channel}`;
+  const clip = (channel: (typeof histogramChannels)[number]) => `url(#${id}-clip-${channel})`;
 
   return (
     <svg
@@ -94,11 +93,33 @@ const HistogramView = ({ histogram, label }: { histogram: any; label: string }) 
       role="img"
       viewBox={`0 0 ${HISTOGRAM_WIDTH} ${HISTOGRAM_HEIGHT}`}
     >
+      <defs>
+        {channels.map(({ key, path: data }) => (
+          <path key={key} id={`${id}-${key}`} d={data} />
+        ))}
+        {histogramChannels.map((key) => (
+          <clipPath key={key} id={`${id}-clip-${key}`}>
+            <use href={path(key)} />
+          </clipPath>
+        ))}
+      </defs>
       <g aria-hidden="true" className="histogram-grid">
         {[64, 128, 192].map((x) => (
-          <line key={`vertical-${x}`} x1={x} x2={x} y1={HISTOGRAM_TOP} y2={HISTOGRAM_BASELINE} />
+          <line key={x} x1={x} x2={x} y1="0" y2={HISTOGRAM_BASELINE} />
         ))}
-        <line x1="0" x2={HISTOGRAM_WIDTH} y1="48" y2="48" />
+      </g>
+      <g aria-hidden="true">
+        {histogramChannels.map((key) => (
+          <use key={key} className={`histogram-ribbon is-${key}`} href={path(key)} />
+        ))}
+        <use className="histogram-ribbon is-yellow" href={path('red')} clipPath={clip('green')} />
+        <use className="histogram-ribbon is-magenta" href={path('red')} clipPath={clip('blue')} />
+        <use className="histogram-ribbon is-cyan" href={path('green')} clipPath={clip('blue')} />
+        <g clipPath={clip('red')}>
+          <use className="histogram-ribbon is-neutral" href={path('green')} clipPath={clip('blue')} />
+        </g>
+      </g>
+      <g aria-hidden="true" className="histogram-grid">
         <line
           className="histogram-baseline"
           x1="0"
@@ -107,23 +128,6 @@ const HistogramView = ({ histogram, label }: { histogram: any; label: string }) 
           y2={HISTOGRAM_BASELINE}
         />
       </g>
-      {channels.map((ch) => {
-        if (!ch.data || ch.data.length === 0) return null;
-        return (
-          <g key={ch.key} className="histogram-channel">
-            <path d={getPath(ch.data, true)} fill={ch.color} fillOpacity={0.52} />
-            <path
-              d={getPath(ch.data, false)}
-              fill="none"
-              stroke={ch.color}
-              strokeOpacity={0.92}
-              strokeWidth={1.1}
-              strokeLinejoin="round"
-              vectorEffect="non-scaling-stroke"
-            />
-          </g>
-        );
-      })}
     </svg>
   );
 };
@@ -429,7 +433,7 @@ export default function Waveform({
   const isLightTheme = theme ? ['light', 'snow', 'arctic'].includes(theme) : false;
   const isHistogram = effectiveDisplayMode === DisplayMode.Histogram;
   const isVectorscope = effectiveDisplayMode === DisplayMode.Vectorscope;
-  const isReady = isHistogram ? !!(histogram && histogram.red) : !!waveformData;
+  const isReady = isHistogram ? !!histogram : !!waveformData;
   const hadDataOnMount = useRef(isReady);
   const width = waveformData?.width || 256;
   const height = waveformData?.height || 256;
@@ -485,8 +489,8 @@ export default function Waveform({
 
   return (
     <div
-      className={`relative w-full h-full overflow-hidden border ${
-        isHistogram ? 'histogram-surface' : 'bg-surface rounded-[2px] border-border-color'
+      className={`relative w-full h-full overflow-hidden ${
+        isHistogram ? 'histogram-surface' : 'bg-surface rounded-[2px] border border-border-color'
       }`}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
@@ -501,18 +505,13 @@ export default function Waveform({
       >
         <AnimatePresence initial={!hadDataOnMount.current} mode="sync">
           {isReady ? (
-            isHistogram ? (
+            isHistogram && histogram ? (
               <motion.div
                 key="waveform-histogram"
-                initial={{ opacity: 0, scaleY: 0 }}
-                animate={{ opacity: 1, scaleY: 1 }}
-                exit={{ opacity: 0, scaleY: 0 }}
-                transition={{
-                  duration: 0.18,
-                  ease: [0.22, 1, 0.36, 1],
-                  opacity: { duration: 0.15 },
-                }}
-                style={{ transformOrigin: 'bottom' }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
                 className="waveform-histogram-layer absolute z-10"
               >
                 <HistogramView histogram={histogram} label={histogramLabel} />
@@ -559,25 +558,21 @@ export default function Waveform({
         </AnimatePresence>
       </div>
 
-      {isHistogram && (
-        <div aria-hidden="true" className="histogram-tonal-axis">
-          <span>{t('adjustments.basic.shadows')}</span>
-          <span>{t('adjustments.color.grading.midtones')}</span>
-          <span>{t('adjustments.basic.highlights')}</span>
-        </div>
-      )}
-
       {isHistogram &&
         onToggleClipping &&
         (['shadows', 'highlights'] as const).map((side) => {
           const active = clippingWarnings[side];
+          const hasClipping = histogramChannels.some((channel) => {
+            const bins = histogram?.[channel];
+            return (bins?.at(side === 'shadows' ? 0 : -1) ?? 0) > 0;
+          });
           const name = side === 'shadows' ? t('adjustments.basic.shadows') : t('adjustments.basic.highlights');
           const label = `${name} · ${getClippingLabel(active)}`;
           return (
             <button
               aria-label={label}
               aria-pressed={active}
-              className={`histogram-clipping-toggle ${side === 'shadows' ? 'is-shadow' : 'is-highlight'} ${active ? 'is-active' : ''}`}
+              className={`histogram-clipping-toggle ${side === 'shadows' ? 'is-shadow' : 'is-highlight'}${active ? ' is-active' : ''}${hasClipping ? ' has-clipping' : ''}`}
               data-tooltip={label}
               key={side}
               onClick={() => onToggleClipping(side)}

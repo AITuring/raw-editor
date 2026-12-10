@@ -395,6 +395,13 @@ export interface UiVisibility {
   filmstrip: boolean;
 }
 
+export interface HistogramData {
+  red: number[];
+  green: number[];
+  blue: number[];
+  luma: number[];
+}
+
 export interface WaveformData {
   blue: string;
   green: string;

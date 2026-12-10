@@ -19,7 +19,8 @@ use std::sync::MutexGuard;
 use std::time::Instant;
 
 use super::{
-    GpuInputSource, GpuProcessor, GpuRenderOutput, RenderRequest, upload_source_to_texture_bounded,
+    GpuInputSource, GpuProcessor, GpuRenderOutput, RenderRequest, Roi,
+    upload_source_to_texture_bounded,
 };
 
 pub(super) type GpuProcessorGuard<'a> = MutexGuard<'a, Option<crate::GpuProcessorState>>;
@@ -389,6 +390,51 @@ pub fn reclaim_gpu_resources_after_export(context: &GpuContext, state: &AppState
     released_bytes
 }
 
+fn encode_analytics_readback(
+    device: &wgpu::Device,
+    encoder: &mut wgpu::CommandEncoder,
+    texture: &wgpu::Texture,
+    bounds: Roi,
+) -> (wgpu::Buffer, u32, u32) {
+    let unpadded_bytes_per_row = 4 * bounds.width;
+    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let padded_bytes_per_row = unpadded_bytes_per_row.div_ceil(align) * align;
+    let output_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Async Analytics Readback Buffer"),
+        size: u64::from(padded_bytes_per_row) * u64::from(bounds.height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: bounds.x,
+                y: bounds.y,
+                z: 0,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &output_buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_bytes_per_row),
+                rows_per_image: Some(bounds.height),
+            },
+        },
+        wgpu::Extent3d {
+            width: bounds.width,
+            height: bounds.height,
+            depth_or_array_layers: 1,
+        },
+    );
+
+    (output_buffer, padded_bytes_per_row, unpadded_bytes_per_row)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn process_and_get_dynamic_image_inner(
     context: &GpuContext,
@@ -436,76 +482,83 @@ pub(super) fn process_and_get_dynamic_image_inner(
     let processor = &processor_state.processor;
     let cache = cache_lock.as_ref().unwrap();
 
-    let skip_readback = output_to_display;
-
-    let render_output = if output_to_display {
-        GpuRenderOutput::NativeDisplay
-    } else {
-        GpuRenderOutput::CpuImage
+    let render_output = || {
+        if output_to_display {
+            GpuRenderOutput::NativeDisplay
+        } else {
+            GpuRenderOutput::CpuImage
+        }
     };
+    let mut async_readback = None;
+    let mut clean_pixels = None;
+
+    let global = &request.adjustments.global;
+    let has_display_overlay =
+        global.show_clipping != 0 || (global.hdr_mode == 1 && global.hdr_visualize_ranges != 0);
+    if analytics_config.is_some() && has_display_overlay {
+        let mut adjustments = request.adjustments;
+        adjustments.global.show_clipping = 0;
+        adjustments.global.hdr_visualize_ranges = 0;
+        let (pixels, width, height, x, y) = processor.run(
+            &cache.texture_view,
+            cache.width,
+            cache.height,
+            RenderRequest {
+                adjustments,
+                mask_layers: request.mask_layers,
+                lut: request.lut.clone(),
+                roi: request.roi,
+            },
+            render_output(),
+        )?;
+
+        if output_to_display {
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Clean Analytics Readback Encoder"),
+            });
+            async_readback = Some(encode_analytics_readback(
+                device,
+                &mut encoder,
+                &processor.working_texture,
+                Roi {
+                    x,
+                    y,
+                    width,
+                    height,
+                },
+            ));
+            // Copy the unmarked pixels before the display pass overwrites the working texture.
+            queue.submit(Some(encoder.finish()));
+        } else {
+            clean_pixels = Some(pixels);
+        }
+    }
+
     let (processed_pixels, out_w, out_h, out_x, out_y) = processor.run(
         &cache.texture_view,
         cache.width,
         cache.height,
         request,
-        render_output,
+        render_output(),
     )?;
 
-    let mut final_encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("Final Passes Encoder"),
-    });
-    let mut submit_final_encoder = false;
-
-    let mut async_readback_buffer: Option<wgpu::Buffer> = None;
-    let mut async_padded_bpr: u32 = 0;
-    let mut async_unpadded_bpr: u32 = 0;
-
-    if analytics_config.is_some() && skip_readback {
-        let unpadded_bytes_per_row = 4 * out_w;
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let padded_bytes_per_row = (unpadded_bytes_per_row + align - 1) & !(align - 1);
-        let output_buffer_size = (padded_bytes_per_row * out_h) as u64;
-
-        let output_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Async Analytics Readback Buffer"),
-            size: output_buffer_size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
+    if output_to_display {
+        let mut final_encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Final Passes Encoder"),
         });
-
-        final_encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &processor.working_texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
+        if analytics_config.is_some() && async_readback.is_none() {
+            async_readback = Some(encode_analytics_readback(
+                device,
+                &mut final_encoder,
+                &processor.working_texture,
+                Roi {
                     x: out_x,
                     y: out_y,
-                    z: 0,
+                    width: out_w,
+                    height: out_h,
                 },
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &output_buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded_bytes_per_row),
-                    rows_per_image: Some(out_h),
-                },
-            },
-            wgpu::Extent3d {
-                width: out_w,
-                height: out_h,
-                depth_or_array_layers: 1,
-            },
-        );
-
-        async_readback_buffer = Some(output_buffer);
-        async_padded_bpr = padded_bytes_per_row;
-        async_unpadded_bpr = unpadded_bytes_per_row;
-        submit_final_encoder = true;
-    }
-
-    if output_to_display {
+            ));
+        }
         final_encoder.copy_texture_to_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &processor.working_texture,
@@ -533,19 +586,13 @@ pub(super) fn process_and_get_dynamic_image_inner(
                 depth_or_array_layers: 1,
             },
         );
-        submit_final_encoder = true;
-    }
-
-    if submit_final_encoder {
         queue.submit(Some(final_encoder.finish()));
     }
 
     let mut immediate_analytics = None;
     if let Some(analytics) = analytics_config {
-        if let Some(buffer) = async_readback_buffer {
-            let output_buffer: wgpu::Buffer = buffer;
-            let padded_bytes_per_row: u32 = async_padded_bpr;
-            let unpadded_bytes_per_row: u32 = async_unpadded_bpr;
+        if let Some((output_buffer, padded_bytes_per_row, unpadded_bytes_per_row)) = async_readback
+        {
             let device_clone = context.device.clone();
 
             std::thread::spawn(move || {
@@ -641,7 +688,7 @@ pub(super) fn process_and_get_dynamic_image_inner(
         display.render(device, queue);
     }
 
-    if skip_readback {
+    if output_to_display {
         let duration = start_time.elapsed();
         let fps = 1.0 / duration.as_secs_f64();
         log::info!(
@@ -673,9 +720,16 @@ pub(super) fn process_and_get_dynamic_image_inner(
     let shared_image = Arc::new(DynamicImage::ImageRgba8(img_buf));
 
     if let Some(analytics) = immediate_analytics {
+        let image = if let Some(pixels) = clean_pixels {
+            let img_buf = ImageBuffer::from_raw(out_w, out_h, pixels)
+                .ok_or("Failed to create image buffer from clean GPU data")?;
+            Arc::new(DynamicImage::ImageRgba8(img_buf))
+        } else {
+            Arc::clone(&shared_image)
+        };
         let _ = analytics.sender.send(crate::AnalyticsJob {
             path: analytics.path,
-            image: Arc::clone(&shared_image),
+            image,
             compute_waveform: analytics.compute_waveform,
             active_waveform_channel: analytics.active_waveform_channel,
         });

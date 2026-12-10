@@ -4,6 +4,7 @@ import { Crosshair, RotateCcw, Copy, ClipboardPaste, Spline, Settings2 } from 'l
 import { useTranslation } from 'react-i18next';
 import { ActiveChannel, Adjustments, Coord, ParametricCurveSettings } from '../../utils/adjustments';
 import { Theme, OPTION_SEPARATOR } from '../ui/AppProperties';
+import type { HistogramData } from '../ui/AppProperties';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import { useEditorStore } from '../../store/useEditorStore';
 import Text from '../ui/Text';
@@ -23,7 +24,7 @@ import { getHistogramPath, getZeroHistogramPath } from './Curves/histogramPaths'
 let curveClipboard: Array<Coord> | null = null;
 let parametricClipboard: any = null;
 
-export interface ChannelConfig {
+interface ChannelConfig {
   [index: string]: ColorData;
   [ActiveChannel.Luma]: ColorData;
   [ActiveChannel.Red]: ColorData;
@@ -38,7 +39,7 @@ interface ColorData {
 
 interface CurveGraphProps {
   adjustments: Adjustments | any;
-  histogram: ChannelConfig | null;
+  histogram: HistogramData | null;
   isForMask?: boolean;
   setAdjustments(updater: (prev: any) => any): void;
   theme: string;

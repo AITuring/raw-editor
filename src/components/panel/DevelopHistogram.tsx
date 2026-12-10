@@ -47,11 +47,12 @@ export default function DevelopHistogram({ compact = false, showSampler = true }
   );
 
   const exif = selectedImage?.exif || {};
-  const iso = exif.PhotographicSensitivity || exif.ISOSpeed;
-  const lens = exif.LensModel || exif.LensSpecification || formatExifFocalLength(exif.FocalLength);
+  const iso = exif.PhotographicSensitivity || exif.ISOSpeed || exif.ISOSpeedRatings;
+  const lens = exif.LensModel || exif.LensSpecification;
+  const focalLength = formatExifFocalLength(exif.FocalLength);
   const captureDetails = [
     { id: 'iso', value: iso && `ISO ${iso}` },
-    { id: 'lens', value: lens },
+    { id: 'focal-length', value: focalLength || lens, title: lens || focalLength },
     { id: 'aperture', value: formatExifAperture(exif.FNumber) },
     { id: 'shutter', value: formatExposureTime(exif.ExposureTime) },
   ].filter(({ value }) => Boolean(value));
@@ -74,7 +75,7 @@ export default function DevelopHistogram({ compact = false, showSampler = true }
   }
 
   return (
-    <div className={`develop-histogram${compact ? ' is-compact' : ''}${pinnedColorSamplers.length > 0 ? ' has-samples' : ''}`}>
+    <div className={`develop-histogram${compact ? ' is-compact' : ''}`}>
       <div className="develop-histogram-graph">
         <Waveform
           displayMode={BASIC_MODE ? DisplayMode.Histogram : activeWaveformChannel || DisplayMode.Histogram}
@@ -101,15 +102,26 @@ export default function DevelopHistogram({ compact = false, showSampler = true }
           <span className="text-fuchsia-400">{'+4 EV'}</span>
         </div>
       )}
-      {!compact && captureDetails.length > 0 && (
-        <div className="develop-capture-strip">
-          {captureDetails.map(({ id, value }) => (
-            <span className="truncate" data-capture-detail={id} key={id} title={value}>
-              {value}
-            </span>
-          ))}
-        </div>
-      )}
+      <div className="develop-histogram-footer">
+        {!compact && captureDetails.length > 0 && (
+          <div className="develop-capture-strip">
+            {captureDetails.map(({ id, value, title }) => (
+              <span className="truncate" data-capture-detail={id} key={id} title={title ?? value}>
+                {value}
+              </span>
+            ))}
+          </div>
+        )}
+        <button
+          aria-label={toggleLabel}
+          className="develop-histogram-collapse"
+          data-tooltip={toggleLabel}
+          onClick={() => setEditor({ isWaveformVisible: false })}
+          type="button"
+        >
+          <ChevronUp aria-hidden="true" size={13} strokeWidth={1.8} />
+        </button>
+      </div>
       {showSamples && (
         <div className="develop-sampling-strip">
           {cursorColorSample && (
@@ -171,15 +183,6 @@ export default function DevelopHistogram({ compact = false, showSampler = true }
           ))}
         </div>
       )}
-      <button
-        aria-label={toggleLabel}
-        className="develop-histogram-collapse"
-        data-tooltip={toggleLabel}
-        onClick={() => setEditor({ isWaveformVisible: false })}
-        type="button"
-      >
-        <ChevronUp aria-hidden="true" size={13} strokeWidth={1.8} />
-      </button>
     </div>
   );
 }

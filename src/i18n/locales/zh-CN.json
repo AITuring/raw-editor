@@ -2588,12 +2588,12 @@
     },
     "waveform": {
       "tooltips": {
-        "hideClipping": "隐藏修剪警告",
+        "hideClipping": "隐藏剪切警告",
         "histogram": "直方图",
         "luma": "亮度",
         "parade": "分量",
         "rgb": "RGB 叠加",
-        "showClipping": "显示修剪警告",
+        "showClipping": "显示剪切警告",
         "vectorscope": "矢量示波器"
       }
     },

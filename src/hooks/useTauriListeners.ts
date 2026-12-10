@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { Status } from '../components/ui/ExportImportProperties';
+import type { HistogramData, WaveformData } from '../components/ui/AppProperties';
 import { useProcessStore } from '../store/useProcessStore';
 import { useEditorStore } from '../store/useEditorStore';
 import { useUIStore } from '../store/useUIStore';
@@ -186,14 +187,18 @@ export function useTauriListeners({
     };
 
     const listeners = [
-      listen('analytics-update', (event: any) => {
-        if (isEffectActive && event.payload.path === useEditorStore.getState().selectedImage?.path) {
-          const update: { histogram?: any; waveform?: any } = {};
-          if (event.payload.histogram != null) update.histogram = event.payload.histogram;
-          if (event.payload.waveform != null) update.waveform = event.payload.waveform;
+      listen<{ path: string; histogram: HistogramData | null; waveform: WaveformData | null }>(
+        'analytics-update',
+        ({ payload }) => {
+          const { histogram, waveform } = payload;
+          if (!isEffectActive || payload.path !== useEditorStore.getState().selectedImage?.path) return;
+
+          const update: { histogram?: HistogramData; waveform?: WaveformData } = {};
+          if (histogram != null) update.histogram = histogram;
+          if (waveform != null) update.waveform = waveform;
           useEditorStore.getState().setEditor(update);
-        }
-      }),
+        },
+      ),
       listen('open-with-file', (event: any) => {
         if (isEffectActive) useProcessStore.getState().setProcess({ initialFileToOpen: event.payload as string });
       }),

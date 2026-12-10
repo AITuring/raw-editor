@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { create } from 'zustand';
 import { Adjustments, MaskContainer, normalizeLoadedAdjustments } from '../utils/adjustments';
 import { SelectedImage, WaveformData, BrushSettings, Invokes } from '../components/ui/AppProperties';
-import { ChannelConfig } from '../components/adjustments/Curves';
+import type { HistogramData } from '../components/ui/AppProperties';
 import { ImageDimensions } from '../hooks/useImageRenderSize';
 import { ToolType } from '../components/panel/right/Masks';
 import type { CropGuideMode, UprightGuide, UprightMode } from '../types/crop';
@@ -86,7 +86,7 @@ interface EditorState {
   tatMode: 'off' | 'hsl-hue' | 'hsl-saturation' | 'hsl-luminance' | 'curve-luma';
 
   // Analytics
-  histogram: ChannelConfig | null;
+  histogram: HistogramData | null;
   waveform: WaveformData | null;
   isWaveformVisible: boolean;
   activeWaveformChannel: string;

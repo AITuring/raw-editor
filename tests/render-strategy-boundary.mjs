@@ -131,7 +131,11 @@ assert.equal(
 );
 assert.doesNotMatch(gpuProcessing, /processed_pixels\.clone\(\)/);
 assert.match(gpuProcessing, /Result<Arc<DynamicImage>, String>/);
-assert.match(gpuProcessing, /image: Arc::clone\(&shared_image\)/);
+assert.match(
+  gpuProcessing,
+  /if let Some\(pixels\) = clean_pixels \{[\s\S]*?\} else \{\s*Arc::clone\(&shared_image\)/,
+  'readback without preview overlays must share the rendered buffer with analytics',
+);
 assert.match(gpuProcessing, /process_and_stream_rgba_rows/);
 assert.match(gpuProcessing, /StreamingExportBufferPlan::new/);
 assert.match(gpuProcessing, /reclaim_gpu_resources_after_export/);
