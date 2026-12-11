@@ -41,7 +41,6 @@ use crate::panorama_utils::stack_pipeline::residual_warp;
 #[cfg(test)]
 use crate::panorama_utils::stack_pipeline::topology;
 #[cfg(test)]
-use crate::panorama_utils::stack_pipeline::virtual_tile;
 #[cfg(test)]
 use crate::panorama_utils::stitching::Projection;
 #[cfg(test)]
