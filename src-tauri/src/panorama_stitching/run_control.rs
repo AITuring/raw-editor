@@ -235,10 +235,6 @@ pub(super) fn source_digest_hex(digest: Option<[u8; 32]>) -> String {
 /// Virtual_Tile `cache_key` ingredients they feed (需求 4.5).
 pub(super) struct FocusStackSourceDigests {
     /// Pipeline version, sorted absolute source paths, sorted source digests.
-    /// This is the Virtual_Tile cache identity (需求 4.5). Since 2026-12-10 it
-    /// no longer feeds the RANSAC seed, which follows content only (需求 14.6);
-    /// it is kept for the cache contract and currently has no reader.
-    #[allow(dead_code)]
     pub(super) inputs: virtual_tile::CacheKeyInputs,
     /// Lower hex digest per selected path, in selection order (需求 4.8 / 12.8).
     pub(super) sha256_before: Vec<String>,
