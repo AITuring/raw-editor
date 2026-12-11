@@ -672,7 +672,6 @@ fn stitch_images_attempt<R: Runtime>(
     // digests, so the cache key and Stack_Report cannot hash the same source
     // twice.
     if let Some(preflight) = source_preflight.as_ref() {
-        let digests = focus_stack_cache_key_inputs_from_preflight(&image_paths, preflight);
         let report_preflight = if report_source_paths == image_paths.as_slice() {
             Arc::clone(preflight)
         } else {
