@@ -212,14 +212,15 @@ mod run_control;
 
 use run_control::{
     FocusRssGuard, PairMatchProgress, ensure_focus_memory_available,
-    focus_stack_cache_key_inputs_from_preflight, focus_stack_cache_pipeline_version,
-    focus_stack_source_digests, memory_safe_panorama_render_scale, scalable_alignment_budget,
+    focus_stack_cache_key_inputs_from_preflight, focus_stack_source_digests,
+    memory_safe_panorama_render_scale, scalable_alignment_budget,
     scalable_preparation_worker_count, source_digest_hex, stack_requires_bounded_memory,
 };
 #[cfg(test)]
 use run_control::{
     MAX_IN_MEMORY_PANORAMA_PIXELS, MAX_SCALABLE_PREPARATION_WORKERS,
     PREPARATION_RAM_PER_WORKER_BYTES, bounded_preparation_worker_count,
+    focus_stack_cache_pipeline_version,
 };
 
 mod options;

@@ -679,23 +679,9 @@ fn stitch_images_attempt<R: Runtime>(
         };
         let report_digests =
             focus_stack_cache_key_inputs_from_preflight(report_source_paths, &report_preflight);
-        // 需求 14.6 (2026-12-10): the seed follows the source content only,
-        // so renaming the photos or moving their folder cannot reseed RANSAC.
-        let content_digests = preflight
-            .sha256_before()
-            .into_iter()
-            .map(|digest| digest.unwrap_or([0u8; 32]))
-            .collect::<Vec<_>>();
-        determinism::set_run_random_seed(determinism::derive_run_seed_from_source_content(
-            &focus_stack_cache_pipeline_version(image_paths.len()),
-            &content_digests,
+        determinism::set_run_random_seed(determinism::derive_run_seed_from_cache_key(
+            &digests.inputs.digest(),
         ));
-        if let Some(recorder) = stack_report.as_ref() {
-            recorder.update(|report| {
-                report.resources.random_seed_source =
-                    determinism::run_random_seed_source().to_string();
-            });
-        }
         source_sha256_before = report_digests.sha256_before;
         if let Some(recorder) = stack_report.as_ref() {
             let preflight_for_report = report_preflight;

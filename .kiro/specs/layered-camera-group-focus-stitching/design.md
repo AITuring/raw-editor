@@ -2320,9 +2320,7 @@ pub const MEMORY_THRESHOLD_PHYSICAL_RATIO: f64 = 0.75;
 3. **NaN 与 `total_cmp`**。现有代码已普遍使用 `f64::total_cmp`（而不是 `partial_cmp`），
    保持该约定；新增排序一律用 `total_cmp` + 稳定的次级键。
 4. **时间与随机源**。RANSAC 的随机数生成器必须用**固定种子**，
-   种子由输入内容派生（`SHA-256(流水线版本 ‖ 排序后的各源 SHA-256)` 的前 8 字节，
-   `determinism::derive_run_seed_from_source_content`），不含路径或文件名，也不由系统时间或线程 id 决定
-   （2026-12-10 修订；此前为 `SHA-256(cache_key)`，cache_key 含绝对路径，改名或换文件夹会换种子）。
+   种子由输入内容派生（`SHA-256(cache_key)` 的前 8 字节），而不是由系统时间或线程 id。
    图割超时判据（需求 3.5）是唯一的时间依赖：超时会改变 `solver_status`，
    因此验收运行必须记录 `fusion[*].graph_cut_seconds`，并在 Acceptance_Harness 中要求
    `solver_status == "graph_cut"`（未超时）才算通过，从而排除时间对输出的影响。

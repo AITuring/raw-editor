@@ -23,15 +23,9 @@ fn real_virtual_tile_pair_diagnostics_from_env() {
                 (source["path"].as_str().unwrap().to_string(), digest)
             })
             .collect::<Vec<_>>();
-        // Same derivation as the production run (需求 14.6): content only.
-        let digests = sources
-            .iter()
-            .map(|(_, digest)| *digest)
-            .collect::<Vec<_>>();
-        let seed = determinism::derive_run_seed_from_source_content(
-            &focus_stack_cache_pipeline_version(sources.len()),
-            &digests,
-        );
+        let key =
+            virtual_tile::CacheKeyInputs::new(crate::image_stack::STACK_PIPELINE_VERSION, &sources);
+        let seed = determinism::derive_run_seed_from_cache_key(&key.digest());
         determinism::set_run_random_seed(seed);
         println!("TILE_REPLAY run seed={seed}");
     }

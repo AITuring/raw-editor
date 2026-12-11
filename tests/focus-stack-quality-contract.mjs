@@ -1598,7 +1598,7 @@ for (const helper of [
   assert.match(determinismCode, new RegExp(`fn ${helper}\\(`), `determinism.rs must expose ${helper}`);
 }
 
-const seedSourceIdentifiers = ['site_constants_without_run_seed', 'sha256_source_content'];
+const seedSourceIdentifiers = ['site_constants_without_run_seed', 'sha256_cache_key'];
 for (const identifier of seedSourceIdentifiers) {
   assert.ok(
     determinism.includes(`"${identifier}"`),
@@ -1618,13 +1618,13 @@ assert.match(
 );
 assert.match(
   panoramaCode,
-  /set_run_random_seed\(determinism::derive_run_seed_from_source_content\(/,
-  'a focus stack run must install a seed derived from its source content (not its paths)',
+  /set_run_random_seed\(determinism::derive_run_seed_from_cache_key\(/,
+  'a focus stack run must install a seed derived from its own Virtual_Tile cache key',
 );
 assert.match(
   determinismCode,
-  /fn derive_run_seed_from_source_content\(\s*pipeline_version: &str,\s*source_digests: &\[\[u8; 32\]\],\s*\) -> u64/,
-  'the production run seed must be derived from the pipeline version and source content digests only',
+  /fn derive_run_seed_from_cache_key\(cache_key: &\[u8; 32\]\) -> u64/,
+  'the production run seed must be derived from the Virtual_Tile cache key',
 );
 assert.match(
   panoramaCode,
