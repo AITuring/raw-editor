@@ -2734,3 +2734,12 @@ flowchart LR
 ### v34 跨机位倍率扩展
 
 按2026-11-04授权，几何兼容范围之外增加有证据的原生倍率契约，详见 `docs/focus-stack-variable-magnification.md` 与需求6.11。旧尺度常量继续用于兼容路径和修复增量；不得全局扩大。最终 Quality Gate、owner/source 路径和输出采样规划不变。
+
+### 归属复审的清晰度偏好（需求 16.8，2026-12-11）
+
+`compositor::refine_station_ownership` 在全部原生字段就绪后用 alpha-expansion 复审机位归属。能量原来只有
+相邻格之间的接缝代价（色差、原生细节不一致、校准残差、无接受关系的站对 10000 惩罚）。现在每格再加
+一元项 `1.0 × max(0, s_best − s_owner) / (s_best + 0.25 × median(s_best))`，其中 `s` 是
+`ToneTile::native_sharpness`（`world_aligned_native_tone_tile` 在格中心取 4×4 个 1px 原生样本，计算内侧
+2×2 的四邻域亮度 Laplacian RMS）。alpha-expansion 的偏好项与接受判据（新能量必须更低）都包含这一项。
+没有原生样本的路径 `native_sharpness` 为 `None`，能量与修订前完全相同。

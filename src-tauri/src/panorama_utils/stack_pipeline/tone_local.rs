@@ -832,6 +832,7 @@ mod tests {
             cell_mean: Rgb32FImage::from_pixel(64, 64, Rgb([value; 3])),
             validity: GrayImage::from_pixel(64, 64, Luma([255])),
             native_detail: None,
+            native_sharpness: None,
             cell_coverage: vec![1.0; 4096],
             world_origin: (0.0, y),
             world_size: (1024.0, 1024.0),

@@ -198,6 +198,13 @@ pub(crate) struct ToneTile {
     pub(crate) cell_mean: Rgb32FImage,
     /// Original native quadrature samples retained for narrow contour seam costs.
     pub(crate) native_detail: Option<Rgb32FImage>,
+    /// Native 1px sharpness of each analysis cell (row-major, the size of
+    /// `low`): RMS of the 4-neighbour luma Laplacian over a 4×4 block of
+    /// 1px-spaced native samples at the cell centre. `None` per cell when the
+    /// block is not fully covered; `None` for the whole tile on paths without
+    /// native samples. Used as the ownership revisit's sharpness preference
+    /// (需求 16.8, 2026-12-11).
+    pub(crate) native_sharpness: Option<Vec<Option<f32>>>,
     pub(crate) cell_coverage: Vec<f32>,
 }
 

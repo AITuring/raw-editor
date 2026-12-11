@@ -792,6 +792,12 @@
    Stack_Report 与已允许的诊断产物。
 7. WHEN Tile 输出、缓存命中状态或线程数改变，THE Stack_Pipeline SHALL 保持输出尺寸、位深、
    Ownership_Map、Coverage_Mask 和逐字节结果不变，并将 Tile 级资源、取消和失败信息写入报告。
+8. WHEN Tile_Compositor 在全部原生字段就绪后复审机位间归属（ownership revisit），THE Tile_Compositor
+   SHALL 在接缝代价之外加入每个分析格的清晰度偏好：该格归属机位的原生 1px 清晰度（格中心 4×4 原生
+   采样的亮度 Laplacian RMS）比该格清晰度最高的有效机位低多少，就按相对差额计代价（权重 1.0，
+   差额分母加上全图最佳清晰度中位数的 0.25 倍作噪声底）。缺少原生采样的格或机位不计此项。
+   说明（2026-12-11 新增，用户选方案 A）：此前复审能量只有接缝代价，关系图一变就会把大片内部区域
+   整块交给更软的机位（2B.33：睡觉45 v1 上方由站 0 换成站 7，21/195 格清晰度降到 0.57–0.84）。
 
 ### Requirement 17: 可选 FeatureProvider 与 Python 运行时
 

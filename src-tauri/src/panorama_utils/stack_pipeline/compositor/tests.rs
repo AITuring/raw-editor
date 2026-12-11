@@ -40,6 +40,7 @@ fn large_canvas_revisit_can_cut_through_a_native_cell_corridor() {
             Luma([if x >= left && x < right { 255 } else { 0 }])
         }),
         native_detail: None,
+        native_sharpness: None,
         cell_coverage: (0..8192)
             .map(|i| {
                 if i % 1024 >= left && i % 1024 < right {
@@ -81,6 +82,7 @@ fn ownership_revisit_measures_detail_at_the_actual_label_boundary() {
             Luma([if x >= left && x < right { 255 } else { 0 }])
         }),
         native_detail: None,
+        native_sharpness: None,
         cell_coverage: (0..256)
             .map(|i| {
                 if i % 16 >= left && i % 16 < right {
@@ -128,6 +130,7 @@ fn ownership_revisit_avoids_displaced_detail_hidden_by_equal_low_frequency() {
             Luma([if x >= left && x < right { 255 } else { 0 }])
         }),
         native_detail: None,
+        native_sharpness: None,
         cell_coverage: (0..256)
             .map(|i| {
                 if i % 16 >= left && i % 16 < right {
@@ -173,6 +176,7 @@ fn ownership_revisit_routes_an_unvalidated_seam_through_covered_relations() {
             Luma([if x >= left && x < right { 255 } else { 0 }])
         }),
         native_detail: None,
+        native_sharpness: None,
         cell_coverage: (0..256)
             .map(|i| {
                 if i % 16 >= left && i % 16 < right {
@@ -528,6 +532,7 @@ fn default_layered_entry_runs_group_tone_and_quality_gate_components() {
         world_stride: 16.0,
         cell_mean: Rgb32FImage::from_pixel(low_size.0, low_size.1, Rgb([value; 3])),
         native_detail: None,
+        native_sharpness: None,
         cell_coverage: vec![1.0; low_size.0 as usize * low_size.1 as usize],
     };
     let tiles = [tile(0, 1, 0.0, 0.40), tile(1, 2, 512.0, 0.36)];
@@ -748,4 +753,62 @@ fn residual_free_coordinate_is_exactly_the_nominal_inverse() {
 fn tone_cannot_change_the_ownership_plane() {
     let owners = vec![1u16, 2, 2, 1];
     assert_ownership_unchanged(&owners, &owners);
+}
+
+/// 需求 16.8 (2026-12-11, 2B.33): the ownership revisit must not hand an
+/// interior to a softer station when the seam cost does not ask for it. Two
+/// stations cover the same 16×16-cell area with identical tone; the first
+/// pass gave everything to the softer one.
+#[test]
+fn ownership_revisit_prefers_the_sharper_station_when_seams_are_equal() {
+    use super::super::tone::ToneTile;
+    use image::{GrayImage, Luma, Rgb, Rgb32FImage};
+    let tile = |station_index, owner_id, sharpness: Option<f32>| ToneTile {
+        station_index,
+        owner_id,
+        low: Rgb32FImage::from_pixel(16, 16, Rgb([0.4; 3])),
+        cell_mean: Rgb32FImage::from_pixel(16, 16, Rgb([0.4; 3])),
+        validity: GrayImage::from_pixel(16, 16, Luma([255])),
+        native_detail: None,
+        native_sharpness: Some(vec![sharpness; 256]),
+        cell_coverage: vec![1.0; 256],
+        world_origin: (0.0, 0.0),
+        world_size: (256.0, 256.0),
+        world_stride: 16.0,
+    };
+    let tiles = [tile(0, 1, Some(0.02)), tile(1, 2, Some(0.08))];
+    let soft_everywhere = vec![1u16; 256 * 256];
+    let plan =
+        super::refine_station_ownership(&tiles, &[(0, 1)], &soft_everywhere, 256, 256).unwrap();
+    assert_eq!(
+        plan.owner_at(128, 128),
+        2,
+        "interior goes to the sharper station"
+    );
+
+    // Without native sharpness the revisit keeps the former seam-only energy:
+    // nothing to gain, so the first-pass owner stays.
+    let blind = [tile(0, 1, None), tile(1, 2, None)];
+    let plan =
+        super::refine_station_ownership(&blind, &[(0, 1)], &soft_everywhere, 256, 256).unwrap();
+    assert_eq!(plan.owner_at(128, 128), 1);
+}
+
+#[test]
+fn native_cell_sharpness_drops_for_a_blurred_source() {
+    use super::super::tone::world_aligned_native_tone_tile;
+    let checker = |x: f64, y: f64| {
+        let v = if (x as i64 + y as i64) % 2 == 0 {
+            0.6
+        } else {
+            0.2
+        };
+        Some([v; 3])
+    };
+    let flat = |_: f64, _: f64| Some([0.4f32; 3]);
+    let sharp = world_aligned_native_tone_tile(0, 1, (0, 0, 63, 63), checker);
+    let soft = world_aligned_native_tone_tile(0, 1, (0, 0, 63, 63), flat);
+    let s = sharp.native_sharpness.unwrap()[0].unwrap();
+    let f = soft.native_sharpness.unwrap()[0].unwrap();
+    assert!(s > 1.0 && f.abs() < 1e-6, "sharp {s}, flat {f}");
 }

@@ -387,6 +387,20 @@ pub(crate) fn layered_seam_cut_with_existing_boundaries(
     )
 }
 
+/// Weight of the ownership revisit's per-cell sharpness preference (需求 16.8).
+///
+/// A cell owned by a station whose native 1px sharpness is a fraction `d`
+/// below the sharpest valid station at that cell costs `weight × d`. One
+/// fully soft cell (d≈1) costs about what a just-visible seam edge costs, so a
+/// genuine seam problem still wins over a small sharpness gain, while handing
+/// a large interior region to a softer station is no longer free.
+pub(crate) const OWNERSHIP_REVISIT_SHARPNESS_WEIGHT: f64 = 1.0;
+
+/// Relative sharpness deficit ignores differences below this fraction of the
+/// run's median best-cell sharpness, so flat paper whose Laplacian is only
+/// sensor noise cannot pull ownership around.
+pub(crate) const OWNERSHIP_REVISIT_SHARPNESS_FLOOR: f64 = 0.25;
+
 #[derive(Debug, Clone)]
 pub(crate) struct StationOwnershipPlan {
     pub(crate) step: u32,
@@ -572,6 +586,49 @@ fn refine_station_ownership_with_calibration(
         valid.push(covered);
         near_boundary.push(boundary);
     }
+    // Per-cell native sharpness of every tile on the plan grid (需求 16.8).
+    let sharpness = tiles
+        .iter()
+        .map(|tile| {
+            let values = tile.native_sharpness.as_ref()?;
+            let (columns, rows) = tile.low.dimensions();
+            Some(
+                (0..count)
+                    .map(|cell| {
+                        let (x, y) = position(cell);
+                        let u = ((x - tile.world_origin.0) / tile.world_stride).floor();
+                        let v = ((y - tile.world_origin.1) / tile.world_stride).floor();
+                        if u < 0.0 || v < 0.0 || u >= f64::from(columns) || v >= f64::from(rows) {
+                            return None;
+                        }
+                        values
+                            .get(v as usize * columns as usize + u as usize)
+                            .copied()
+                            .flatten()
+                            .map(f64::from)
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let best_sharpness = (0..count)
+        .map(|cell| {
+            (0..tiles.len())
+                .filter(|&t| valid[t][cell])
+                .filter_map(|t| sharpness[t].as_ref().and_then(|values| values[cell]))
+                .fold(None, |best: Option<f64>, value| {
+                    Some(best.map_or(value, |b| b.max(value)))
+                })
+        })
+        .collect::<Vec<_>>();
+    let sharpness_floor = {
+        let mut values = best_sharpness.iter().flatten().copied().collect::<Vec<_>>();
+        values.sort_by(f64::total_cmp);
+        values
+            .get(values.len() / 2)
+            .copied()
+            .map_or(0.0, |median| median * OWNERSHIP_REVISIT_SHARPNESS_FLOOR)
+    };
     let maximum = tiles.iter().map(|t| t.owner_id).max()? as usize;
     let mut index = vec![None; maximum + 1];
     for (i, tile) in tiles.iter().enumerate() {
@@ -700,18 +757,36 @@ fn refine_station_ownership_with_calibration(
                     .max(0.0)
                     .powi(2)
     };
+    // Unary sharpness preference: relative deficit against the sharpest valid
+    // station at the cell. Unknown sharpness contributes nothing, so a run
+    // without native samples keeps the former seam-only energy exactly.
+    let unary = |label: u16, cell: usize| -> f64 {
+        let Some(tile) = index.get(label as usize).copied().flatten() else {
+            return 0.0;
+        };
+        let (Some(best), Some(value)) = (
+            best_sharpness[cell],
+            sharpness[tile].as_ref().and_then(|values| values[cell]),
+        ) else {
+            return 0.0;
+        };
+        OWNERSHIP_REVISIT_SHARPNESS_WEIGHT * (best - value).max(0.0)
+            / (best + sharpness_floor).max(1e-9)
+    };
     let energy = |labels: &[u16]| {
         (0..count)
             .map(|i| {
-                (if i % width + 1 < width {
-                    cost(labels[i], labels[i + 1], i, true)
-                } else {
-                    0.0
-                }) + (if i / width + 1 < height {
-                    cost(labels[i], labels[i + width], i, false)
-                } else {
-                    0.0
-                })
+                unary(labels[i], i)
+                    + (if i % width + 1 < width {
+                        cost(labels[i], labels[i + 1], i, true)
+                    } else {
+                        0.0
+                    })
+                    + (if i / width + 1 < height {
+                        cost(labels[i], labels[i + width], i, false)
+                    } else {
+                        0.0
+                    })
             })
             .sum::<f64>()
     };
@@ -730,7 +805,15 @@ fn refine_station_ownership_with_calibration(
                     }
                 })
                 .collect::<Vec<_>>();
-            let mut preference = vec![0.0; count];
+            let mut preference = (0..count)
+                .map(|i| {
+                    if fixed[i] == 0 {
+                        unary(labels[i], i) - unary(alpha, i)
+                    } else {
+                        0.0
+                    }
+                })
+                .collect::<Vec<_>>();
             let mut edges = vec![(None, None); count];
             for i in 0..count {
                 for (other, horizontal) in [

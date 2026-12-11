@@ -175,6 +175,7 @@ proptest! {
             world_stride: 1.0,
             cell_mean: image::Rgb32FImage::from_pixel(width, height, image::Rgb([value; 3])),
             native_detail: None,
+            native_sharpness: None,
             cell_coverage: vec![1.0; (width * height) as usize],
         };
         let tiles = [
@@ -240,6 +241,7 @@ proptest! {
                 world_stride: 1.0,
                 cell_mean: image::Rgb32FImage::from_pixel(side, side, image::Rgb(pixel)),
                 native_detail: None,
+                native_sharpness: None,
                 cell_coverage: coverage,
             }
         };
@@ -333,6 +335,7 @@ proptest! {
             world_stride: 1.0,
             cell_mean: image::Rgb32FImage::from_pixel(width, height, image::Rgb(value)),
             native_detail: None,
+            native_sharpness: None,
             cell_coverage: vec![1.0; (width * height) as usize],
         };
         let tiles = [tile(0, 1, left), tile(1, 2, right)];
@@ -406,6 +409,7 @@ proptest! {
             world_stride: 1.0,
             cell_mean: image::Rgb32FImage::from_pixel(width, height, image::Rgb([scale; 3])),
             native_detail: None,
+            native_sharpness: None,
             cell_coverage: vec![1.0; (width * height) as usize],
         };
         let tiles = [tile(0, 1, 0.35), tile(1, 2, 0.55)];

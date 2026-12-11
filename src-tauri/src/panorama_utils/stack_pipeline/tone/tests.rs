@@ -213,6 +213,7 @@ fn source_fidelity_bounds_preserve_the_unchanged_reference_metrics() {
         world_size: (128.0, 128.0),
         world_stride: 1.0,
         native_detail: None,
+        native_sharpness: None,
         cell_coverage: vec![1.0; 128 * 128],
     };
     let mut transform = ToneTransform {

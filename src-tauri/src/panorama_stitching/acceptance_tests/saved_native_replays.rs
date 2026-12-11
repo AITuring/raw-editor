@@ -44,6 +44,8 @@ fn load_saved_tone_tile(path: PathBuf) -> crate::panorama_utils::stack_pipeline:
                 )
                 .unwrap()
             }),
+        // Saved replays predate the revisit sharpness preference.
+        native_sharpness: None,
         cell_coverage: serde_json::from_value(value["cell_coverage"].clone()).unwrap(),
     }
 }

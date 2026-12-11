@@ -82,6 +82,55 @@ pub(in crate::panorama_utils::stack_pipeline) fn gaussian_cells<const N: usize>(
 /// Integrate the renderer's native source sampler on the world analysis grid.
 /// The deterministic quadrature averages each 16px cell before the 64px blur;
 /// no fused raster or independently positioned source-grid cell is substituted.
+/// Native 1px sharpness of one analysis cell: RMS of the 4-neighbour luma
+/// Laplacian at the inner 2×2 of a 4×4 block of 1px-spaced native samples at
+/// the cell centre (需求 16.8). `None` unless all 16 samples exist, so a
+/// coverage edge never reads as a soft (or a sharp) cell.
+#[allow(clippy::too_many_arguments)]
+fn native_cell_sharpness<F>(
+    left: u32,
+    top: u32,
+    right: u32,
+    bottom: u32,
+    row: u32,
+    column: u32,
+    stride: u32,
+    sample: &F,
+) -> Option<f32>
+where
+    F: Fn(f64, f64) -> Option<[f32; 3]>,
+{
+    let origin_x = left + column * stride + (stride / 2).saturating_sub(2);
+    let origin_y = top + row * stride + (stride / 2).saturating_sub(2);
+    if origin_x + 3 > right || origin_y + 3 > bottom {
+        return None;
+    }
+    let mut luma = [[0.0f64; 4]; 4];
+    for (dy, luma_row) in luma.iter_mut().enumerate() {
+        for (dx, value) in luma_row.iter_mut().enumerate() {
+            let rgb = sample(
+                f64::from(origin_x + dx as u32),
+                f64::from(origin_y + dy as u32),
+            )?;
+            *value = 0.2126 * f64::from(rgb[0])
+                + 0.7152 * f64::from(rgb[1])
+                + 0.0722 * f64::from(rgb[2]);
+        }
+    }
+    let mut energy = 0.0;
+    for y in 1..3 {
+        for x in 1..3 {
+            let laplacian = 4.0 * luma[y][x]
+                - luma[y - 1][x]
+                - luma[y + 1][x]
+                - luma[y][x - 1]
+                - luma[y][x + 1];
+            energy += laplacian * laplacian;
+        }
+    }
+    Some((energy / 4.0).sqrt() as f32)
+}
+
 pub(crate) fn world_aligned_native_tone_tile<F>(
     station_index: usize,
     owner_id: u16,
@@ -123,7 +172,14 @@ where
                             }
                         }
                     }
-                    (sum, covered, native)
+                    (
+                        sum,
+                        covered,
+                        native,
+                        native_cell_sharpness(
+                            left, top, right, bottom, row, column, stride, &sample,
+                        ),
+                    )
                 })
                 .collect::<Vec<_>>()
         })
@@ -133,11 +189,11 @@ where
         .collect::<Vec<_>>();
     let weights = cells
         .iter()
-        .map(|(_, covered, _)| [f64::from(*covered) / 16.0])
+        .map(|(_, covered, _, _)| [f64::from(*covered) / 16.0])
         .collect::<Vec<_>>();
     let sums = cells
         .iter()
-        .map(|(sum, _, _)| sum.map(|v| v / 16.0))
+        .map(|(sum, _, _, _)| sum.map(|v| v / 16.0))
         .collect::<Vec<_>>();
     let support = gaussian_cells(
         &weights,
@@ -154,7 +210,7 @@ where
     let mut low = Rgb32FImage::new(width, height);
     let mut cell_mean = Rgb32FImage::new(width, height);
     let mut validity = GrayImage::new(width, height);
-    for (i, (sum, covered, _)) in cells.iter().enumerate() {
+    for (i, (sum, covered, _, _)) in cells.iter().enumerate() {
         let (x, y) = (i as u32 % width, i as u32 / width);
         if *covered > 0 {
             cell_mean.put_pixel(x, y, Rgb(sum.map(|v| (v / f64::from(*covered)) as f32)));
@@ -188,6 +244,7 @@ where
         world_stride: f64::from(stride),
         cell_mean,
         native_detail: Some(native_detail),
+        native_sharpness: Some(cells.iter().map(|cell| cell.3).collect()),
         cell_coverage: weights.iter().map(|v| v[0] as f32).collect(),
     }
 }
@@ -234,6 +291,7 @@ pub(crate) fn world_aligned_tone_tile(
         world_stride: stride,
         cell_mean,
         native_detail: None,
+        native_sharpness: None,
         cell_coverage,
     };
     let (tile_width, tile_height) = tile.dimensions();
