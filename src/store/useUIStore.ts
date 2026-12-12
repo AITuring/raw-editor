@@ -425,7 +425,7 @@ export const useUIStore = create<UIState>((set, get) => ({
     if (state.activeView === 'editor') {
       const editor = useEditorStore.getState();
       if (panelId === Panel.Export) {
-        if (editor.selectedImage?.isReady) {
+        if (editor.selectedImage?.isReady && editor.selectedImage.isNativeReady !== false) {
           if (state.activeRightPanel === Panel.Crop) state.setRightPanel(Panel.Adjustments);
           set({ isEditorExportDialogOpen: true });
         }

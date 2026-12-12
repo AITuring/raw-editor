@@ -469,6 +469,10 @@
     }
   },
   "editor": {
+    "rawDecodeFailed": "Falha ao decodificar RAW. Edição e exportação indisponíveis.",
+    "rawPreviewOnly": "Falha ao decodificar RAW. Apenas o JPEG incorporado está disponível.",
+    "saveEmbeddedPreview": "Salvar prévia JPEG",
+    "previewSaveFailed": "Não foi possível salvar a prévia. Escolha outro nome. {{error}}",
     "adjustments": {
       "actions": {
         "applyPrevious": "Apply Previous",
@@ -1052,6 +1056,8 @@
       "resample": "Resample",
       "resampleLanczos": "Lanczos 3",
       "scale": "Scale",
+      "displayP3": "Display P3",
+      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "Export Image",
       "width": "Width"

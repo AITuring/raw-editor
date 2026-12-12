@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { useUIStore } from '../store/useUIStore';
 import { message } from '../components/ui/messageApi';
 import { useEditorStore } from '../store/useEditorStore';
 import { useLibraryStore } from '../store/useLibraryStore';
@@ -126,7 +127,7 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
               break;
             } catch (error) {
               lastError = error;
-              if (!isCurrentLoad() || attempt === 1) break;
+              if (!isCurrentLoad() || attempt === 1 || String(error).startsWith('RAW_DECODE_FAILED:')) break;
               await new Promise((resolve) => window.setTimeout(resolve, 180));
               if (!isCurrentLoad()) return;
             }
@@ -187,7 +188,8 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
         } catch (err) {
           if (isCurrentLoad()) {
             console.error('Failed to load image:', err);
-            message.error(`Failed to load image: ${err}`);
+            useUIStore.getState().setUI({ isEditorExportDialogOpen: false });
+            if (!String(err).startsWith('RAW_DECODE_FAILED:')) message.error(`Failed to load image: ${err}`);
             setEditor((state) =>
               state.selectedImage?.path === selectedImage.path ? { imageLoadError: String(err) } : {},
             );
@@ -233,7 +235,12 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
   }, [developedPreviewReady, readySnapshotPath]);
 
   useEffect(() => {
-    if (selectedImage?.path && selectedImage.isReady && developedPreviewReady) {
+    if (
+      selectedImage?.path &&
+      selectedImage.isReady &&
+      selectedImage.isNativeReady !== false &&
+      developedPreviewReady
+    ) {
       cachedEditStateRef.current = {
         adjustments,
         histogram,

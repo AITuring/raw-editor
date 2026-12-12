@@ -453,6 +453,10 @@
     }
   },
   "editor": {
+    "rawDecodeFailed": "RAW decoding failed. Editing and RAW export are unavailable.",
+    "rawPreviewOnly": "RAW decoding failed. Only the embedded JPEG is available.",
+    "saveEmbeddedPreview": "Save preview as JPEG",
+    "previewSaveFailed": "Could not save the preview. Choose a new filename. {{error}}",
     "openingImage": "Opening image…",
     "preparingDevelopedPreview": "Preparing editable preview…",
     "whiteBalance": {
@@ -1065,6 +1069,8 @@
       "resampleLanczos": "Lanczos 3",
       "restoreExportCrop": "Restore original framing",
       "scale": "Scale",
+      "displayP3": "Display P3",
+      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "Export Image",
       "trimExportEdges": "Trim empty edges",

@@ -271,7 +271,17 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
             console.error('Background load_image failed on cache hit:', err);
             isBackendReadyRef.current = true;
             currentResRef.current = 0;
-            setEditor({ imageLoadError: String(err) });
+            // Drop the stale frame and let the normal loader recover a view-only
+            // embedded preview. Its generation check also invalidates metadata refresh.
+            globalImageCache.delete(path);
+            setEditor((state) => ({
+              selectedImage: state.selectedImage && { ...state.selectedImage, isReady: false, isNativeReady: false },
+              imageLoadRevision: state.imageLoadRevision + 1,
+              finalPreviewUrl: null,
+              transformedOriginalUrl: null,
+              uncroppedAdjustedPreviewUrl: null,
+              hasRenderedFirstFrame: false,
+            }));
           });
 
         const refreshMetadata = async () => {

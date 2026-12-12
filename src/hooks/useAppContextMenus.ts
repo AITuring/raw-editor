@@ -182,6 +182,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       const options: Array<Option> = [
         {
           label: t('contextMenus.editor.exportImage'),
+          disabled: !selectedImage.isReady || selectedImage.isNativeReady === false,
           icon: FileInput,
           onClick: () => setUI({ isEditorExportDialogOpen: true }),
         },
@@ -488,6 +489,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
 
       const onExportClick = () => {
         if (activeView === 'editor' && selectedImage) {
+          if (selectedImage.path === path && (!selectedImage.isReady || selectedImage.isNativeReady === false)) return;
           if (selectedImage.path !== path) props.handleImageSelect(path);
           setLibrary({ multiSelectedPaths: finalSelection });
           setUI({ isEditorExportDialogOpen: true });

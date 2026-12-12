@@ -188,6 +188,7 @@ fn synthetic_60mp_range_mask_geometry_source_harness() {
         flip_horizontal: false,
         flip_vertical: false,
         orientation_steps: 0,
+        ..Default::default()
     };
 
     let pid = sysinfo::get_current_pid().expect("resolve benchmark process id");

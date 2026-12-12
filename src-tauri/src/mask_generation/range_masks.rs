@@ -103,6 +103,44 @@ impl RangeMaskCoordinateMapper {
     }
 }
 
+impl ParametricMaskParameters {
+    // Older presets store -10000 for both coordinates. A later manual pick
+    // overrides their HSL fields, including in previously saved edits.
+    fn preset_rgb(&self) -> Option<Rgba<u8>> {
+        if self.target_x >= 0.0 || self.target_y >= 0.0 {
+            return None;
+        }
+        let h = self.target_hue?;
+        let s = self.target_sat? / 100.0;
+        let l = self.target_lum? / 100.0;
+        if !h.is_finite() || !(0.0..=1.0).contains(&s) || !(0.0..=1.0).contains(&l) {
+            return None;
+        }
+        let a = s * l.min(1.0 - l);
+        let channel = |offset: f32| {
+            let k = (offset + h / 30.0).rem_euclid(12.0);
+            let value = l - a * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0);
+            (value * 255.0).round() as u8
+        };
+        Some(Rgba([channel(0.0), channel(8.0), channel(4.0), 255]))
+    }
+
+    fn sample_point(&self, source: &dyn RangeMaskSource) -> Option<(u32, u32)> {
+        let (width, height) = source.source_dimensions();
+        let (x, y) = (self.target_x.round(), self.target_y.round());
+        (self.target_x >= 0.0 && self.target_y >= 0.0 && x < width as f64 && y < height as f64)
+            .then_some((x as u32, y as u32))
+    }
+
+    pub(super) fn has_target(&self, color: bool) -> bool {
+        (self.target_x >= 0.0 && self.target_y >= 0.0) || (color && self.preset_rgb().is_some())
+    }
+
+    pub(super) fn has_reference(&self, source: &dyn RangeMaskSource, color: bool) -> bool {
+        self.sample_point(source).is_some() || (color && self.preset_rgb().is_some())
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum RangeMaskMatch {
     Color { tolerance_squared: f32 },
@@ -152,13 +190,13 @@ pub(super) fn generate_range_bitmap_from_parameters(
 ) -> Option<GrayImage> {
     let (full_w, full_h) = source.source_dimensions();
 
-    let target_x = params.target_x.round() as i32;
-    let target_y = params.target_y.round() as i32;
-    if target_x < 0 || target_y < 0 || target_x >= full_w as i32 || target_y >= full_h as i32 {
+    let reference = if let Some((x, y)) = params.sample_point(source) {
+        source.sample_rgba8(x, y)?
+    } else if matches!(range_match, RangeMaskMatch::Color { .. }) {
+        params.preset_rgb()?
+    } else {
         return None;
-    }
-
-    let reference = source.sample_rgba8(target_x as u32, target_y as u32)?;
+    };
     let mut mask = GrayImage::new(width, height);
     if width == 0 || height == 0 {
         return Some(mask);
@@ -214,7 +252,14 @@ pub(super) fn generate_color_bitmap_from_parameters(
         output_origin,
         source,
         RangeMaskMatch::Color {
-            tolerance_squared: tolerance.powi(2) * 3.0,
+            // Preset tolerance is a radius in RGB space. Preserve the
+            // existing per-channel tolerance for manually sampled masks.
+            tolerance_squared: tolerance.powi(2)
+                * if params.preset_rgb().is_some() {
+                    1.0
+                } else {
+                    3.0
+                },
         },
     )
 }

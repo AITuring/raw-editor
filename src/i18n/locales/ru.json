@@ -485,6 +485,10 @@
     }
   },
   "editor": {
+    "rawDecodeFailed": "Не удалось декодировать RAW. Правка и экспорт недоступны.",
+    "rawPreviewOnly": "Не удалось декодировать RAW. Доступен только встроенный JPEG.",
+    "saveEmbeddedPreview": "Сохранить превью JPEG",
+    "previewSaveFailed": "Не удалось сохранить превью. Выберите новое имя. {{error}}",
     "adjustments": {
       "actions": {
         "applyPrevious": "Apply Previous",
@@ -1074,6 +1078,8 @@
       "resample": "Resample",
       "resampleLanczos": "Lanczos 3",
       "scale": "Scale",
+      "displayP3": "Display P3",
+      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "Export Image",
       "width": "Width"

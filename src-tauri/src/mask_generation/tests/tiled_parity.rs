@@ -702,3 +702,46 @@ fn native_resolution_ai_mask_upsamples_smoothly_and_preserves_legacy_rredits_com
         .expect("legacy full-res AI mask");
     assert_eq!(legacy_out.as_raw(), legacy_mask.as_raw());
 }
+
+#[test]
+fn preset_hsl_and_manual_picks_agree_across_full_and_tiled_masks() {
+    let source = DynamicImage::ImageRgb8(image::RgbImage::from_fn(96, 16, |x, _| {
+        image::Rgb([[76, 174, 61], [78, 142, 188], [197, 143, 119]][(x / 32) as usize])
+    }));
+    for (target, hue, sat, lum, tolerance) in [
+        (0, 112, 48, 46, 42),
+        (1, 205, 45, 52, 35),
+        (2, 18, 40, 62, 24),
+    ] {
+        for picked in [false, true] {
+            let mut params = serde_json::json!({
+                "targetHue": hue, "targetSat": sat, "targetLum": lum, "tolerance": tolerance
+            });
+            if picked || target != 1 {
+                params["targetX"] = (if picked { 48 } else { -10000 }).into();
+                params["targetY"] = (if picked { 8 } else { -10000 }).into();
+            }
+            let mask: MaskDefinition = serde_json::from_value(serde_json::json!({
+                "id": "range", "visible": true, "name":"range", "invert":false, "adjustments":{},
+                "subMasks":[
+                    {"id":"base","type":"all","visible":true,"mode":"additive","parameters":{}},
+                    {"id":"color","type":"color","visible":true,"mode":"intersect","parameters":params}
+                ]
+            })).unwrap();
+            let full = generate_mask_bitmap(&mask, 96, 16, 1.0, (0., 0.), Some(&source)).unwrap();
+            let layer =
+                PreparedMaskLayer::prepare(&mask, 96, 16, 1.0, (0., 0.), Some(&source)).unwrap();
+            let mut tile = Vec::new();
+            layer.rasterize_tile_into(8, 0, 80, 1, &mut tile);
+            assert_eq!(tile, &full.as_raw()[8..88]);
+            for i in 0..3 {
+                let value = tile[8 + i * 32];
+                if i == if picked { 1 } else { target } {
+                    assert!(value > 220, "{target} {picked} {i} {value}");
+                } else if !picked {
+                    assert_eq!(value, 0);
+                }
+            }
+        }
+    }
+}

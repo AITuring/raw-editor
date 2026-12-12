@@ -24,7 +24,6 @@ import {
   MASK_ICON_MAP,
   SubMaskMode,
   ToolType,
-  formatMaskTypeName,
   getSubMaskName,
   getMaskTypeName,
 } from './Masks';
@@ -280,81 +279,66 @@ export default function MasksPanel() {
     return subMask;
   };
 
-  const handleAddMaskContainer = (type: Mask, invertInitial = false, customName?: string) => {
-    const subMask = createMaskLogic(type);
-    if (invertInitial) subMask.invert = true;
-    if (customName) subMask.name = customName;
-    const count = (adjustments.masks?.length || 0) + 1;
-    const newContainer = {
-      ...INITIAL_MASK_CONTAINER,
-      id: uuidv4(),
-      name: t('editor.masks.patches.maskName', { count }),
-      subMasks: [subMask],
-    };
-    setAdjustments((prev: Adjustments) => ({ ...prev, masks: [...(prev.masks || []), newContainer] }));
-    onSelectContainer(newContainer.id);
-    onSelectMask(subMask.id);
-    setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
-    if (type === Mask.Brush || type === Mask.Flow) selectBrushToolForNewMask();
-    if (type === Mask.AiForeground) handleGenerateAiForegroundMask(subMask.id);
-    else if (type === Mask.AiSky) handleGenerateAiSkyMask(subMask.id);
-    else if (type === Mask.AiDepth) handleGenerateAiDepthMask(subMask.id, subMask.parameters);
-  };
-
-  const handleAddSubMask = (
-    containerId: string,
-    type: Mask,
+  const handleCreateMask = (
+    maskType: MaskType,
+    containerId?: string | null,
     mode: SubMaskMode = SubMaskMode.Additive,
-    insertIndex: number = -1,
-    invertInitial = false,
-    customName?: string,
+    insertIndex = -1,
   ) => {
-    const subMask = createMaskLogic(type, mode);
-    if (invertInitial) subMask.invert = true;
-    if (customName) subMask.name = customName;
-    setAdjustments((prev: Adjustments) => ({
-      ...prev,
-      masks: prev.masks?.map((c: MaskContainer) => {
-        if (c.id === containerId) {
-          const newSubMasks = [...c.subMasks];
-          if (insertIndex >= 0) {
-            newSubMasks.splice(insertIndex, 0, subMask);
-          } else {
-            newSubMasks.push(subMask);
-          }
-          return { ...c, subMasks: newSubMasks };
-        }
-        return c;
-      }),
-    }));
-    onSelectContainer(containerId);
-    onSelectMask(subMask.id);
-    setExpandedContainers((prev) => new Set(prev).add(containerId));
-    if (type === Mask.Brush || type === Mask.Flow) selectBrushToolForNewMask();
-    if (type === Mask.AiForeground) handleGenerateAiForegroundMask(subMask.id);
-    else if (type === Mask.AiSky) handleGenerateAiSkyMask(subMask.id);
-    else if (type === Mask.AiDepth) handleGenerateAiDepthMask(subMask.id, subMask.parameters);
-  };
+    // A foreground/skin intersection needs its own group. Appending it to
+    // another group would intersect all existing selections with skin.
+    const skin = maskType.id === 'ai-people-skin';
+    const vegetation = maskType.id === 'ai-landscape-vegetation';
+    const landscape = vegetation || maskType.id === 'ai-landscape-water';
+    const destination = skin ? null : containerId;
+    const first = createMaskLogic(maskType.type, destination ? mode : SubMaskMode.Additive);
+    const subMasks = [first];
+    if (maskType.id) first.name = getMaskTypeName(maskType);
+    if (maskType.id === 'ai-background') first.invert = true;
 
-  const handleGridClick = (
-    type: Mask,
-    forceNewMaskContainer: boolean = false,
-    invertInitial: boolean = false,
-    customName?: string,
-  ) => {
-    if (!forceNewMaskContainer && activeMaskContainerId) {
-      handleAddSubMask(activeMaskContainerId, type, SubMaskMode.Additive, -1, invertInitial, customName);
-    } else {
-      handleAddMaskContainer(type, invertInitial, customName);
+    if (skin || landscape) {
+      const range = skin ? createMaskLogic(Mask.Color, SubMaskMode.Intersect) : first;
+      range.parameters = {
+        isInitialDraw: false,
+        targetHue: skin ? 18 : vegetation ? 112 : 205,
+        targetSat: skin ? 40 : vegetation ? 48 : 45,
+        targetLum: skin ? 62 : vegetation ? 46 : 52,
+        tolerance: skin ? 24 : vegetation ? 42 : 35,
+        feather: skin ? 40 : 45,
+        rotation: adjustments.rotation ?? 0,
+        flipHorizontal: adjustments.flipHorizontal ?? false,
+        flipVertical: adjustments.flipVertical ?? false,
+        orientationSteps: adjustments.orientationSteps ?? 0,
+      };
+      if (skin) subMasks.push(range);
     }
-  };
 
-  const handleGridRightClick = (event: React.MouseEvent, type: Mask | null) => {
-    if (event.button !== 2) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (!type) return;
-    handleGridClick(type, true);
+    const id = destination ?? uuidv4();
+    setAdjustments((prev: Adjustments) => {
+      const masks = prev.masks ?? [];
+      if (destination) {
+        return {
+          ...prev,
+          masks: masks.map((container) => {
+            if (container.id !== destination) return container;
+            const next = [...container.subMasks];
+            next.splice(insertIndex >= 0 ? insertIndex : next.length, 0, ...subMasks);
+            return { ...container, subMasks: next };
+          }),
+        };
+      }
+      const count = masks.length + 1;
+      const name =
+        skin || landscape ? `${getMaskTypeName(maskType)} ${count}` : t('editor.masks.patches.maskName', { count });
+      return { ...prev, masks: [...masks, { ...INITIAL_MASK_CONTAINER, id, name, subMasks }] };
+    });
+    onSelectContainer(id);
+    onSelectMask(first.id);
+    setExpandedContainers((prev) => new Set(prev).add(id));
+    if (first.type === Mask.Brush || first.type === Mask.Flow) selectBrushToolForNewMask();
+    if (first.type === Mask.AiForeground) handleGenerateAiForegroundMask(first.id);
+    else if (first.type === Mask.AiSky) handleGenerateAiSkyMask(first.id);
+    else if (first.type === Mask.AiDepth) handleGenerateAiDepthMask(first.id, first.parameters);
   };
 
   const handleAddOthersMask = (event: React.MouseEvent) => {
@@ -363,76 +347,10 @@ export default function MasksPanel() {
     const options = OTHERS_MASK_TYPES.map((maskType) => ({
       label: getMaskTypeName(maskType),
       icon: maskType.icon,
-      onClick: () => handleGridClick(maskType.type),
-      onRightClick: () => handleGridClick(maskType.type, true),
+      onClick: () => handleCreateMask(maskType, activeMaskContainerId),
+      onRightClick: () => handleCreateMask(maskType),
     }));
     showContextMenu(rect.left, rect.bottom + 5, options);
-  };
-
-  const handleCreateMask = (maskType: MaskType) => {
-    if (maskType.id === 'ai-background') {
-      handleAddMaskContainer(Mask.AiForeground, true, t('masks.types.background'));
-    } else if (maskType.id === 'ai-people-skin') {
-      const fgMask = createMaskLogic(Mask.AiForeground);
-      fgMask.name = t('masks.types.peopleSkin');
-      const skinColor = createMaskLogic(Mask.Color, SubMaskMode.Intersect);
-      skinColor.parameters = {
-        ...skinColor.parameters,
-        isInitialDraw: false,
-        targetHue: 18,
-        targetSat: 40,
-        targetLum: 62,
-        tolerance: 24,
-        feather: 40,
-      };
-      const count = (adjustments.masks?.length || 0) + 1;
-      const newContainer = {
-        ...INITIAL_MASK_CONTAINER,
-        id: uuidv4(),
-        name: `${t('masks.types.peopleSkin')} ${count}`,
-        subMasks: [fgMask, skinColor],
-      };
-      setAdjustments((prev: Adjustments) => ({
-        ...prev,
-        masks: [...(prev.masks || []), newContainer],
-      }));
-      onSelectContainer(newContainer.id);
-      onSelectMask(fgMask.id);
-      setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
-      handleGenerateAiForegroundMask(fgMask.id);
-    } else if (maskType.id === 'ai-landscape-vegetation' || maskType.id === 'ai-landscape-water') {
-      const isVeg = maskType.id === 'ai-landscape-vegetation';
-      const label = t(isVeg ? 'masks.types.landscapeVegetation' : 'masks.types.landscapeWater');
-      const rangeMask = createMaskLogic(Mask.Color);
-      rangeMask.name = label;
-      rangeMask.parameters = {
-        ...rangeMask.parameters,
-        isInitialDraw: false,
-        targetHue: isVeg ? 112 : 205,
-        targetSat: isVeg ? 48 : 45,
-        targetLum: isVeg ? 46 : 52,
-        tolerance: isVeg ? 42 : 35,
-        feather: 45,
-      };
-      const count = (adjustments.masks?.length || 0) + 1;
-      const newContainer = {
-        ...INITIAL_MASK_CONTAINER,
-        id: uuidv4(),
-        name: `${label} ${count}`,
-        subMasks: [rangeMask],
-      };
-      setAdjustments((prev: Adjustments) => ({
-        ...prev,
-        masks: [...(prev.masks || []), newContainer],
-      }));
-      onSelectContainer(newContainer.id);
-      onSelectMask(rangeMask.id);
-      setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
-    } else if (maskType.id === 'ai-object') {
-      handleAddMaskContainer(Mask.AiSubject, false, t('masks.types.objectSelect'));
-    } else {
-      handleAddMaskContainer(maskType.type);
-    }
   };
 
   const handleAddMaskContextMenu = (event: React.MouseEvent, targetContainerId?: string | null) => {
@@ -447,7 +365,7 @@ export default function MasksPanel() {
         disabled: maskType.disabled,
         onClick: () => {
           if (targetContainerId) {
-            handleAddSubMask(targetContainerId, maskType.type, mode);
+            handleCreateMask(maskType, targetContainerId, mode);
           } else {
             handleCreateMask(maskType);
           }
@@ -460,7 +378,7 @@ export default function MasksPanel() {
     const buildModeSubmenu = (label: string, icon: any, mode: SubMaskMode) => ({
       label,
       icon,
-      submenu: MASK_PANEL_CREATION_TYPES.map((maskType) => {
+      submenu: MASK_PANEL_CREATION_TYPES.filter((item) => item.id !== 'ai-people-skin').map((maskType) => {
         if (maskType.id === 'others') {
           return {
             label: getMaskTypeName(maskType),
@@ -472,13 +390,13 @@ export default function MasksPanel() {
           label: getMaskTypeName(maskType),
           icon: maskType.icon,
           disabled: maskType.disabled,
-          onClick: () => handleAddSubMask(targetContainerId!, maskType.type, mode),
+          onClick: () => handleCreateMask(maskType, targetContainerId, mode),
         };
       }),
     });
 
     const options: any[] = buildMenu(
-      MASK_PANEL_CREATION_TYPES.filter((m) => m.id !== 'others'),
+      MASK_PANEL_CREATION_TYPES.filter((m) => m.id !== 'others' && (!targetContainerId || m.id !== 'ai-people-skin')),
       SubMaskMode.Additive,
     );
     const others = MASK_PANEL_CREATION_TYPES.find((m) => m.id === 'others');
@@ -498,9 +416,8 @@ export default function MasksPanel() {
       );
     }
 
-    const keyboardAnchor = event.detail === 0 && event.currentTarget instanceof HTMLButtonElement
-      ? event.currentTarget
-      : undefined;
+    const keyboardAnchor =
+      event.detail === 0 && event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : undefined;
     showContextMenu(rect.left, rect.bottom + 5, options, keyboardAnchor);
   };
 
@@ -691,16 +608,16 @@ export default function MasksPanel() {
     if (dragData.type === 'Creation' && dragData.maskType) {
       const creationFn = () => {
         if (overData?.type === 'Container') {
-          handleAddSubMask(overData.item!.id, dragData.maskType!);
+          handleCreateMask(dragData.maskType!, overData.item!.id);
         } else if (overData?.type === 'SubMask') {
           const container = adjustments.masks.find((m) => m.id === overData.parentId);
           const overId = over?.id;
           if (container && overId) {
             const targetIndex = container.subMasks.findIndex((sm) => sm.id === overId);
-            handleAddSubMask(overData.parentId!, dragData.maskType!, SubMaskMode.Additive, targetIndex);
+            handleCreateMask(dragData.maskType!, overData.parentId, SubMaskMode.Additive, targetIndex);
           }
         } else {
-          handleAddMaskContainer(dragData.maskType!);
+          handleCreateMask(dragData.maskType!);
         }
       };
 
@@ -823,7 +740,7 @@ export default function MasksPanel() {
     const newMaskSubMenu = allTypes.map((m) => ({
       label: getMaskTypeName(m),
       icon: m.icon,
-      onClick: () => handleAddMaskContainer(m.type),
+      onClick: () => handleCreateMask(m),
     }));
     showContextMenu(e.clientX, e.clientY, [
       {
@@ -949,7 +866,9 @@ export default function MasksPanel() {
                           onClick={(event: React.MouseEvent) =>
                             maskType.id === 'others' ? handleAddOthersMask(event) : handleCreateMask(maskType)
                           }
-                          onRightClick={(e: React.MouseEvent) => handleGridRightClick(e, maskType.type)}
+                          onRightClick={(e: React.MouseEvent) =>
+                            maskType.id === 'others' ? handleAddOthersMask(e) : handleCreateMask(maskType)
+                          }
                           isDraggable={maskType.id !== 'others'}
                           activeMaskContainerId={activeMaskContainerId}
                         />
@@ -1020,7 +939,6 @@ export default function MasksPanel() {
                         <NewMaskDropZone isOver={false} />
                       )}
                     </AnimatePresence>
-
                   </MasksListRoot>
                 )}
               </AnimatePresence>
@@ -1119,16 +1037,12 @@ export default function MasksPanel() {
                 className="bg-surface rounded-lg gap-2 p-2 flex flex-col items-center justify-center aspect-square w-20 shadow-xl opacity-90"
               >
                 {(() => {
-                  const maskType =
-                    MASK_PANEL_CREATION_TYPES.find((m) => m.type === activeDragItem.maskType) ||
-                    OTHERS_MASK_TYPES.find((m) => m.type === activeDragItem.maskType);
+                  const maskType = activeDragItem.maskType;
                   const Icon = maskType?.icon || Circle;
                   return (
                     <>
                       <Icon size={24} />
-                      <span className="text-center">
-                        {activeDragItem.maskType ? formatMaskTypeName(activeDragItem.maskType) : 'Mask'}
-                      </span>
+                      <span className="text-center">{maskType ? getMaskTypeName(maskType) : null}</span>
                     </>
                   );
                 })()}

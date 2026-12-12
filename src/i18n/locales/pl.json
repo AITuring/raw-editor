@@ -485,6 +485,10 @@
     }
   },
   "editor": {
+    "rawDecodeFailed": "Nie udało się zdekodować RAW. Edycja i eksport są niedostępne.",
+    "rawPreviewOnly": "Nie udało się zdekodować RAW. Dostępny jest tylko osadzony JPEG.",
+    "saveEmbeddedPreview": "Zapisz podgląd JPEG",
+    "previewSaveFailed": "Nie udało się zapisać podglądu. Wybierz nową nazwę. {{error}}",
     "adjustments": {
       "actions": {
         "applyPrevious": "Apply Previous",
@@ -1074,6 +1078,8 @@
       "resample": "Resample",
       "resampleLanczos": "Lanczos 3",
       "scale": "Scale",
+      "displayP3": "Display P3",
+      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "Export Image",
       "width": "Width"

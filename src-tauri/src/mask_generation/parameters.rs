@@ -108,8 +108,13 @@ pub(super) struct FlowMaskParameters {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ParametricMaskParameters {
+    #[serde(default = "unset_coordinate")]
     pub(super) target_x: f64,
+    #[serde(default = "unset_coordinate")]
     pub(super) target_y: f64,
+    pub(super) target_hue: Option<f32>,
+    pub(super) target_sat: Option<f32>,
+    pub(super) target_lum: Option<f32>,
     #[serde(default = "default_tolerance")]
     pub(super) tolerance: f32,
     #[serde(default)]
@@ -126,6 +131,10 @@ pub(super) struct ParametricMaskParameters {
     pub(super) orientation_steps: u8,
 }
 
+fn unset_coordinate() -> f64 {
+    -1.0
+}
+
 pub(super) fn default_tolerance() -> f32 {
     20.0
 }
@@ -133,8 +142,11 @@ pub(super) fn default_tolerance() -> f32 {
 impl Default for ParametricMaskParameters {
     fn default() -> Self {
         Self {
-            target_x: 0.0,
-            target_y: 0.0,
+            target_x: unset_coordinate(),
+            target_y: unset_coordinate(),
+            target_hue: None,
+            target_sat: None,
+            target_lum: None,
             tolerance: default_tolerance(),
             grow: 0.0,
             feather: 35.0,

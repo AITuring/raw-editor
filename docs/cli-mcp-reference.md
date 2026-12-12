@@ -36,14 +36,14 @@ raw_editor_cli dcp-info /path/to/Sony_A7RV_Neutral.dcp
 ```
 
 ### `develop <input_path> <output_path> [--dcp <path>] [--color-space srgb|display-p3|rec2020] [--quality 1-100]`
-对单张 RAW 或常规图像执行线性显影、可选双光源 `.dcp` 色彩配置应用与宽色域 `moxcms` 色彩空间转换，输出带对应 ICC 的 JPEG/PNG/TIFF：
+对单张 RAW 或常规图像执行线性显影、可选双光源 `.dcp` 色彩配置应用与宽色域 `moxcms` 色彩空间转换，输出带对应 ICC 的 JPEG。普通图像先按输入 ICC 和 EXIF 方向解码。
 
 ```bash
 raw_editor_cli develop /path/to/DSC00001.ARW /tmp/out_p3.jpg --color-space display-p3 --quality 95
 ```
 
 ### `batch <input_dir> <output_dir> [--dcp <path>] [--color-space srgb|display-p3|rec2020] [--quality 1-100]`
-递归扫描目录内支持的图像与 RAW 文件，利用 Rayon 并行批量显影输出并打印 JSON 汇总统计：
+默认扫描当前目录，指定 `--recursive` 时扫描子目录。单个文件失败后继续处理其余文件，并打印 JSON 汇总。只要有一项失败，进程退出码为 1，成功的 JPEG 保留。
 
 ```bash
 raw_editor_cli batch /path/to/shoot_raws /tmp/developed --color-space srgb --quality 92
@@ -64,7 +64,7 @@ raw_editor_cli mcp
 - `tools/list`：暴露以下 3 个标准工具：
   1. `inspect_image`（参数：`path`）— 读取图像元数据与 EXIF
   2. `inspect_dcp`（参数：`path`）— 解析 `.dcp` 相机配置文件结构
-  3. `develop_raw`（参数：`input_path`, `output_path`, 可选 `dcp_path`, `color_space`, `quality`）— 无头显影导出
+  3. `develop_raw`（参数：`inputPath`, `outputPath`, 可选 `dcpPath`, `colorSpace`, `quality`）— 无头显影导出
 - `tools/call`：执行上述工具并返回标准 MCP `content` JSON 结果
 
 ### AI 客户端配置示例（Claude Desktop / Cursor / Windsurf）

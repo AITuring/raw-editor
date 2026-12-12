@@ -362,6 +362,7 @@ export default function Controls() {
     setAdjustments({ dcpProfilePath: profilePath });
   };
 
+  const maxProfileAmount = adjustments.cameraProfile === 'monochrome' ? 100 : 200;
   const hasProfileAmount = (adjustments.cameraProfile ?? 'standard') !== 'standard';
   const hasProfileOptions = hasProfileAmount || selectedImage?.isRaw || !appSettings?.tonemapperOverrideEnabled;
   const profileOptionsLabel = t('editor.adjustments.profileOptions');
@@ -437,6 +438,10 @@ export default function Controls() {
                       setAdjustments((previous: Adjustments) => ({
                         ...previous,
                         cameraProfile: event.target.value as Adjustments['cameraProfile'],
+                        cameraProfileAmount:
+                          event.target.value === 'monochrome'
+                            ? Math.min(previous.cameraProfileAmount ?? 100, 100)
+                            : previous.cameraProfileAmount,
                       }))
                     }
                     value={adjustments.cameraProfile || 'standard'}
@@ -473,7 +478,7 @@ export default function Controls() {
                       defaultValue={100}
                       fillOrigin="min"
                       label={t('adjustments.basic.profileAmount')}
-                      max={200}
+                      max={maxProfileAmount}
                       min={0}
                       onChange={(event: any) =>
                         setAdjustments((previous: Adjustments) => ({
@@ -483,7 +488,7 @@ export default function Controls() {
                       }
                       onDragStateChange={onDragStateChange}
                       step={1}
-                      value={adjustments.cameraProfileAmount ?? 100}
+                      value={Math.min(adjustments.cameraProfileAmount ?? 100, maxProfileAmount)}
                     />
                   )}
                   {selectedImage.isRaw && (

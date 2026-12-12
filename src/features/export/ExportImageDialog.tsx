@@ -726,8 +726,8 @@ function ExportImageDialogContent({
                           value={colorSpace}
                         >
                           <option value="srgb">{t('export.exportDialog.srgb')}</option>
-                          <option value="display-p3">Display P3</option>
-                          <option value="rec2020">Rec.2020</option>
+                          <option value="display-p3">{t('export.exportDialog.displayP3')}</option>
+                          <option value="rec2020">{t('export.exportDialog.rec2020')}</option>
                         </select>
                       </label>
                     ) : (

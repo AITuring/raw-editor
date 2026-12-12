@@ -2,7 +2,7 @@ import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 
-import { Mask, SubMask, getMaskTypeName } from '../Masks';
+import { MaskType, SubMask, getMaskTypeName } from '../Masks';
 import { MaskContainer } from '../../../../utils/adjustments';
 import Text from '../../../ui/Text';
 import { TextColors, TextVariants, TextWeights } from '../../../../types/typography';
@@ -10,7 +10,7 @@ import { TextColors, TextVariants, TextWeights } from '../../../../types/typogra
 export interface DragData {
   type: 'Container' | 'SubMask' | 'Creation';
   item?: MaskContainer | SubMask;
-  maskType?: Mask;
+  maskType?: MaskType;
   parentId?: string;
 }
 
@@ -53,7 +53,7 @@ export function DraggableGridItem({ maskType, onClick, onRightClick, isDraggable
   const { t } = useTranslation();
   const { listeners, setNodeRef, isDragging } = useDraggable({
     id: `create-${maskType.id || maskType.type}`,
-    data: { type: 'Creation', maskType: maskType.type },
+    data: { type: 'Creation', maskType },
     disabled: !isDraggable || maskType.disabled,
   });
 

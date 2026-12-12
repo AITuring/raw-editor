@@ -294,7 +294,9 @@
     left: 50%;
     z-index: 70;
     display: flex;
-    max-width: min(460px, calc(100% - 24px));
+    width: max-content;
+    max-width: min(530px, calc(100% - 24px));
+    flex-wrap: wrap;
     min-height: 32px;
     align-items: center;
     gap: 7px;
@@ -316,7 +318,7 @@
 
   .editor-load-error > span {
     min-width: 0;
-    flex: 1;
+    flex: 1 1 160px;
   }
 
   .editor-load-error > button {

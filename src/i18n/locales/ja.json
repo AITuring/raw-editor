@@ -453,6 +453,10 @@
     }
   },
   "editor": {
+    "rawDecodeFailed": "RAW のデコードに失敗したため、編集や書き出しができません。",
+    "rawPreviewOnly": "RAW のデコードに失敗しました。埋め込み JPEG のみ表示しています。",
+    "saveEmbeddedPreview": "プレビューを JPEG で保存",
+    "previewSaveFailed": "保存できません。新しいファイル名を指定してください。{{error}}",
     "adjustments": {
       "actions": {
         "applyPrevious": "Apply Previous",
@@ -1028,6 +1032,8 @@
       "resample": "Resample",
       "resampleLanczos": "Lanczos 3",
       "scale": "Scale",
+      "displayP3": "Display P3",
+      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "Export Image",
       "width": "Width"

@@ -154,7 +154,7 @@ export default function AppModals(props: AppModalsProps) {
   );
 
   const editorExportSource = useMemo<ExportDialogSource | null>(() => {
-    if (!selectedImage) return null;
+    if (!selectedImage?.isReady || selectedImage.isNativeReady === false) return null;
     const previewSrc = finalPreviewUrl || selectedImage.originalUrl || selectedImage.thumbnailUrl;
     if (!previewSrc) return null;
 
@@ -195,7 +195,8 @@ export default function AppModals(props: AppModalsProps) {
   const handleEditorExport = useCallback(
     async (settings: ExportDialogSettings, onPhaseChange: ExportPhaseListener): Promise<string | null> => {
       const { selectedImage: currentImage, adjustments: currentEditAdjustments } = useEditorStore.getState();
-      if (!currentImage) throw new Error(t('export.status.noImageSelected'));
+      if (!currentImage?.isReady || currentImage.isNativeReady === false)
+        throw new Error(t('export.status.noImageSelected'));
 
       const format = EXPORT_DIALOG_FORMATS.find((candidate) => candidate.id === settings.format);
       if (!format) throw new Error(`Unsupported export format: ${settings.format}`);

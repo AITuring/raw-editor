@@ -74,6 +74,9 @@ const bundled = await build({
   stdin: {
     contents: `
       export * from './src/features/export/exportDialog';
+      export { Panel } from './src/components/ui/AppProperties';
+      export { useEditorStore } from './src/store/useEditorStore';
+      export { useUIStore } from './src/store/useUIStore';
       export * from './src/features/export/exportCropEdges';
       export { resolveCropPixelRect } from './src/utils/cropUtils';
     `,
@@ -98,7 +101,24 @@ const {
   getExportCropEdges,
   resizeExportForCrop,
   resolveCropPixelRect,
+  Panel,
+  useEditorStore,
+  useUIStore,
 } = await import(`data:text/javascript;base64,${moduleSource}`);
+
+// The viewer can show a cached frame or a provisional JPEG before the native
+// loader has a developed image. Neither should unlock full-resolution export.
+for (const [isReady, isNativeReady, expected] of [
+  [false, false, false],
+  [true, false, false],
+  [true, true, true],
+]) {
+  useEditorStore.getState().setEditor({ selectedImage: { path: '/example.nef', isReady, isNativeReady } });
+  useUIStore.getState().setUI({ activeView: 'editor', isEditorExportDialogOpen: false });
+  useUIStore.getState().setRightPanel(Panel.Export);
+  assert.equal(useUIStore.getState().isEditorExportDialogOpen, expected);
+}
+assert.equal(buildSuggestedExportPath('/example.nef?vc=2', '_preview', 'jpeg'), '/example_preview.jpg');
 
 const initial = createInitialExportDialogSettings({ width: 6480, height: 9664 }, 'jpeg', {
   Artist: 'Museum Team',

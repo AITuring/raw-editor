@@ -3,11 +3,11 @@
 //! collaborating with AI agents (`ARCH.2` / `QA.2`).
 
 use image::GenericImageView;
-use mozjpeg_rs::Preset;
+use mozjpeg_rs::{Encoder, Preset};
 use raw_editor_lib::{
     OutputColorSpace, apply_cpu_default_raw_processing, convert_rgb8_srgb_to_output_space,
     dcp_profile, develop_raw_image_with_dcp, estimate_as_shot_temperature, is_raw_file,
-    read_exif_data, srgb_preview_encoder,
+    load_image_with_orientation, read_exif_data,
 };
 use serde_json::{Value, json};
 use std::env;
@@ -23,8 +23,8 @@ fn print_usage() {
         "Usage:
   raw-editor-cli inspect <image_path>
   raw-editor-cli dcp-info <dcp_path>
-  raw-editor-cli develop <input_path> <output_jpg_path> [--dcp <dcp_path>] [--highlight-compression <f32>] [--quality <u8>] [--max-edge <u32>]
-  raw-editor-cli batch <input_dir> <output_dir> [--dcp <dcp_path>] [--highlight-compression <f32>] [--quality <u8>] [--max-edge <u32>] [--recursive]
+  raw-editor-cli develop <input_path> <output_jpg_path> [--dcp <dcp_path>] [--highlight-compression <f32>] [--quality <u8>] [--max-edge <u32>] [--color-space srgb|display-p3|rec2020]
+  raw-editor-cli batch <input_dir> <output_dir> [--dcp <dcp_path>] [--highlight-compression <f32>] [--quality <u8>] [--max-edge <u32>] [--color-space srgb|display-p3|rec2020] [--recursive]
   raw-editor-cli mcp"
     );
 }
@@ -74,19 +74,23 @@ fn develop_one_json(
     };
 
     let mut image = if is_raw_file(input_path) {
-        let mut linear = develop_raw_image_with_dcp(
-            &bytes,
-            false,
-            options.highlight_compression,
-            "auto".to_string(),
-            loaded_dcp.as_ref(),
-            None,
-        )
+        let mut linear = std::panic::catch_unwind(|| {
+            develop_raw_image_with_dcp(
+                &bytes,
+                false,
+                options.highlight_compression,
+                "auto".to_string(),
+                loaded_dcp.as_ref(),
+                None,
+            )
+        })
+        .map_err(|_| format!("RAW decoder panicked for '{input_path}'"))?
         .map_err(|e| format!("RAW develop failed: {e}"))?;
         apply_cpu_default_raw_processing(&mut linear);
         linear
     } else {
-        image::load_from_memory(&bytes).map_err(|e| format!("Image decode failed: {e}"))?
+        load_image_with_orientation(&bytes, None)
+            .map_err(|e| format!("Image decode failed: {e}"))?
     };
 
     let (orig_w, orig_h) = image.dimensions();
@@ -112,7 +116,8 @@ fn develop_one_json(
         }
     }
 
-    let jpeg_bytes = srgb_preview_encoder(Preset::BaselineFastest)
+    let jpeg_bytes = Encoder::new(Preset::BaselineFastest)
+        .icc_profile(options.color_space.icc_profile()?.to_vec())
         .quality(options.quality)
         .encode_rgb(rgb8.as_raw(), out_w, out_h)
         .map_err(|e| format!("JPEG encode failed: {e}"))?;
@@ -287,6 +292,13 @@ fn cmd_batch(args: &[String]) -> Result<(), String> {
         "{}",
         serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?
     );
+    if !failed.is_empty() {
+        return Err(format!(
+            "{} of {} exports failed",
+            failed.len(),
+            inputs.len()
+        ));
+    }
     Ok(())
 }
 
@@ -337,7 +349,7 @@ fn handle_mcp_request(req: &Value) -> Option<Value> {
                 },
                 {
                     "name": "develop_raw",
-                    "description": "Develop a RAW or raster image headlessly into an sRGB ICC-tagged JPEG with optional .dcp profile.",
+                    "description": "Develop a RAW or raster image headlessly into a JPEG with a matching output ICC profile and optional .dcp input profile.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -346,7 +358,8 @@ fn handle_mcp_request(req: &Value) -> Option<Value> {
                             "dcpPath": { "type": "string" },
                             "highlightCompression": { "type": "number" },
                             "quality": { "type": "integer" },
-                            "maxEdge": { "type": "integer" }
+                            "maxEdge": { "type": "integer" },
+                            "colorSpace": { "type": "string", "enum": ["srgb", "display-p3", "rec2020"] }
                         },
                         "required": ["inputPath", "outputPath"]
                     }

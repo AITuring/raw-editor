@@ -2017,10 +2017,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         } else if (p_mode == 5u) {
             profiled = vec3<f32>(p_luma);
         }
-        composite_rgb_linear = mix(composite_rgb_linear, profiled, clamp(p_amt, 0.0, 1.0));
-        if (p_amt > 1.0) {
-            composite_rgb_linear = composite_rgb_linear + (profiled - composite_rgb_linear) * (p_amt - 1.0) * 0.5;
-        }
+        // Retain the original delta for the half-strength extension above 100%.
+        // Extrapolating monochrome would introduce inverted chroma.
+        let extra = select(0.5 * max(p_amt - 1.0, 0.0), 0.0, p_mode == 5u);
+        let amount = min(p_amt, 1.0) + extra;
+        composite_rgb_linear = mix(composite_rgb_linear, profiled, amount);
     }
 
     if (adjustments.global.vignette_amount != 0.0) {

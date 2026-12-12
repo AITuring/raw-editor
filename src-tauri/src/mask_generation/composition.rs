@@ -254,13 +254,7 @@ impl TiledSubMaskRasterizer {
         match self {
             Self::Color(parameters) | Self::Luminance(parameters) => {
                 range_source.is_some_and(|source| {
-                    let (width, height) = source.source_dimensions();
-                    let target_x = parameters.target_x.round() as i32;
-                    let target_y = parameters.target_y.round() as i32;
-                    target_x >= 0
-                        && target_y >= 0
-                        && target_x < width as i32
-                        && target_y < height as i32
+                    parameters.has_reference(source, matches!(self, Self::Color(_)))
                 })
             }
             Self::Ai(_) => true,
@@ -353,9 +347,15 @@ pub(super) fn should_generate_sub_mask_in_tiles(
         "color" | "luminance" => {
             serde_json::from_value::<ParametricMaskParameters>(sub_mask.parameters.clone())
                 .is_ok_and(|parameters| {
-                    has_composition
-                        || GrowFeatherPlan::new(parameters.grow, parameters.feather, width, height)
-                            .has_effect()
+                    parameters.has_target(sub_mask.mask_type == "color")
+                        && (has_composition
+                            || GrowFeatherPlan::new(
+                                parameters.grow,
+                                parameters.feather,
+                                width,
+                                height,
+                            )
+                            .has_effect())
                 })
         }
         // AI masks keep their decoded source bitmap, but bounded output/filter tiles avoid a

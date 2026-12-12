@@ -453,6 +453,10 @@
     }
   },
   "editor": {
+    "rawDecodeFailed": "RAW 解码失败，无法编辑或导出原片。",
+    "rawPreviewOnly": "RAW 解码失败，当前仅显示内嵌 JPEG，无法导出原片。",
+    "saveEmbeddedPreview": "另存预览 JPEG",
+    "previewSaveFailed": "预览保存失败，请使用新文件名。{{error}}",
     "openingImage": "正在打开照片…",
     "preparingDevelopedPreview": "正在生成可编辑预览…",
     "whiteBalance": {
@@ -1063,6 +1067,8 @@
       "resampleLanczos": "Lanczos 3",
       "restoreExportCrop": "恢复原裁剪框",
       "scale": "缩放",
+      "displayP3": "Display P3",
+      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "导出图片",
       "trimExportEdges": "裁去空白边缘",

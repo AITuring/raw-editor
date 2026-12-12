@@ -469,6 +469,10 @@
     }
   },
   "editor": {
+    "rawDecodeFailed": "No se pudo decodificar el RAW para editarlo o exportarlo.",
+    "rawPreviewOnly": "No se pudo decodificar el RAW. Solo está disponible el JPEG incrustado.",
+    "saveEmbeddedPreview": "Guardar vista previa JPEG",
+    "previewSaveFailed": "No se pudo guardar la vista previa. Elige un nombre nuevo. {{error}}",
     "adjustments": {
       "actions": {
         "applyPrevious": "Apply Previous",
@@ -1052,6 +1056,8 @@
       "resample": "Resample",
       "resampleLanczos": "Lanczos 3",
       "scale": "Scale",
+      "displayP3": "Display P3",
+      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "Export Image",
       "width": "Width"

@@ -303,6 +303,44 @@ pub async fn load_fast_embedded_preview(
     Ok(tauri::ipc::Response::new(bytes_result))
 }
 
+// Explicit recovery only. Never insert a preview into the developed image cache.
+fn write_embedded_preview(source: &Path, destination: &Path) -> anyhow::Result<()> {
+    use std::io::Write;
+
+    anyhow::ensure!(is_raw_file(source), "Expected a RAW source");
+    anyhow::ensure!(
+        destination
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg")),
+        "Choose a JPEG destination"
+    );
+    let source_name = source.to_string_lossy();
+    let preview = match read_file_mapped(source) {
+        Ok(bytes) => extract_fast_embedded_preview(&bytes, &source_name),
+        Err(_) => extract_fast_embedded_preview(&fs::read(source)?, &source_name),
+    }
+    .ok_or_else(|| anyhow::anyhow!("No embedded preview available"))?
+    .into_rgb8();
+    let jpeg = crate::color_management::srgb_preview_encoder(mozjpeg_rs::Preset::BaselineFastest)
+        .quality(95)
+        .encode_rgb(preview.as_raw(), preview.width(), preview.height())
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let mut tmp = tempfile::NamedTempFile::new_in(destination.parent().unwrap_or(Path::new(".")))?;
+    tmp.write_all(&jpeg)?;
+    tmp.persist_noclobber(destination)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn save_embedded_preview(path: String, output_path: String) -> Result<(), String> {
+    let (source, _) = parse_virtual_path(&path);
+    tokio::task::spawn_blocking(move || write_embedded_preview(&source, Path::new(&output_path)))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+}
+
 const MAX_NEIGHBOR_PREFETCH_COUNT: usize = 3;
 
 #[tauri::command]
@@ -459,5 +497,51 @@ mod raw_profile_tests {
             decoded_cache_key("image.ARW", custom)
         );
         assert!(raw_profile_choice(&json!({"dcpProfilePath": "notes.txt"})).is_none());
+    }
+}
+
+#[cfg(test)]
+mod raw_decode_tests {
+    use super::*;
+
+    #[test]
+    fn embedded_jpeg_is_only_available_as_an_explicit_preview() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("preview-only.nef");
+        let output = dir.path().join("preview.jpg");
+        let jpeg =
+            crate::color_management::srgb_preview_encoder(mozjpeg_rs::Preset::BaselineFastest)
+                .encode_rgb(&[128; 32 * 16 * 3], 32, 16)
+                .unwrap();
+        // TIFF IFD containing JPEGInterchangeFormat and Length, no sensor plane.
+        let mut bytes = b"II\x2a\0\x08\0\0\0\x02\0".to_vec();
+        for (tag, value) in [(513u16, 38u32), (514, jpeg.len() as u32)] {
+            bytes.extend(tag.to_le_bytes());
+            bytes.extend([4, 0, 1, 0, 0, 0]);
+            bytes.extend(value.to_le_bytes());
+        }
+        bytes.extend([0; 4]);
+        bytes.extend(jpeg);
+        fs::write(&source, &bytes).unwrap();
+        let path = source.to_str().unwrap();
+        for fast in [false, true] {
+            let error = load_base_image_from_bytes_without_exif_persistence(
+                &bytes,
+                path,
+                fast,
+                &Default::default(),
+                None,
+            )
+            .unwrap_err();
+            assert!(
+                error.to_string().starts_with("RAW_DECODE_FAILED:"),
+                "{error}"
+            );
+        }
+        write_embedded_preview(&source, &output).unwrap();
+        assert_eq!(image::image_dimensions(&output).unwrap(), (32, 16));
+        assert!(write_embedded_preview(&source, &output).is_err());
+        assert!(write_embedded_preview(&source, &source).is_err());
+        assert_eq!(fs::read(source).unwrap(), bytes);
     }
 }

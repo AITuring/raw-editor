@@ -59,6 +59,7 @@ pub use color_management::{
 pub use exif_processing::read_exif_data;
 pub use formats::is_raw_file;
 pub use gpu_processing::stage_cache::{PipelineStage, PipelineStageCache, StagePlan};
+pub use image_loader::load_image_with_orientation;
 pub use image_processing::apply_cpu_default_raw_processing;
 pub use image_stack::source_lock_sidecar;
 #[cfg(test)]
@@ -663,6 +664,7 @@ pub fn run() {
             denoising::save_denoised_image,
             image_loader::load_image,
             image_loader::load_fast_embedded_preview,
+            image_loader::save_embedded_preview,
             image_loader::is_image_cached,
             dcp_profile::inspect_dcp_profile,
             preset_converter::read_camera_raw_sidecar,
@@ -747,7 +749,7 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(#[allow(unused_variables)] |app_handle, event| {
+        .run(#[allow(unused_variables)] move |app_handle, event| {
             match event {
                 #[cfg(target_os = "macos")]
                 tauri::RunEvent::Opened { urls } => {
@@ -760,14 +762,16 @@ pub fn run() {
                         log::info!("macOS initial open: Stored path {} for later.", path_str);
                     }
                 }
-                tauri::RunEvent::ExitRequested { api, .. } => {
+                tauri::RunEvent::ExitRequested { api, code, .. } => {
                     api.prevent_exit();
+                    // Preserve headless export failures for scripts and batch callers.
+                    let status = if is_headless { code.unwrap_or(1) } else { 0 };
 
                     #[cfg(target_os = "macos")]
-                    unsafe { libc::_exit(0); }
+                    unsafe { libc::_exit(status); }
 
                     #[cfg(not(target_os = "macos"))]
-                    std::process::exit(0);
+                    std::process::exit(status);
                 }
                 tauri::RunEvent::Exit => {
                     #[cfg(target_os = "macos")]

@@ -111,7 +111,7 @@ export default function EditorView({
       imageRatings={imageRatings}
       isCopied={isCopied}
       isCopyDisabled={!selectedImage?.isReady}
-      isExportDisabled={!selectedImage?.isReady}
+      isExportDisabled={!selectedImage?.isReady || selectedImage.isNativeReady === false}
       isFilmstripVisible={uiVisibility.filmstrip}
       isLoading={isViewLoading}
       isPasted={isPasted}

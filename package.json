@@ -24,6 +24,7 @@
     "contracts:check": "node scripts/run-contracts.mjs",
     "color-contract:check": "node tests/color-contract-boundary.mjs",
     "general-raw:regression": "node scripts/general-raw-regression.mjs",
+    "develop-output:check": "cargo test --manifest-path src-tauri/Cargo.toml --test develop_output -- --include-ignored --test-threads=1",
     "general-raw:check": "node scripts/general-raw-regression.mjs --check",
     "batch-geometry-preview:check": "node tests/batch-geometry-preview-contract.mjs",
     "crop-transform:check": "node tests/crop-transform-contract.mjs",

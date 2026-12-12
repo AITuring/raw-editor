@@ -1,8 +1,7 @@
 //! Decoding source bytes into the base image.
 //!
-//! RAW files develop through rawler with an embedded-preview fallback for files
-//! that cannot be developed; other formats decode with their embedded ICC
-//! profile and EXIF orientation applied.
+//! Only the dedicated preview commands may use an embedded JPEG. The
+//! editor cache, full renders and batch exports require a successful decode.
 
 use crate::Cursor;
 use crate::app_settings::AppSettings;
@@ -14,7 +13,6 @@ use crate::color_management::{
 use crate::formats::is_psd_file;
 use crate::formats::is_raw_file;
 use crate::image_processing::apply_orientation;
-use crate::image_processing::apply_srgb_to_linear;
 use crate::image_processing::remove_raw_artifacts_and_enhance;
 use crate::psd_loader::load_psd_image;
 use anyhow::Context;
@@ -173,40 +171,13 @@ pub(super) fn load_base_image_from_bytes_with_exif_persistence(
                     return Err(classified);
                 }
 
-                log::warn!(
-                    "Error developing RAW file '{}': {}",
-                    path_for_ext_check,
-                    classified
-                );
-                if let Some(preview) = safe_embedded_preview_fallback(bytes, path_for_ext_check) {
-                    log::warn!(
-                        "Using embedded preview fallback for '{}' ({}x{})",
-                        path_for_ext_check,
-                        preview.width(),
-                        preview.height()
-                    );
-
-                    return Ok(linearize_embedded_preview(preview));
-                }
-                Err(classified)
-            }
-            Err(_) => {
-                log::error!("Panic while processing RAW file: {}", path_for_ext_check);
-                if let Some(preview) = safe_embedded_preview_fallback(bytes, path_for_ext_check) {
-                    log::warn!(
-                        "Using embedded preview fallback for '{}' after RAW decoder panic ({}x{})",
-                        path_for_ext_check,
-                        preview.width(),
-                        preview.height()
-                    );
-
-                    return Ok(linearize_embedded_preview(preview));
-                }
                 Err(anyhow!(
-                    "Failed to process RAW file: {}",
-                    path_for_ext_check
+                    "RAW_DECODE_FAILED: {path_for_ext_check}: {classified}"
                 ))
             }
+            Err(_) => Err(anyhow!(
+                "RAW_DECODE_FAILED: decoder panicked for '{path_for_ext_check}'"
+            )),
         }
     } else {
         let mut image = if is_psd_file(path_for_ext_check) {
@@ -388,17 +359,6 @@ pub(super) fn safe_embedded_preview_fallback(bytes: &[u8], path: &str) -> Option
             None
         }
     }
-}
-
-pub(super) fn linearize_embedded_preview(preview: DynamicImage) -> DynamicImage {
-    let preview = DynamicImage::ImageRgb32F(preview.to_rgb32f());
-    let mut linear_preview = apply_srgb_to_linear(preview).into_rgb32f();
-    for pixel in linear_preview.pixels_mut() {
-        pixel[0] *= 0.4;
-        pixel[1] *= 0.4;
-        pixel[2] *= 0.4;
-    }
-    DynamicImage::ImageRgb32F(linear_preview)
 }
 
 pub(super) fn read_embedded_icc<D: ImageDecoder>(

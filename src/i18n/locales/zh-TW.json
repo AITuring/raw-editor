@@ -453,6 +453,10 @@
     }
   },
   "editor": {
+    "rawDecodeFailed": "RAW 解碼失敗，無法編輯或匯出原始檔。",
+    "rawPreviewOnly": "RAW 解碼失敗，目前僅顯示內嵌 JPEG，無法匯出原始檔。",
+    "saveEmbeddedPreview": "另存預覽 JPEG",
+    "previewSaveFailed": "預覽儲存失敗，請使用新檔名。{{error}}",
     "adjustments": {
       "actions": {
         "applyPrevious": "套用上一張",
@@ -1049,6 +1053,8 @@
       "resample": "重新取樣",
       "resampleLanczos": "Lanczos 3",
       "scale": "縮放",
+      "displayP3": "Display P3",
+      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "匯出影像",
       "width": "寬度"

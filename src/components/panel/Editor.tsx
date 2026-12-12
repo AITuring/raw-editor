@@ -3,6 +3,9 @@ import { Crop, PercentCrop } from 'react-image-crop';
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import clsx from 'clsx';
 import { invoke } from '@tauri-apps/api/core';
+import { save } from '@tauri-apps/plugin-dialog';
+import { buildSuggestedExportPath, ensureExportPathExtension } from '../../features/export/exportDialog';
+import { message } from '../ui/messageApi';
 import { useTranslation } from 'react-i18next';
 
 import { ImageDimensions, RenderSize, useImageRenderSize } from '../../hooks/useImageRenderSize';
@@ -225,6 +228,27 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     },
     [],
   );
+
+  const [savingPreview, setSavingPreview] = useState(false);
+  const saveEmbeddedPreview = async () => {
+    if (!selectedImage || savingPreview) return;
+    const path = selectedImage.path;
+    setSavingPreview(true);
+    try {
+      const destination = await save({
+        defaultPath: buildSuggestedExportPath(path, '_preview', 'jpeg'),
+        filters: [{ name: 'JPEG', extensions: ['jpg', 'jpeg'] }],
+        title: t('editor.saveEmbeddedPreview'),
+      });
+      if (!destination) return;
+      await invoke(Invokes.SaveEmbeddedPreview, { path, outputPath: ensureExportPathExtension(destination, 'jpeg') });
+      message.success(t('export.status.success'));
+    } catch (error) {
+      message.error(t('editor.previewSaveFailed', { error: String(error) }));
+    } finally {
+      setSavingPreview(false);
+    }
+  };
 
   const retryImageLoad = useCallback(() => {
     useLibraryStore.getState().setLibrary({ isViewLoading: true });
@@ -2369,6 +2393,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const showCropPreviewStatus =
     isCropping && selectedImage.isReady && !imageLoadError &&
     (cropPreviewFailed || isCropPreviewUpdating || isCropPreviewDecoding || !isCropViewVisible);
+  const rawDecodeFailed = imageLoadError?.startsWith('RAW_DECODE_FAILED:');
   const isPreparingPreview =
     !imageLoadError && !isWgpuActive && (!selectedImage.isReady || Boolean(provisionalPreviewSize));
 
@@ -2383,7 +2408,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       )}
     >
       {hasRenderedAnyPreview && <div className="hidden" data-bench-id="editor-first-frame" />}
-      {hasRenderedAnyPreview && !isPreparingPreview && (
+      {hasRenderedAnyPreview && !isPreparingPreview && !imageLoadError && (
         <div className="hidden" data-bench-id="editor-developed-frame" />
       )}
       <div
@@ -2478,11 +2503,30 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         )}
 
         {imageLoadError && (
-          <div className="editor-load-error" role="alert">
+          <div
+            className="editor-load-error"
+            role="alert"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+          >
             <AlertTriangle aria-hidden="true" size={15} strokeWidth={1.8} />
-            <span className="truncate" title={imageLoadError}>
-              {t('library.import.openFailed')}
+            <span title={imageLoadError}>
+              {rawDecodeFailed
+                ? provisionalPreviewSize
+                  ? t('editor.rawPreviewOnly')
+                  : t('editor.rawDecodeFailed')
+                : t('library.import.openFailed')}
             </span>
+            {rawDecodeFailed && provisionalPreviewSize && !isAndroid && (
+              <button
+                className="ui-button ui-button--secondary ui-button--sm shrink-0"
+                disabled={savingPreview}
+                onClick={saveEmbeddedPreview}
+                type="button"
+              >
+                {t('editor.saveEmbeddedPreview')}
+              </button>
+            )}
             <button
               className="ui-button ui-button--secondary ui-button--sm shrink-0"
               onClick={retryImageLoad}
