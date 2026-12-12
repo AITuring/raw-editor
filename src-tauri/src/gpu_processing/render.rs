@@ -35,18 +35,26 @@ pub(super) fn lock_gpu_resources<'a>(
     base_image: &dyn GpuInputSource,
     transform_hash: u64,
     output_to_display: bool,
+    float_export: bool,
 ) -> Result<LockedGpuResources<'a>, String> {
     let (width, height) = base_image.dimensions();
     let device = &context.device;
     let queue = &context.queue;
+    let input_format = if float_export {
+        wgpu::TextureFormat::Rgba32Float
+    } else {
+        wgpu::TextureFormat::Rgba16Float
+    };
     let requested_texture_plan = GpuProcessorTexturePlan::new(width, height, output_to_display);
 
     let mut processor_lock = state.gpu_processor.lock().unwrap();
     let needs_new_processor = match processor_lock.as_ref() {
         Some(processor) => {
-            processor
-                .texture_plan()
-                .should_rebuild_for(width, height, output_to_display)
+            (processor.processor.tile_output_texture.format() == wgpu::TextureFormat::Rgba32Float)
+                != float_export
+                || processor
+                    .texture_plan()
+                    .should_rebuild_for(width, height, output_to_display)
         }
         None => true,
     };
@@ -54,7 +62,16 @@ pub(super) fn lock_gpu_resources<'a>(
     if needs_new_processor {
         let previous_bytes = processor_lock
             .as_ref()
-            .map(|processor| processor.texture_plan().logical_texture_bytes())
+            .map(|processor| {
+                processor.texture_plan().logical_texture_bytes_for_output(
+                    processor
+                        .processor
+                        .tile_output_texture
+                        .format()
+                        .block_copy_size(None)
+                        .unwrap_or(4) as usize,
+                )
+            })
             .unwrap_or(0);
         log::info!(
             "Creating GPU processor for {}x{} (native display: {}, logical textures: {} -> {} bytes)",
@@ -62,7 +79,11 @@ pub(super) fn lock_gpu_resources<'a>(
             requested_texture_plan.processing_height,
             output_to_display,
             previous_bytes,
-            requested_texture_plan.logical_texture_bytes()
+            requested_texture_plan.logical_texture_bytes_for_output(if float_export {
+                16
+            } else {
+                4
+            })
         );
 
         drop(processor_lock.take());
@@ -75,7 +96,13 @@ pub(super) fn lock_gpu_resources<'a>(
             });
         }
 
-        let new_processor = GpuProcessor::new(context.clone(), width, height, output_to_display)?;
+        let new_processor = GpuProcessor::with_precision(
+            context.clone(),
+            width,
+            height,
+            output_to_display,
+            float_export,
+        )?;
         *processor_lock = Some(crate::GpuProcessorState {
             processor: new_processor,
             width: requested_texture_plan.processing_width,
@@ -88,7 +115,10 @@ pub(super) fn lock_gpu_resources<'a>(
     let mut cache_lock = state.gpu_image_cache.lock().unwrap();
     let needs_new_cache = match cache_lock.as_ref() {
         Some(cache) => {
-            cache.transform_hash != transform_hash || cache.width != width || cache.height != height
+            cache.texture.format() != input_format
+                || cache.transform_hash != transform_hash
+                || cache.width != width
+                || cache.height != height
         }
         None => true,
     };
@@ -115,7 +145,7 @@ pub(super) fn lock_gpu_resources<'a>(
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba16Float,
+            format: input_format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -312,6 +342,7 @@ pub fn process_and_stream_rgba_rows(
     transform_hash: u64,
     mut request: RenderRequest,
     caller_id: &str,
+    float_export: bool,
     row_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(u32, u32), String> {
     let start_time = Instant::now();
@@ -325,8 +356,14 @@ pub fn process_and_stream_rgba_rows(
     }
 
     populate_dehaze_airlight(&mut request.adjustments, base_image);
-    let (processor_lock, cache_lock) =
-        lock_gpu_resources(context, state.inner(), base_image, transform_hash, false)?;
+    let (processor_lock, cache_lock) = lock_gpu_resources(
+        context,
+        state.inner(),
+        base_image,
+        transform_hash,
+        false,
+        float_export,
+    )?;
     let processor_state = processor_lock.as_ref().unwrap();
     let cache = cache_lock.as_ref().unwrap();
     let (_, out_width, out_height, _, _) = processor_state.processor.run(
@@ -354,7 +391,16 @@ pub fn reclaim_gpu_resources_after_export(context: &GpuContext, state: &AppState
     let mut processor_lock = state.gpu_processor.lock().unwrap();
     let processor_bytes = processor_lock
         .as_ref()
-        .map(|processor| processor.texture_plan().logical_texture_bytes())
+        .map(|processor| {
+            processor.texture_plan().logical_texture_bytes_for_output(
+                processor
+                    .processor
+                    .tile_output_texture
+                    .format()
+                    .block_copy_size(None)
+                    .unwrap_or(4) as usize,
+            )
+        })
         .unwrap_or(0);
 
     let mut cache_lock = state.gpu_image_cache.lock().unwrap();
@@ -363,7 +409,7 @@ pub fn reclaim_gpu_resources_after_export(context: &GpuContext, state: &AppState
         .map(|cache| {
             (cache.width as usize)
                 .saturating_mul(cache.height as usize)
-                .saturating_mul(8)
+                .saturating_mul(cache.texture.format().block_copy_size(None).unwrap_or(8) as usize)
         })
         .unwrap_or(0);
 
@@ -477,6 +523,7 @@ pub(super) fn process_and_get_dynamic_image_inner(
         base_image,
         transform_hash,
         output_to_display,
+        false,
     )?;
     let processor_state = processor_lock.as_ref().unwrap();
     let processor = &processor_state.processor;

@@ -246,6 +246,14 @@ impl<'a> GeometryWarpRows<'a> {
     }
 
     pub fn write_rgba16f_row(&self, y: u32, output: &mut [f16]) -> Result<(), String> {
+        self.write_float_row(y, output)
+    }
+
+    pub(crate) fn write_float_row<T: crate::gpu_processing::GpuSample>(
+        &self,
+        y: u32,
+        output: &mut [T],
+    ) -> Result<(), String> {
         if y >= self.crop.height {
             return Err(format!(
                 "Geometry output row {} is outside cropped height {}",
@@ -254,10 +262,10 @@ impl<'a> GeometryWarpRows<'a> {
         }
         let width = self.crop.width as usize;
         let samples = width.checked_mul(4).ok_or_else(|| {
-            "Geometry RGBA16F row exceeds the addressable buffer size".to_string()
+            "Geometry floating-point row exceeds the addressable buffer size".to_string()
         })?;
         if output.len() < samples {
-            return Err("Geometry RGBA16F row staging buffer is too small".to_string());
+            return Err("Geometry floating-point row staging buffer is too small".to_string());
         }
 
         let output_y = self.crop.y + y;
@@ -281,7 +289,7 @@ impl<'a> GeometryWarpRows<'a> {
                         .sample_pixel(&sample_context, current_vec, &mut pixel);
                 }
                 for (output, value) in output_pixel.iter_mut().zip(pixel) {
-                    *output = f16::from_f32(value);
+                    *output = T::from_channel(value);
                 }
             }
             return Ok(());
@@ -295,9 +303,9 @@ impl<'a> GeometryWarpRows<'a> {
         debug_assert_eq!(geometry_y, last_geometry_y);
         let geometry_x = first_geometry_x.min(last_geometry_x);
         self.context
-            .write_rgba16f_row(geometry_y, geometry_x, width, output)?;
+            .write_float_row(geometry_y, geometry_x, width, output)?;
         if first_geometry_x > last_geometry_x {
-            reverse_rgba16f_pixels(&mut output[..samples]);
+            reverse_rgba_pixels(&mut output[..samples]);
         }
         Ok(())
     }
@@ -374,10 +382,10 @@ impl<'a> GeometryWarpRows<'a> {
                 let geometry_y = geometry_y + row as u32;
                 if self.context.is_identity {
                     self.context
-                        .write_rgba16f_row(geometry_y, geometry_x, rows as usize, output)
+                        .write_float_row(geometry_y, geometry_x, rows as usize, output)
                 } else {
                     let current_vec = self.exact_row_start(geometry_y, geometry_x);
-                    self.context.write_rgba16f_row_from_current(
+                    self.context.write_float_row_from_current(
                         geometry_y,
                         geometry_x,
                         rows as usize,
@@ -492,7 +500,7 @@ impl<'a> GeometryWarpRows<'a> {
     }
 }
 
-pub(super) fn reverse_rgba16f_pixels(row: &mut [f16]) {
+pub(super) fn reverse_rgba_pixels<T>(row: &mut [T]) {
     debug_assert!(row.len().is_multiple_of(4));
     let width = row.len() / 4;
     for left in 0..width / 2 {
@@ -703,6 +711,14 @@ impl<'a> CompositeGeometryRows<'a> {
     }
 
     pub fn write_rgba16f_row(&self, y: u32, output: &mut [f16]) -> Result<(), String> {
+        self.write_float_row(y, output)
+    }
+
+    pub(crate) fn write_float_row<T: crate::gpu_processing::GpuSample>(
+        &self,
+        y: u32,
+        output: &mut [T],
+    ) -> Result<(), String> {
         if y >= self.crop.height {
             return Err(format!(
                 "Composite geometry output row {} is outside cropped height {}",
@@ -711,10 +727,12 @@ impl<'a> CompositeGeometryRows<'a> {
         }
         let width = self.crop.width as usize;
         let samples = width.checked_mul(4).ok_or_else(|| {
-            "Composite geometry RGBA16F row exceeds the addressable buffer size".to_string()
+            "Composite geometry floating-point row exceeds the addressable buffer size".to_string()
         })?;
         if output.len() < samples {
-            return Err("Composite geometry RGBA16F row staging buffer is too small".to_string());
+            return Err(
+                "Composite geometry floating-point row staging buffer is too small".to_string(),
+            );
         }
 
         let sample_context = self.context.sample_context();
@@ -728,7 +746,7 @@ impl<'a> CompositeGeometryRows<'a> {
                 &mut pixel,
             );
             for (dst, val) in output_pixel.iter_mut().zip(pixel) {
-                *dst = f16::from_f32(val);
+                *dst = T::from_channel(val);
             }
         }
         Ok(())

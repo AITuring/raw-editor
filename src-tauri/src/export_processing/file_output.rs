@@ -11,9 +11,9 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use tempfile::NamedTempFile;
 
+use super::encode_bytes::encode_image_to_bytes_with_icc;
 #[cfg(target_os = "android")]
 use super::mime_type_for_extension;
-use super::encode_bytes::encode_image_to_bytes_with_icc;
 use super::webp_output::save_webp_with_bounded_output_with_icc;
 use super::{ExportSettings, ensure_export_not_cancelled};
 
@@ -150,13 +150,7 @@ pub(super) fn supports_streaming_export(
     output_format: &str,
     export_settings: &ExportSettings,
 ) -> bool {
-    if export_settings.hdr_output
-        || output_format.eq_ignore_ascii_case("dng")
-        || matches!(
-            export_settings.output_sharpening.as_deref(),
-            Some("screen" | "matte" | "glossy")
-        )
-    {
+    if export_settings.hdr_output || output_format.eq_ignore_ascii_case("dng") {
         return false;
     }
     matches!(

@@ -49,9 +49,7 @@ function loadAndValidateManifest() {
 function buildHtmlReport(results, outDir) {
   const rows = results
     .map((r) => {
-      const means = r.channelMeans
-        ? r.channelMeans.map((v) => v.toFixed(4)).join(' / ')
-        : 'n/a';
+      const means = r.channelMeans ? r.channelMeans.map((v) => v.toFixed(4)).join(' / ') : 'n/a';
       const clip = typeof r.clippedHighRatio === 'number' ? `${(r.clippedHighRatio * 100).toFixed(2)}%` : 'n/a';
       const imgTag = r.outputFile
         ? `<img src="${path.basename(r.outputFile)}" style="max-width:420px;border-radius:6px;border:1px solid #333;" />`
@@ -140,27 +138,26 @@ function main() {
     }
 
     const outJpg = path.join(outDir, `${item.id}.jpg`);
-    const cliArgs = [
-      'run',
-      '--manifest-path',
-      path.join(repoRoot, 'src-tauri/Cargo.toml'),
-      '--bin',
-      'raw_editor_cli',
-      '--release',
-      '--',
-      'develop',
-      fullInput,
-      outJpg,
-      '--max-edge',
-      '1600',
-    ];
+    const binary = process.env.RAW_EDITOR_GENERAL_CLI_BIN;
+    const cliArgs = binary
+      ? []
+      : [
+          'run',
+          '--manifest-path',
+          path.join(repoRoot, 'src-tauri/Cargo.toml'),
+          '--bin',
+          'raw_editor_cli',
+          '--release',
+          '--',
+        ];
+    cliArgs.push('develop', fullInput, outJpg, '--max-edge', '1600');
     if (item.dcpRelativePath) {
       cliArgs.push('--dcp', path.join(datasetDir, item.dcpRelativePath));
     }
 
-    const proc = spawnSync('cargo', cliArgs, { encoding: 'utf8' });
+    const proc = spawnSync(binary || 'cargo', cliArgs, { encoding: 'utf8' });
     if (proc.status !== 0) {
-      throw new Error(`raw_editor_cli failed for ${item.id}:\n${proc.stderr}`);
+      throw new Error(`raw_editor_cli failed for ${item.id}:\n${proc.error?.message || proc.stderr}`);
     }
     const metrics = JSON.parse(proc.stdout);
     results.push({

@@ -6,6 +6,14 @@
 
 ---
 
+## 桌面 GPU 无界面导出
+
+桌面程序的 `export` 子命令使用与界面相同的 GPU 显影管线。PNG 和 TIFF 默认 16 位。可用 `--color-space` 选择 `srgb`、`display-p3` 或 `rec2020`，默认 sRGB。以下示例需要本机有可用 GPU。
+
+```bash
+./src-tauri/target/release/raw-editor export input.nef --output result.tiff --format tiff --color-space display-p3
+```
+
 ## 1. 构建与运行
 
 ```bash

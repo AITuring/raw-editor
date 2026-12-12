@@ -387,6 +387,8 @@ fn gradient_noise(p: vec2<f32>) -> f32 {
     return mix(bottom_interp, top_interp, u.y);
 }
 
+override float_export: bool = false;
+
 fn dither(coords: vec2<u32>) -> f32 {
     let p = vec2<f32>(coords);
     return fract(sin(dot(p, vec2<f32>(12.9898, 78.233))) * 43758.5453) - 0.5;
@@ -821,6 +823,15 @@ fn apply_point_color(color: vec3<f32>) -> vec3<f32> {
 }
 
 fn apply_hsl_panel(color: vec3<f32>, hsl_adjustments: array<HslColor, 8>, coords_i: vec2<i32>) -> vec3<f32> {
+    // An inactive HSL panel must not project extended RGB onto the sRGB gamut.
+    if (float_export) {
+        var hsl_enabled = false;
+        for (var i = 0u; i < 8u; i++) {
+            let h = hsl_adjustments[i];
+            hsl_enabled = hsl_enabled || h.hue != 0.0 || h.saturation != 0.0 || h.luminance != 0.0;
+        }
+        if (!hsl_enabled) { return color; }
+    }
     let safe_color = max(color, vec3<f32>(0.0));
     if (distance(safe_color.r, safe_color.g) < 0.001 && distance(safe_color.g, safe_color.b) < 0.001) {
         return safe_color;
@@ -1500,6 +1511,9 @@ fn apply_all_curves(color: vec3<f32>, luma_curve: array<Point, 16>, luma_curve_c
     let blue_is_default = is_default_curve(blue_curve, blue_curve_count);
     let rgb_curves_are_active = !red_is_default || !green_is_default || !blue_is_default;
 
+    if (float_export && !rgb_curves_are_active && is_default_curve(luma_curve, luma_curve_count)) {
+        return color;
+    }
     if (rgb_curves_are_active) {
         let color_graded = vec3<f32>(
             apply_curve(color.r, red_curve, red_curve_count),
@@ -2077,8 +2091,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         const CONTRAST_MIX: f32 = 0.75;
         let contrast_curve = srgb_emulated * srgb_emulated * (3.0 - 2.0 * srgb_emulated);
         base_srgb = mix(srgb_emulated, contrast_curve, CONTRAST_MIX);
+        if (float_export) {
+            // Keep the out-of-sRGB residual separate from the bounded Basic curve.
+            base_srgb += min(tone_input, vec3<f32>(0.0)) * 12.92;
+        }
     } else {
-        base_srgb = linear_to_srgb(tone_input);
+        if (float_export) {
+            base_srgb = select(linear_to_srgb_extended(tone_input), tone_input * 12.92, tone_input < vec3<f32>(0.0));
+        } else {
+            base_srgb = linear_to_srgb(tone_input);
+        }
     }
 
     var final_rgb = apply_all_curves(base_srgb,
@@ -2177,6 +2199,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
+    if (float_export) {
+        // Return linear-light, straight-alpha samples for output transforms.
+        textureStore(output_texture, id.xy, vec4<f32>(srgb_to_linear(final_rgb), original_alpha));
+        return;
+    }
     let dither_amount = 1.0 / 255.0;
     final_rgb += dither(id.xy) * dither_amount;
 

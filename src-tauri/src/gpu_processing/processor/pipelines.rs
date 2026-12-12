@@ -19,6 +19,20 @@ impl GpuProcessor {
         height: u32,
         needs_native_display: bool,
     ) -> Result<Self, String> {
+        Self::with_precision(context, width, height, needs_native_display, false)
+    }
+    pub(in crate::gpu_processing) fn with_precision(
+        context: GpuContext,
+        width: u32,
+        height: u32,
+        needs_native_display: bool,
+        float_export: bool,
+    ) -> Result<Self, String> {
+        let tile_format = if float_export {
+            wgpu::TextureFormat::Rgba32Float
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        };
         let texture_plan = GpuProcessorTexturePlan::new(width, height, needs_native_display);
         let max_width = texture_plan.processing_width;
         let max_height = texture_plan.processing_height;
@@ -109,7 +123,7 @@ impl GpuProcessor {
                     binding: 0,
                     visibility: wgpu::ShaderStages::COMPUTE,
                     ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },
@@ -133,12 +147,6 @@ impl GpuProcessor {
                         has_dynamic_offset: false,
                         min_binding_size: None,
                     },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
             ],
@@ -241,9 +249,16 @@ impl GpuProcessor {
             ..Default::default()
         });
 
+        // WGSL storage formats are static. Both variants share the same development code.
+        let shader = include_str!("../../shaders/shader.wgsl");
+        let shader = if float_export {
+            std::borrow::Cow::Owned(shader.replace("rgba8unorm", "rgba32float"))
+        } else {
+            std::borrow::Cow::Borrowed(shader)
+        };
         let shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Image Processing Shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../../shaders/shader.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(shader),
         });
 
         let mut bind_group_layout_entries = vec![
@@ -262,7 +277,7 @@ impl GpuProcessor {
                 visibility: wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::StorageTexture {
                     access: wgpu::StorageTextureAccess::WriteOnly,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    format: tile_format,
                     view_dimension: wgpu::TextureViewDimension::D2,
                 },
                 count: None,
@@ -381,7 +396,10 @@ impl GpuProcessor {
             layout: Some(&pipeline_layout),
             module: &shader_module,
             entry_point: Some("main"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &[("float_export", if float_export { 1.0 } else { 0.0 })],
+                ..Default::default()
+            },
             cache: None,
         });
 
@@ -497,7 +515,7 @@ impl GpuProcessor {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: tile_format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::STORAGE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,

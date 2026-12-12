@@ -189,6 +189,7 @@ fn streaming_export_requires_exactly_one_complete_frame() {
         "png",
         90,
         8,
+        false,
         Some(crate::color_management::srgb_v4_profile()),
         StreamingExportMetadata::None,
         |sink| {
@@ -208,6 +209,7 @@ fn streaming_export_requires_exactly_one_complete_frame() {
         "png",
         90,
         8,
+        false,
         Some(crate::color_management::srgb_v4_profile()),
         StreamingExportMetadata::None,
         |sink| {
@@ -230,6 +232,7 @@ fn streaming_export_requires_exactly_one_complete_frame() {
         "jpeg",
         90,
         8,
+        false,
         Some(crate::color_management::srgb_v4_profile()),
         StreamingExportMetadata::None,
         |_| Ok(()),
@@ -385,6 +388,7 @@ fn workflow_export_embeds_the_selected_color_profile() {
                 format,
                 95,
                 8,
+                false,
                 Some(profile),
                 StreamingExportMetadata::None,
                 |sink| {

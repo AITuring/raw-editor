@@ -115,7 +115,7 @@ fn normalize_developed_channel(
     is_linear_format: bool,
     apply_ungamma: bool,
 ) -> f32 {
-    let rescaled = (value * rescale_factor).max(0.0);
+    let rescaled = value * rescale_factor;
     if is_linear_format && apply_ungamma {
         srgb_to_linear_channel(rescaled.clamp(0.0, 1.0))
     } else {
@@ -198,6 +198,8 @@ fn reconstruct_clipped_highlights_rgb32f(
 
     let safe_comp = highlight_compression.max(1.01);
 
+    // Signed RGB from the camera matrix can represent valid colors outside sRGB.
+    // Retain those channels for wide output while bounding reconstruction outliers.
     // Pass 2: reconstruct clipped pixels in place.
     pixels.par_iter_mut().for_each(|p| {
         let (mut r, mut g, mut b) = (p[0], p[1], p[2]);
@@ -207,9 +209,9 @@ fn reconstruct_clipped_highlights_rgb32f(
         let clipped_count = (r_clip as u8) + (g_clip as u8) + (b_clip as u8);
 
         if clipped_count == 0 {
-            p[0] = r.clamp(0.0, clamp_limit);
-            p[1] = g.clamp(0.0, clamp_limit);
-            p[2] = b.clamp(0.0, clamp_limit);
+            p[0] = r.clamp(-clamp_limit, clamp_limit);
+            p[1] = g.clamp(-clamp_limit, clamp_limit);
+            p[2] = b.clamp(-clamp_limit, clamp_limit);
             return;
         }
 
@@ -268,9 +270,9 @@ fn reconstruct_clipped_highlights_rgb32f(
             }
         }
 
-        p[0] = r.clamp(0.0, clamp_limit);
-        p[1] = g.clamp(0.0, clamp_limit);
-        p[2] = b.clamp(0.0, clamp_limit);
+        p[0] = r.clamp(-clamp_limit, clamp_limit);
+        p[1] = g.clamp(-clamp_limit, clamp_limit);
+        p[2] = b.clamp(-clamp_limit, clamp_limit);
     });
 }
 
@@ -315,9 +317,9 @@ fn apply_dcp_matrix_rgb32f(pixels: &mut [[f32; 3]], matrix: &Matrix3<f32>) {
     ];
     pixels.par_iter_mut().for_each(|p| {
         let (r, g, b) = (p[0], p[1], p[2]);
-        p[0] = (m[0][0] * r + m[0][1] * g + m[0][2] * b).max(0.0);
-        p[1] = (m[1][0] * r + m[1][1] * g + m[1][2] * b).max(0.0);
-        p[2] = (m[2][0] * r + m[2][1] * g + m[2][2] * b).max(0.0);
+        p[0] = m[0][0] * r + m[0][1] * g + m[0][2] * b;
+        p[1] = m[1][0] * r + m[1][1] * g + m[1][2] * b;
+        p[2] = m[2][0] * r + m[2][1] * g + m[2][2] * b;
     });
 }
 
@@ -544,6 +546,15 @@ mod tests {
         pixarray::{Color2D, PixF32},
     };
     use std::mem::size_of;
+
+    #[test]
+    fn camera_matrix_and_reconstruction_preserve_signed_unclipped_colors() {
+        let mut pixel = [[0.6, 0.1, 0.0]];
+        let matrix = super::Matrix3::new(1., 0., 0., -0.25, 1., 0., 0., 0., 1.);
+        super::apply_dcp_matrix_rgb32f(&mut pixel, &matrix);
+        reconstruct_clipped_highlights_rgb32f(&mut pixel, [1.; 3], 1.2, 4.);
+        assert!((pixel[0][1] + 0.05).abs() < 1e-6);
+    }
 
     #[test]
     fn highlight_reconstruction_preserves_unclipped_and_fixes_magenta_clip() {

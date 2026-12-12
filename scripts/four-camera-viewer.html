@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>四机型 RAW 显影对照</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --accent: #ffd18b;
+      --dim: #a8aeb1;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      padding: 24px 3vw 28px;
+      background: #161719;
+      color: #f0f0ec;
+      font:
+        14px/1.5 -apple-system,
+        BlinkMacSystemFont,
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    header,
+    nav,
+    section,
+    figcaption,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    h1 {
+      font-size: 22px;
+      letter-spacing: 1px;
+      margin: 0;
+    }
+    h2 {
+      font-size: 18px;
+      margin: 0;
+    }
+    small,
+    footer,
+    p,
+    summary {
+      color: var(--dim);
+    }
+    small {
+      font-size: 13px;
+    }
+    nav {
+      margin: 18px 0 22px;
+      padding: 12px 0;
+      border-block: 1px solid #393b3e;
+    }
+    button,
+    select {
+      font: inherit;
+      cursor: pointer;
+      border-radius: 6px;
+      border: 1px solid #45474c;
+      background: #25272a;
+      padding: 6px 11px;
+      color: inherit;
+      max-width: 100%;
+    }
+    button:hover,
+    button[aria-pressed='true'],
+    select:focus {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    section {
+      margin-bottom: 12px;
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    figure {
+      margin: 0;
+      min-width: 0;
+    }
+    figcaption {
+      margin: 0 0 9px;
+      color: var(--accent);
+      font-weight: 500;
+    }
+    .photo {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0c0d0e;
+      overflow: hidden;
+      border-radius: 4px;
+      height: clamp(235px, 43vh, 640px);
+    }
+    .photo img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    .detail .photo {
+      height: auto;
+      aspect-ratio: 1/1;
+    }
+    .metrics {
+      margin-top: 8px;
+      color: var(--dim);
+      font-size: 13px;
+    }
+    #rail {
+      display: flex;
+      gap: 6px;
+      overflow: auto;
+      padding: 5px 0 12px;
+      margin: 18px 0 8px;
+    }
+    #rail button {
+      padding: 2px;
+      flex: none;
+      position: relative;
+      border: 2px solid transparent;
+      background: #0b0c0d;
+    }
+    #rail button[aria-pressed='true'] {
+      border-color: var(--accent);
+    }
+    #rail img {
+      display: block;
+      width: 86px;
+      height: 58px;
+      object-fit: contain;
+    }
+    #rail span {
+      font: 11px monospace;
+      color: #fff;
+      position: absolute;
+      bottom: 2px;
+      right: 2px;
+      background: #000b;
+      padding: 1px 4px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    p {
+      max-width: 95ch;
+      margin: 7px 0;
+    }
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+    #status {
+      color: var(--accent);
+    }
+    .controls {
+      display: flex;
+      gap: 7px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    @media (max-width: 780px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      .photo {
+        height: auto;
+        aspect-ratio: 3/2;
+      }
+      figcaption {
+        margin-top: 8px;
+      }
+      nav {
+        margin: 10px 0;
+      }
+      body {
+        padding: 14px;
+      }
+    }
+  </style>
+  <header>
+    <h1>四机型 RAW 显影对照</h1>
+    <small id="stats"></small>
+  </header>
+  <nav>
+    <div class="controls">
+      <button id="noise" hidden aria-pressed="false">降噪对照</button>
+      <select id="camera" aria-label="筛选相机">
+        <option value="">全部机型</option>
+      </select>
+      <select id="sort" aria-label="排序">
+        <option value="id">清单顺序</option>
+        <option value="dark">中间调偏暗优先</option>
+        <option value="clip">高光截断优先</option>
+        <option value="iso">高 ISO 优先</option>
+      </select>
+      <button id="detail" aria-pressed="false">中心细节</button>
+    </div>
+    <div class="controls">
+      <button id="prev" aria-label="上一张">←</button><span id="status"></span
+      ><button id="next" aria-label="下一张">→</button>
+    </div>
+  </nav>
+  <section>
+    <h2 id="heading"></h2>
+    <small id="info"></small>
+  </section>
+  <main id="grid"></main>
+  <div id="rail" aria-label="样片缩略图"></div>
+  <footer>
+    <small>左右键切图 · 点击图像查看原尺寸 · 中心细节为 640 × 640 像素裁片</small>
+    <div class="controls"><a href="metrics.csv">默认数据 CSV</a><a href="trial/metrics.csv">试验数据 CSV</a></div>
+  </footer>
+  <details>
+    <summary>怎么看这些数据</summary>
+    <p>
+      机内 JPEG 是观感参考，可能包含镜头校正、降噪、锐化与相机风格。两侧构图可能略有差别。这里没有色卡，也没有 Camera
+      Raw 参考片。
+    </p>
+    <p>
+      中间调差值为机内图亮度处于 15% 至 85% 的区域中，线性亮度比取以 2
+      为底的对数再求中位数。覆盖不足时显示“样本不足”。此数值不能直接当成曝光滑杆的修正值。
+    </p>
+    <p>
+      高光触顶比例按完整 TIFF 中至少一个通道达到 65535 的像素计算。全白指三个通道同时触顶。亮度均值按缩小后的 sRGB
+      编码值计算。预览图供屏幕对照，位深数据直接读取原始 TIFF。
+    </p>
+    <p id="params"></p>
+  </details>
+  <script>
+    const report = /*REPORT_DATA*/ null;
+    const el = (id) => document.getElementById(id);
+    const camNames = {
+      Nikon_Z6: '尼康 Z 6',
+      Nikon_Z7II: '尼康 Z 7 II',
+      Sony_A7IV: '索尼 α7 IV',
+      Sony_A7RV: '索尼 α7R V',
+    };
+    const pct = (v) => (v === 0 ? '0%' : v < 0.001 ? '＜0.001%' : v.toFixed(3) + '%');
+    const ev = (v) => (v === null ? '样本不足' : (v > 0 ? '+' : '') + v.toFixed(2) + ' 档');
+    const title = (r) => camNames[r.camera] + '　' + r.id.split('-')[1] + '　' + r.scene;
+    let list = [],
+      idx = 0,
+      detail = false;
+    let noise = false;
+    function show(i) {
+      idx = (i + list.length) % list.length;
+      const { base: b, test: t } = list[idx];
+      el('status').textContent = idx + 1 + ' / ' + list.length;
+      el('heading').textContent = title(b);
+      el('info').textContent = 'ISO ' + b.iso + '　' + b.width + ' × ' + b.height + '　sRGB';
+      const ext = detail ? '-detail.png' : '.jpg';
+      el('grid').classList.toggle('detail', detail);
+      el('grid').replaceChildren();
+      for (const [label, src, r] of [
+        ['机内 JPEG', 'pairs/' + b.id + '-camera', null],
+        ...(noise ? [] : [['默认显影', 'pairs/' + b.id + '-editor', b]]),
+        ['试验显影', 'trial/pairs/' + b.id + '-editor', t],
+        ...(noise
+          ? [
+              [
+                '试验 + 色彩降噪 ' + report.settings[2].colorNoiseReduction,
+                'nr/pairs/' + b.id + '-editor',
+                list[idx].nr,
+              ],
+            ]
+          : []),
+      ]) {
+        const fig = document.createElement('figure');
+        const caption = document.createElement('figcaption');
+        caption.textContent = label;
+        const small = document.createElement('small');
+        small.textContent = r ? '中间调 ' + ev(r.midEV) : '相机参考';
+        caption.append(small);
+        const link = document.createElement('a');
+        link.href = src + ext;
+        link.className = 'photo';
+        link.target = '_blank';
+        link.rel = 'noopener';
+        const image = new Image();
+        image.src = link.href;
+        image.alt = label + ' ' + title(b);
+        link.append(image);
+        const metrics = document.createElement('div');
+        metrics.className = 'metrics';
+        metrics.textContent = r
+          ? '亮度均值 ' + r.editorMean.toFixed(1) + '　高光触顶 ' + pct(r.high) + '　全白 ' + pct(r.white)
+          : '亮度均值 ' + b.cameraMean.toFixed(1) + '　中间调覆盖 ' + b.midCoverage + '%';
+        fig.append(caption, link, metrics);
+        el('grid').append(fig);
+      }
+      const rail = el('rail');
+      Array.from(rail.children).forEach((node, j) => node.setAttribute('aria-pressed', String(j === idx)));
+      const target = rail.children[idx];
+      rail.scrollLeft = target.offsetLeft - rail.offsetLeft - (rail.clientWidth - target.clientWidth) / 2;
+    }
+    function reset() {
+      list = report.rows.filter((r) => (noise ? r.nr : !el('camera').value || r.base.camera === el('camera').value));
+      const sort = el('sort').value;
+      if (sort === 'dark') list.sort((a, b) => (a.base.midEV ?? 100) - (b.base.midEV ?? 100));
+      if (sort === 'clip') list.sort((a, b) => b.base.high - a.base.high);
+      if (sort === 'iso') list.sort((a, b) => b.base.iso - a.base.iso);
+      el('rail').replaceChildren();
+      list.forEach(({ base: b }, i) => {
+        const btn = document.createElement('button');
+        btn.title = title(b);
+        btn.onclick = () => show(i);
+        const img = new Image();
+        img.src = 'pairs/' + b.id + '-camera.jpg';
+        img.alt = btn.title;
+        img.loading = 'lazy';
+        const text = document.createElement('span');
+        text.textContent = b.id.slice(-4);
+        btn.append(img, text);
+        el('rail').append(btn);
+      });
+      show(0);
+    }
+    for (const c of new Set(report.rows.map((r) => r.base.camera))) el('camera').add(new Option(camNames[c], c));
+    el('stats').textContent = report.rows.length + ' 张原片　/　两组 16 位 TIFF';
+    el('params').textContent =
+      '默认参数 ' + JSON.stringify(report.settings[0]) + '　试验参数 ' + JSON.stringify(report.settings[1]);
+    el('prev').onclick = () => show(idx - 1);
+    el('next').onclick = () => show(idx + 1);
+    el('camera').onchange = el('sort').onchange = reset;
+    el('noise').hidden = !report.rows.some((r) => r.nr);
+    el('noise').onclick = () => {
+      noise = !noise;
+      el('camera').hidden = noise;
+      el('noise').setAttribute('aria-pressed', String(noise));
+      el('noise').textContent = noise ? '退出降噪对照' : '降噪对照';
+      detail = noise;
+      updateMode();
+      reset();
+    };
+    function updateMode() {
+      el('detail').setAttribute('aria-pressed', String(detail));
+      el('detail').textContent = detail ? '返回全图' : '中心细节';
+    }
+    el('detail').onclick = () => {
+      detail = !detail;
+      updateMode();
+      show(idx);
+    };
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'SELECT') return;
+      if (e.key === 'ArrowRight') show(idx + 1);
+      if (e.key === 'ArrowLeft') show(idx - 1);
+    });
+    reset();
+  </script>
+</html>

@@ -12,7 +12,7 @@ struct FlareParams {
 @group(0) @binding(0) var input_texture: texture_2d<f32>;
 @group(0) @binding(1) var threshold_texture: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(2) var<uniform> params: FlareParams;
-@group(0) @binding(3) var input_sampler: sampler;
+
 
 fn get_luma(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
@@ -77,7 +77,16 @@ fn threshold_main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     let uv = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(out_dims);
 
-    let raw_sample = textureSampleLevel(input_texture, input_sampler, uv, 0.0).rgb;
+    // RGBA32F does not require hardware filtering support.
+    let dims = vec2<i32>(textureDimensions(input_texture));
+    let pos = uv * vec2<f32>(dims) - 0.5;
+    let lo = max(vec2<i32>(floor(pos)), vec2<i32>(0));
+    let hi = min(vec2<i32>(floor(pos)) + 1, dims - 1);
+    let w = fract(pos);
+    let raw_sample = mix(
+        mix(textureLoad(input_texture, lo, 0), textureLoad(input_texture, vec2<i32>(hi.x,lo.y), 0), w.x),
+        mix(textureLoad(input_texture, vec2<i32>(lo.x,hi.y), 0), textureLoad(input_texture, hi, 0), w.x),
+        w.y).rgb;
 
     var linear_color: vec3<f32>;
     if (params.is_raw == 1u) {

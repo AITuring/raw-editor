@@ -31,11 +31,14 @@ pub struct GpuInputUploadPlan {
 
 impl GpuInputUploadPlan {
     pub fn new(width: u32, height: u32) -> Option<Self> {
+        Self::with_pixel_bytes(width, height, RGBA16_FLOAT_BYTES_PER_PIXEL)
+    }
+    pub(crate) fn with_pixel_bytes(width: u32, height: u32, pixel_bytes: usize) -> Option<Self> {
         if width == 0 || height == 0 {
             return None;
         }
 
-        let bytes_per_row = (width as usize).checked_mul(RGBA16_FLOAT_BYTES_PER_PIXEL)?;
+        let bytes_per_row = (width as usize).checked_mul(pixel_bytes)?;
         let padded_bytes_per_row = bytes_per_row
             .div_ceil(GPU_COPY_BYTES_PER_ROW_ALIGNMENT)
             .checked_mul(GPU_COPY_BYTES_PER_ROW_ALIGNMENT)?;
@@ -268,6 +271,10 @@ impl GpuProcessorTexturePlan {
     }
 
     pub fn logical_texture_bytes(self) -> usize {
+        self.logical_texture_bytes_for_output(RGBA8_BYTES_PER_PIXEL)
+    }
+
+    pub(crate) fn logical_texture_bytes_for_output(self, output_bytes: usize) -> usize {
         let tile_width = self
             .processing_width
             .min(GPU_TILE_SIZE + GPU_TILE_OVERLAP * 2) as usize;
@@ -276,7 +283,7 @@ impl GpuProcessorTexturePlan {
             .min(GPU_TILE_SIZE + GPU_TILE_OVERLAP * 2) as usize;
         let tile_pixels = tile_width.saturating_mul(tile_height);
         let tile_bytes = tile_pixels.saturating_mul(
-            PROCESSOR_RGBA16_TILE_COUNT * RGBA16_FLOAT_BYTES_PER_PIXEL + RGBA8_BYTES_PER_PIXEL,
+            PROCESSOR_RGBA16_TILE_COUNT * RGBA16_FLOAT_BYTES_PER_PIXEL + output_bytes,
         );
         let display_bytes = (self.display_width as usize)
             .saturating_mul(self.display_height as usize)
@@ -324,27 +331,35 @@ pub struct StreamingExportBufferPlan {
     pub width: u32,
     pub height: u32,
     pub band_rows: u32,
+    pixel_bytes: usize,
 }
 
 impl StreamingExportBufferPlan {
     pub fn new(width: u32, height: u32) -> Self {
+        Self::for_pixels(width, height, RGBA8_BYTES_PER_PIXEL)
+    }
+
+    pub(crate) fn for_pixels(width: u32, height: u32, pixel_bytes: usize) -> Self {
+        // Keep the output band within the original RGBA8 byte budget.
+        let rows = GPU_TILE_SIZE * RGBA8_BYTES_PER_PIXEL as u32 / pixel_bytes as u32;
         Self {
+            pixel_bytes,
             width,
             height,
-            band_rows: height.min(GPU_TILE_SIZE),
+            band_rows: height.min(rows),
         }
     }
 
     pub fn band_rgba_bytes(self) -> usize {
         (self.width as usize)
             .saturating_mul(self.band_rows as usize)
-            .saturating_mul(RGBA8_BYTES_PER_PIXEL)
+            .saturating_mul(self.pixel_bytes)
     }
 
     pub fn legacy_full_rgba_bytes(self) -> usize {
         (self.width as usize)
             .saturating_mul(self.height as usize)
-            .saturating_mul(RGBA8_BYTES_PER_PIXEL)
+            .saturating_mul(self.pixel_bytes)
     }
 }
 
@@ -539,6 +554,12 @@ mod tests {
 
     #[test]
     fn streaming_export_bounds_the_60mp_cpu_output_band() {
+        let float = StreamingExportBufferPlan::for_pixels(A7R_V_WIDTH, A7R_V_HEIGHT, 16);
+        assert_eq!(float.band_rows, 512);
+        assert_eq!(
+            float.band_rgba_bytes(),
+            StreamingExportBufferPlan::new(A7R_V_WIDTH, A7R_V_HEIGHT).band_rgba_bytes()
+        );
         let plan = StreamingExportBufferPlan::new(A7R_V_WIDTH, A7R_V_HEIGHT);
         assert_eq!(plan.band_rows, 2_048);
         assert_eq!(plan.band_rgba_bytes(), 77_856_768);

@@ -183,6 +183,7 @@ fn synthetic_60mp_streaming_export_harness() {
 
     let mut output = tempfile::tempfile().expect("temporary benchmark output");
     let buffer_plan = StreamingExportBufferPlan::new(width, height);
+    let depth = default_export_bit_depth_for_format(&output_format);
     let row_bytes = width as usize * 4;
     let mut band = vec![0_u8; buffer_plan.band_rgba_bytes()];
     let started = Instant::now();
@@ -192,7 +193,8 @@ fn synthetic_60mp_streaming_export_harness() {
         target_height,
         &output_format,
         92,
-        default_export_bit_depth_for_format(&output_format),
+        depth,
+        false,
         Some(crate::color_management::srgb_v4_profile()),
         if let Some(metadata) = benchmark_metadata.as_ref().filter(|_| is_tiff_output) {
             StreamingExportMetadata::TiffDirectories(metadata)
@@ -202,13 +204,23 @@ fn synthetic_60mp_streaming_export_harness() {
             StreamingExportMetadata::None
         },
         |encoder_sink| {
+            // This benchmark generates an 8-bit fixture even for a 16-bit encoder.
+            let mut fixture16 = Vec::new();
+            let mut pack = |row: &[u8]| {
+                if depth == 8 {
+                    return encoder_sink(row);
+                }
+                fixture16.clear();
+                fixture16.extend(row.iter().flat_map(|&v| [v, v]));
+                encoder_sink(&fixture16)
+            };
             transform_streaming_rgba_rows(
                 width,
                 height,
                 target_width,
                 target_height,
                 watermark_settings.as_ref(),
-                encoder_sink,
+                &mut pack,
                 |source_sink| {
                     for band_y in (0..height).step_by(buffer_plan.band_rows as usize) {
                         let rows = buffer_plan.band_rows.min(height - band_y);

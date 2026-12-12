@@ -1,7 +1,7 @@
 //! Texture uploads and readbacks.
 //!
-//! Converts CPU images row by row to RGBA16F, uploads GPU inputs in bounded
-//! row bands and reads processed texture regions back as packed RGBA8 rows.
+//! Converts CPU images row by row to RGBA16F or RGBA32F, uploads GPU inputs in bounded
+//! row bands and reads processed texture regions back as packed RGBA rows.
 
 use crate::render_strategy::GPU_INPUT_UPLOAD_BAND_ROWS;
 use crate::render_strategy::GpuInputUploadPlan;
@@ -18,7 +18,11 @@ pub(super) fn read_texture_data_roi(
     origin: wgpu::Origin3d,
     size: wgpu::Extent3d,
 ) -> Result<Vec<u8>, String> {
-    let unpadded_bytes_per_row = 4 * size.width;
+    let unpadded_bytes_per_row = texture
+        .format()
+        .block_copy_size(None)
+        .ok_or("Unsupported GPU readback format")?
+        * size.width;
     let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     let padded_bytes_per_row = (unpadded_bytes_per_row + align - 1) & !(align - 1);
     let output_buffer_size = (padded_bytes_per_row * size.height) as u64;
@@ -112,18 +116,22 @@ pub(super) fn to_rgba_f16(img: &DynamicImage) -> Vec<f16> {
 }
 
 #[inline]
-pub(super) fn write_rgba_f16_pixel(output: &mut [f16], pixel_index: usize, rgba: [f32; 4]) {
+pub(super) fn write_rgba_pixel<S: super::GpuSample>(
+    output: &mut [S],
+    pixel_index: usize,
+    rgba: [f32; 4],
+) {
     let offset = pixel_index * 4;
-    output[offset] = f16::from_f32(rgba[0]);
-    output[offset + 1] = f16::from_f32(rgba[1]);
-    output[offset + 2] = f16::from_f32(rgba[2]);
-    output[offset + 3] = f16::from_f32(rgba[3]);
+    output[offset] = S::from_channel(rgba[0]);
+    output[offset + 1] = S::from_channel(rgba[1]);
+    output[offset + 2] = S::from_channel(rgba[2]);
+    output[offset + 3] = S::from_channel(rgba[3]);
 }
 
-pub(super) fn write_rgba_f16_row_from_samples<T>(
+pub(super) fn write_rgba_row_from_samples<T, S: super::GpuSample>(
     source: &[T],
     y: u32,
-    output: &mut [f16],
+    output: &mut [S],
     width: usize,
     channels: usize,
     max_value: f32,
@@ -171,16 +179,16 @@ where
             4 => pixel[3].into() / max_value,
             _ => 1.0,
         };
-        write_rgba_f16_pixel(output, pixel_index, [red, green, blue, alpha]);
+        write_rgba_pixel(output, pixel_index, [red, green, blue, alpha]);
     }
 
     Ok(())
 }
 
-pub(super) fn write_rgba_f16_row(
+pub(super) fn write_rgba_row<S: super::GpuSample>(
     image: &DynamicImage,
     y: u32,
-    output: &mut [f16],
+    output: &mut [S],
     width: usize,
 ) -> Result<(), String> {
     let max_u8 = u8::MAX as f32;
@@ -188,39 +196,39 @@ pub(super) fn write_rgba_f16_row(
 
     match image {
         DynamicImage::ImageLuma8(source) => {
-            write_rgba_f16_row_from_samples(source.as_raw(), y, output, width, 1, max_u8)?;
+            write_rgba_row_from_samples(source.as_raw(), y, output, width, 1, max_u8)?;
         }
         DynamicImage::ImageLumaA8(source) => {
-            write_rgba_f16_row_from_samples(source.as_raw(), y, output, width, 2, max_u8)?;
+            write_rgba_row_from_samples(source.as_raw(), y, output, width, 2, max_u8)?;
         }
         DynamicImage::ImageRgb8(source) => {
-            write_rgba_f16_row_from_samples(source.as_raw(), y, output, width, 3, max_u8)?;
+            write_rgba_row_from_samples(source.as_raw(), y, output, width, 3, max_u8)?;
         }
         DynamicImage::ImageRgba8(source) => {
-            write_rgba_f16_row_from_samples(source.as_raw(), y, output, width, 4, max_u8)?;
+            write_rgba_row_from_samples(source.as_raw(), y, output, width, 4, max_u8)?;
         }
         DynamicImage::ImageLuma16(source) => {
-            write_rgba_f16_row_from_samples(source.as_raw(), y, output, width, 1, max_u16)?;
+            write_rgba_row_from_samples(source.as_raw(), y, output, width, 1, max_u16)?;
         }
         DynamicImage::ImageLumaA16(source) => {
-            write_rgba_f16_row_from_samples(source.as_raw(), y, output, width, 2, max_u16)?;
+            write_rgba_row_from_samples(source.as_raw(), y, output, width, 2, max_u16)?;
         }
         DynamicImage::ImageRgb16(source) => {
-            write_rgba_f16_row_from_samples(source.as_raw(), y, output, width, 3, max_u16)?;
+            write_rgba_row_from_samples(source.as_raw(), y, output, width, 3, max_u16)?;
         }
         DynamicImage::ImageRgba16(source) => {
-            write_rgba_f16_row_from_samples(source.as_raw(), y, output, width, 4, max_u16)?;
+            write_rgba_row_from_samples(source.as_raw(), y, output, width, 4, max_u16)?;
         }
         DynamicImage::ImageRgb32F(source) => {
-            write_rgba_f16_row_from_samples(source.as_raw(), y, output, width, 3, 1.0)?;
+            write_rgba_row_from_samples(source.as_raw(), y, output, width, 3, 1.0)?;
         }
         DynamicImage::ImageRgba32F(source) => {
-            write_rgba_f16_row_from_samples(source.as_raw(), y, output, width, 4, 1.0)?;
+            write_rgba_row_from_samples(source.as_raw(), y, output, width, 4, 1.0)?;
         }
         _ => {
             for x in 0..width as u32 {
                 let pixel = image.get_pixel(x, y);
-                write_rgba_f16_pixel(
+                write_rgba_pixel(
                     output,
                     x as usize,
                     [
@@ -237,30 +245,51 @@ pub(super) fn write_rgba_f16_row(
     Ok(())
 }
 
+pub(super) fn write_rgba_f16_row(
+    image: &DynamicImage,
+    y: u32,
+    output: &mut [f16],
+    width: usize,
+) -> Result<(), String> {
+    write_rgba_row(image, y, output, width)
+}
+
 pub(super) fn upload_source_to_texture_bounded(
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
     source: &dyn GpuInputSource,
 ) -> Result<GpuInputUploadPlan, String> {
     let (width, height) = source.dimensions();
-    let plan = GpuInputUploadPlan::new(width, height)
-        .ok_or_else(|| format!("Cannot upload invalid GPU input dimensions {width}x{height}"))?;
-    let padded_row_samples = plan.padded_bytes_per_row as usize / std::mem::size_of::<f16>();
-    let max_staging_samples = plan.max_staging_bytes / std::mem::size_of::<f16>();
-    let mut staging = vec![f16::ZERO; max_staging_samples];
+    let float = texture.format() == wgpu::TextureFormat::Rgba32Float;
+    let plan = if float {
+        GpuInputUploadPlan::with_pixel_bytes(width, height, 16)
+    } else {
+        GpuInputUploadPlan::new(width, height)
+    }
+    .ok_or_else(|| format!("Cannot upload invalid GPU input dimensions {width}x{height}"))?;
+    // f32 backing guarantees alignment for either upload format.
+    let mut staging = vec![0.0f32; plan.max_staging_bytes / 4];
 
     for band_start in (0..height).step_by(GPU_INPUT_UPLOAD_BAND_ROWS as usize) {
         let band_height = (height - band_start).min(plan.band_rows);
-        let band_samples = padded_row_samples
-            .checked_mul(band_height as usize)
-            .ok_or_else(|| "GPU input band exceeds the addressable buffer size".to_string())?;
-        staging[..band_samples].fill(f16::ZERO);
-        source.write_rgba_f16_band(
-            band_start,
-            band_height,
-            padded_row_samples,
-            &mut staging[..band_samples],
-        )?;
+        let stride = plan.padded_bytes_per_row as usize / 4;
+        let band = &mut staging[..stride * band_height as usize];
+        if float {
+            use rayon::prelude::*;
+            band.par_chunks_exact_mut(stride)
+                .enumerate()
+                .try_for_each(|(row, dst)| {
+                    source
+                        .write_rgba_f32_row(band_start + row as u32, &mut dst[..width as usize * 4])
+                })?;
+        } else {
+            source.write_rgba_f16_band(
+                band_start,
+                band_height,
+                stride * 2,
+                bytemuck::cast_slice_mut(band),
+            )?;
+        }
 
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -273,7 +302,7 @@ pub(super) fn upload_source_to_texture_bounded(
                 },
                 aspect: wgpu::TextureAspect::All,
             },
-            bytemuck::cast_slice(&staging[..band_samples]),
+            bytemuck::cast_slice(band),
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(plan.padded_bytes_per_row),

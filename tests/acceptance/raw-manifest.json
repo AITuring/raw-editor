@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "fixtureRootEnvironment": "RAW_EDITOR_ACCEPTANCE_DIR",
+  "additionalFixtureManifests": ["four-camera-raw.json"],
   "files": [
     {
       "id": "sony-ilce-7rm5-lossy-compressed-arw",

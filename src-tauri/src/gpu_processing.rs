@@ -48,7 +48,22 @@ pub struct RenderRequest<'a> {
     pub roi: Option<Roi>,
 }
 
+pub(crate) trait GpuSample: Copy {
+    fn from_channel(value: f32) -> Self;
+}
+impl GpuSample for f16 {
+    fn from_channel(value: f32) -> Self {
+        Self::from_f32(value)
+    }
+}
+impl GpuSample for f32 {
+    fn from_channel(value: f32) -> Self {
+        value
+    }
+}
+
 pub trait GpuInputSource: Sync {
+    fn write_rgba_f32_row(&self, y: u32, output: &mut [f32]) -> Result<(), String>;
     fn dimensions(&self) -> (u32, u32);
     fn write_rgba_f16_row(&self, y: u32, output: &mut [f16]) -> Result<(), String>;
     fn write_rgba_f16_band(
@@ -120,6 +135,9 @@ pub use render::{
 };
 
 impl GpuInputSource for DynamicImage {
+    fn write_rgba_f32_row(&self, y: u32, output: &mut [f32]) -> Result<(), String> {
+        texture_io::write_rgba_row(self, y, output, self.width() as usize)
+    }
     fn dimensions(&self) -> (u32, u32) {
         GenericImageView::dimensions(self)
     }
@@ -134,6 +152,9 @@ impl GpuInputSource for DynamicImage {
 }
 
 impl GpuInputSource for Arc<DynamicImage> {
+    fn write_rgba_f32_row(&self, y: u32, output: &mut [f32]) -> Result<(), String> {
+        texture_io::write_rgba_row(self, y, output, self.width() as usize)
+    }
     fn dimensions(&self) -> (u32, u32) {
         GenericImageView::dimensions(self.as_ref())
     }
@@ -148,6 +169,9 @@ impl GpuInputSource for Arc<DynamicImage> {
 }
 
 impl GpuInputSource for GeometryWarpRows<'_> {
+    fn write_rgba_f32_row(&self, y: u32, output: &mut [f32]) -> Result<(), String> {
+        self.write_float_row(y, output)
+    }
     fn dimensions(&self) -> (u32, u32) {
         GeometryWarpRows::dimensions(self)
     }
@@ -172,6 +196,9 @@ impl GpuInputSource for GeometryWarpRows<'_> {
 }
 
 impl GpuInputSource for CompositeGeometryRows<'_> {
+    fn write_rgba_f32_row(&self, y: u32, output: &mut [f32]) -> Result<(), String> {
+        self.write_float_row(y, output)
+    }
     fn dimensions(&self) -> (u32, u32) {
         CompositeGeometryRows::dimensions(self)
     }

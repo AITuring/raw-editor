@@ -4,7 +4,6 @@
 //! distortion, TCA and vignetting; the sampler serves warped pixels on demand
 //! for range masks, and `warp_image_geometry` materialises the whole output.
 
-use half::f16;
 use image::DynamicImage;
 use image::GenericImageView;
 use image::Rgba;
@@ -325,19 +324,19 @@ impl<'a> GeometryWarpContext<'a> {
         Ok(())
     }
 
-    pub(super) fn write_rgba16f_row(
+    pub(super) fn write_float_row<T: crate::gpu_processing::GpuSample>(
         &self,
         y: u32,
         x_offset: u32,
         width: usize,
-        output: &mut [f16],
+        output: &mut [T],
     ) -> Result<(), String> {
         if self.is_identity {
             let samples = width.checked_mul(4).ok_or_else(|| {
-                "Geometry RGBA16F row exceeds the addressable buffer size".to_string()
+                "Geometry floating-point row exceeds the addressable buffer size".to_string()
             })?;
             if output.len() < samples {
-                return Err("Geometry RGBA16F row staging buffer is too small".to_string());
+                return Err("Geometry floating-point row staging buffer is too small".to_string());
             }
             self.validate_row(y, x_offset, width)?;
             let sample_context = self.sample_context();
@@ -345,28 +344,28 @@ impl<'a> GeometryWarpContext<'a> {
                 let mut pixel = [0.0_f32; 4];
                 self.sample_identity_pixel(&sample_context, x_offset + dx as u32, y, &mut pixel);
                 for (dst, value) in output_pixel.iter_mut().zip(pixel) {
-                    *dst = f16::from_f32(value);
+                    *dst = T::from_channel(value);
                 }
             }
             return Ok(());
         }
         let current_vec = self.row_start(y, x_offset);
-        self.write_rgba16f_row_from_current(y, x_offset, width, output, current_vec)
+        self.write_float_row_from_current(y, x_offset, width, output, current_vec)
     }
 
-    pub(super) fn write_rgba16f_row_from_current(
+    pub(super) fn write_float_row_from_current<T: crate::gpu_processing::GpuSample>(
         &self,
         y: u32,
         x_offset: u32,
         width: usize,
-        output: &mut [f16],
+        output: &mut [T],
         mut current_vec: NaVector3<f32>,
     ) -> Result<(), String> {
         let samples = width.checked_mul(4).ok_or_else(|| {
-            "Geometry RGBA16F row exceeds the addressable buffer size".to_string()
+            "Geometry floating-point row exceeds the addressable buffer size".to_string()
         })?;
         if output.len() < samples {
-            return Err("Geometry RGBA16F row staging buffer is too small".to_string());
+            return Err("Geometry floating-point row staging buffer is too small".to_string());
         }
         self.validate_row(y, x_offset, width)?;
         let sample_context = self.sample_context();
@@ -375,7 +374,7 @@ impl<'a> GeometryWarpContext<'a> {
                 let mut pixel = [0.0_f32; 4];
                 self.sample_identity_pixel(&sample_context, x_offset + dx as u32, y, &mut pixel);
                 for (dst, value) in output_pixel.iter_mut().zip(pixel) {
-                    *dst = f16::from_f32(value);
+                    *dst = T::from_channel(value);
                 }
             }
             return Ok(());
@@ -384,7 +383,7 @@ impl<'a> GeometryWarpContext<'a> {
             let mut pixel = [0.0_f32; 4];
             self.sample_pixel(&sample_context, current_vec, &mut pixel);
             for (output, value) in output_pixel.iter_mut().zip(pixel) {
-                *output = f16::from_f32(value);
+                *output = T::from_channel(value);
             }
             current_vec += self.step_vec_x;
         }

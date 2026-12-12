@@ -19,6 +19,7 @@ pub struct HeadlessExportSession {
     pub quality: u8,
     pub keep_metadata: bool,
     pub adjustments_override: Option<String>,
+    pub color_space: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -46,6 +47,7 @@ pub fn parse_launch_args(args: &[String]) -> LaunchRequest {
         let mut quality = 90;
         let mut keep_metadata = false;
         let mut adjustments_override = None;
+        let mut color_space = None;
 
         if let Some(src) = iter.next()
             && !src.starts_with('-')
@@ -70,6 +72,7 @@ pub fn parse_launch_args(args: &[String]) -> LaunchRequest {
                         quality = q.parse().unwrap_or(90);
                     }
                 }
+                "--color-space" => color_space = iter.next().cloned(),
                 "--keep-metadata" => keep_metadata = true,
                 "--adjustments" => {
                     if let Some(adj) = iter.next() {
@@ -87,6 +90,7 @@ pub fn parse_launch_args(args: &[String]) -> LaunchRequest {
             quality,
             keep_metadata,
             adjustments_override,
+            color_space,
         });
     }
 

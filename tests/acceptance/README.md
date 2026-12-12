@@ -9,10 +9,16 @@ Real RAW files are intentionally external because of their size and licensing. A
 camera, capture purpose, original filename, byte size, SHA-256, source, license or owner permission,
 and expected sensor dimensions. Never commit a RAW file without explicit redistribution permission.
 
-The Sony α7R V baseline is now partially established by `DSC05363.ARW`: a real 60 MP, ISO 125,
+The [four-camera acceptance run](four-camera-baseline.md) adds 64 owner-supplied 14-bit
+RAW samples, each registered in [four-camera-raw.json](four-camera-raw.json). Run
+`python3 scripts/four-camera-raw.py` to verify all local samples without rendering.
+The report compares full-resolution desktop exports with embedded camera JPEGs. Its brightness
+measurements are relative to the camera rendering and do not establish color accuracy.
+
+The original Sony α7R V baseline is partially established by `DSC05363.ARW`: a real 60 MP, ISO 125,
 25-second exposure in Sony's lossy-compressed ARW mode. It covers the `lossy-arw` scenario and supports
-scoped pipeline-quality inspection plus local release-performance measurements. Daylight, tungsten,
-high-ISO, underexposed, saturated-light, lossless-L and uncompressed cases remain deferred.
+scoped pipeline-quality inspection plus local release-performance measurements. The original single-file run did not cover daylight, tungsten,
+high-ISO, underexposed, saturated-light, lossless-L or uncompressed cases.
 The measured result and visual findings are recorded in
 [`sony-a7rv-60mp-baseline.md`](sony-a7rv-60mp-baseline.md).
 

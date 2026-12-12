@@ -23,10 +23,12 @@
         "IQ.1",
         "IQ.5"
       ],
-      "relativePath": null,
-      "sha256": null,
+      "relativePath": "Sony_A7IV/DSC08215.ARW",
+      "sha256": "d73ac8aed5534518608e6fe5d001f4ef97df9e2a1efe9b9c3be6e9858d5d32fb",
       "dcpRelativePath": null,
-      "status": "pending_sample"
+      "status": "enrolled",
+      "sampleId": "Sony_A7IV-DSC08215",
+      "sampleScope": "户外人物/树荫"
     },
     {
       "id": "tungsten-indoor-wb",
@@ -47,10 +49,12 @@
         "IQ.3",
         "CL.5"
       ],
-      "relativePath": null,
-      "sha256": null,
+      "relativePath": "Sony_A7IV/DSC09380.ARW",
+      "sha256": "2243669a18613cd10de844ac0ae20d4beacaf665adbd7b13c1e77d9086d50124",
       "dcpRelativePath": null,
-      "status": "pending_sample"
+      "status": "enrolled",
+      "sampleId": "Sony_A7IV-DSC09380",
+      "sampleScope": "高ISO/暗场"
     },
     {
       "id": "saturated-floral-neon",
@@ -59,10 +63,12 @@
         "IQ.6",
         "CL.5"
       ],
-      "relativePath": null,
-      "sha256": null,
+      "relativePath": "Nikon_Z6/DSC_7576.NEF",
+      "sha256": "50c589f3db1acb445ef10e7f04c149288f4a2ad4bebdab094f14537da75e4311",
       "dcpRelativePath": null,
-      "status": "pending_sample"
+      "status": "enrolled",
+      "sampleId": "Nikon_Z6-DSC_7576",
+      "sampleScope": "饱和色/展柜"
     },
     {
       "id": "colorchecker-24",
@@ -83,10 +89,12 @@
       "checks": [
         "IQ.7"
       ],
-      "relativePath": null,
-      "sha256": null,
+      "relativePath": "Sony_A7RV/北宋-鎏金银香囊-南京长干寺地宫出土-DSC09758.ARW",
+      "sha256": "c914c6245104d1c917e4b7ff3c55b088885e6f18f56b5ad7ff06efa85bb39f3c",
       "dcpRelativePath": null,
-      "status": "pending_sample"
+      "status": "enrolled",
+      "sampleId": "Sony_A7RV-DSC09758",
+      "sampleScope": "点光/金属"
     },
     {
       "id": "lossless-60mp-perf",

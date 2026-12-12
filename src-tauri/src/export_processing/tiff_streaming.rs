@@ -16,7 +16,7 @@ use tiff::encoder::TiffKindStandard;
 use tiff::encoder::TiffValue;
 use tiff::encoder::colortype::ColorType as TiffColorType;
 use tiff::encoder::colortype::RGB8;
-use tiff::encoder::colortype::RGB16;
+use tiff::encoder::colortype::{RGB16, RGBA8, RGBA16};
 use tiff::tags::Tag as TiffTag;
 use tiff::tags::Type as TiffType;
 
@@ -102,6 +102,7 @@ pub(super) fn encode_streaming_tiff<F>(
     width: u32,
     height: u32,
     bit_depth: u8,
+    alpha: bool,
     icc_profile: Option<&[u8]>,
     export_metadata: Option<&ExifMetadata>,
     render_rows: F,
@@ -109,26 +110,43 @@ pub(super) fn encode_streaming_tiff<F>(
 where
     F: FnOnce(&mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String>,
 {
-    if effective_export_bit_depth("tiff", bit_depth) == 16 {
-        encode_streaming_tiff_typed::<RGB16, _>(
+    match (effective_export_bit_depth("tiff", bit_depth), alpha) {
+        (16, true) => encode_streaming_tiff_typed::<RGBA16, _>(
             output,
             width,
             height,
             icc_profile,
             export_metadata,
-            |sample| u16::from(sample) * 257,
+            |bytes| u16::from_be_bytes([bytes[0], bytes[1]]),
             render_rows,
-        )
-    } else {
-        encode_streaming_tiff_typed::<RGB8, _>(
+        ),
+        (16, false) => encode_streaming_tiff_typed::<RGB16, _>(
             output,
             width,
             height,
             icc_profile,
             export_metadata,
-            |sample| sample,
+            |bytes| u16::from_be_bytes([bytes[0], bytes[1]]),
             render_rows,
-        )
+        ),
+        (_, true) => encode_streaming_tiff_typed::<RGBA8, _>(
+            output,
+            width,
+            height,
+            icc_profile,
+            export_metadata,
+            |bytes| bytes[0],
+            render_rows,
+        ),
+        (_, false) => encode_streaming_tiff_typed::<RGB8, _>(
+            output,
+            width,
+            height,
+            icc_profile,
+            export_metadata,
+            |bytes| bytes[0],
+            render_rows,
+        ),
     }
 }
 
@@ -206,7 +224,7 @@ fn encode_streaming_tiff_typed<C, F>(
     height: u32,
     icc_profile: Option<&[u8]>,
     export_metadata: Option<&ExifMetadata>,
-    to_sample: fn(u8) -> C::Inner,
+    to_sample: fn(&[u8]) -> C::Inner,
     render_rows: F,
 ) -> Result<(), String>
 where
@@ -290,17 +308,29 @@ where
             .map_err(|error| format!("Failed to link TIFF GPS metadata: {error}"))?;
     }
     if let Some(icc_profile) = icc_profile {
+        // Tag 34675 is an opaque profile (TIFF type UNDEFINED). Passing a
+        // byte slice to write_tag would incorrectly declare it as BYTE.
+        let directory = image.encoder();
+        let entry = directory
+            .write_entry_bytes(TiffType::UNDEFINED, icc_profile)
+            .map_err(|error| format!("Failed to attach TIFF ICC profile: {error}"))?;
+        let mut tags = TiffDirectory::empty();
+        tags.extend([(TiffTag::IccProfile, entry)]);
+        directory.extend_from(&tags);
+    }
+    let channels = C::BITS_PER_SAMPLE.len();
+    if channels == 4 {
         image
             .encoder()
-            .write_tag(TiffTag::IccProfile, icc_profile)
-            .map_err(|error| format!("Failed to attach TIFF ICC profile: {error}"))?;
+            .write_tag(TiffTag::ExtraSamples, &[2u16][..])
+            .map_err(|err| format!("Failed to declare TIFF straight alpha: {err}"))?;
     }
     image
         .rows_per_strip(ROWS_PER_STRIP.min(height).max(1))
         .map_err(|error| format!("Failed to configure TIFF strips: {error}"))?;
 
     let strip_capacity = (width as usize)
-        .checked_mul(3)
+        .checked_mul(channels)
         .and_then(|samples_per_row| samples_per_row.checked_mul(ROWS_PER_STRIP as usize))
         .ok_or_else(|| format!("TIFF width {width} exceeds the strip size limit"))?;
     let mut strip = Vec::<C::Inner>::new();
@@ -310,11 +340,16 @@ where
     let mut written_rows = 0_u32;
     {
         let mut sink = |rgba_row: &[u8]| -> Result<(), String> {
-            validate_streamed_rgba_row(rgba_row, width, height, written_rows)?;
-            for pixel in rgba_row.chunks_exact(4) {
-                strip.push(to_sample(pixel[0]));
-                strip.push(to_sample(pixel[1]));
-                strip.push(to_sample(pixel[2]));
+            let bytes = size_of::<C::Inner>();
+            super::streaming_encoders::validate_sample_row(
+                rgba_row,
+                width,
+                height,
+                written_rows,
+                bytes,
+            )?;
+            for pixel in rgba_row.chunks_exact(4 * bytes) {
+                strip.extend(pixel.chunks_exact(bytes).take(channels).map(to_sample));
             }
             written_rows += 1;
 

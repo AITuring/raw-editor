@@ -1,0 +1,1159 @@
+{
+  "schemaVersion": 1,
+  "source": "Workspace user, 2026-12-12. Four-camera RAW processing and regression set.",
+  "authorization": "User permits testing and inclusion in this repository. Original files are stored locally by default.",
+  "samples": [
+    {
+      "id": "Nikon_Z7II-DSC_0102",
+      "relativePath": "Nikon_Z7II/DSC_0102.NEF",
+      "scene": "暗光/低对比",
+      "model": "NIKON Z 7_2",
+      "iso": 2000,
+      "exposureSeconds": 0.07692307692,
+      "aperture": 6.3,
+      "orientation": 1,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 57061610,
+      "sha256": "221f61067e013426879c091fc5f1ff489f92c3831005f41523aee71ee0493b22"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_1626",
+      "relativePath": "Nikon_Z7II/DSC_1626.NEF",
+      "scene": "暗光/暖色",
+      "model": "NIKON Z 7_2",
+      "iso": 1600,
+      "exposureSeconds": 0.06666666667,
+      "aperture": 5,
+      "orientation": 8,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 59265791,
+      "sha256": "69cbe65baad5a572d77bda27937549d91a2d95fc95dfe13afecdc2927e122e50"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_0236",
+      "relativePath": "Nikon_Z7II/唐开元二十四年-金仙公主墓线刻石门楣-DSC_0236.NEF",
+      "scene": "暗部纹理",
+      "model": "NIKON Z 7_2",
+      "iso": 64,
+      "exposureSeconds": 13,
+      "aperture": 13,
+      "orientation": 1,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 56911863,
+      "sha256": "168eea5fe5f215eb60523c0aacafc0a15384e62b07cf24eb0d9c3ac39c99b503"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_9595",
+      "relativePath": "Nikon_Z7II/DSC_9595.NEF",
+      "scene": "明亮石刻",
+      "model": "NIKON Z 7_2",
+      "iso": 64,
+      "exposureSeconds": 3,
+      "aperture": 13,
+      "orientation": 1,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 55732908,
+      "sha256": "0cfdbea3941873cb37ee2be31b91421ff790fb2f9adb31d200a13e1497b6e469"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_1543",
+      "relativePath": "Nikon_Z7II/DSC_1543.NEF",
+      "scene": "大光比/石刻",
+      "model": "NIKON Z 7_2",
+      "iso": 800,
+      "exposureSeconds": 0.1,
+      "aperture": 5.6,
+      "orientation": 1,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 55451310,
+      "sha256": "29e173ba761517ae239fd3d6d7032b2e95ce94b693f0e659fed05204b7275244"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_1290",
+      "relativePath": "Nikon_Z7II/西汉早期至东汉晚期-铜镜-西安高陵区阳陵陪葬墓区出土-DSC_1290.NEF",
+      "scene": "金属纹理",
+      "model": "NIKON Z 7_2",
+      "iso": 400,
+      "exposureSeconds": 0.1,
+      "aperture": 5,
+      "orientation": 1,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 54915960,
+      "sha256": "39440743d9f6b50da3c1f88005484f78533f393827230c011de5e69ce371ab5e"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_1763",
+      "relativePath": "Nikon_Z7II/DSC_1763.NEF",
+      "scene": "浅色高调",
+      "model": "NIKON Z 7_2",
+      "iso": 64,
+      "exposureSeconds": 0.4,
+      "aperture": 11,
+      "orientation": 6,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 48263571,
+      "sha256": "d84cf6446cab00a385442c26170a1a9081b903aa89a028ec2808839d5ede24f2"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_8917",
+      "relativePath": "Nikon_Z7II/DSC_8917.NEF",
+      "scene": "户外日光",
+      "model": "NIKON Z 7_2",
+      "iso": 100,
+      "exposureSeconds": 0.00625,
+      "aperture": 5.6,
+      "orientation": 8,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 59001003,
+      "sha256": "5109eea353d4847bc34d5870184b4d2a4548c184341dee7d8325ca494b3e13c5"
+    },
+    {
+      "id": "Nikon_Z6-DSC_4702",
+      "relativePath": "Nikon_Z6/DSC_4702.NEF",
+      "scene": "极暗/暗部恢复",
+      "model": "NIKON Z 6",
+      "iso": 2000,
+      "exposureSeconds": 0.1,
+      "aperture": 3,
+      "orientation": 8,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 28871318,
+      "sha256": "1b2066cfd418c2a7bb5dbcf4badd6e7897e92dadebe9d254a6410a331dfdfb61"
+    },
+    {
+      "id": "Nikon_Z6-DSC_2841",
+      "relativePath": "Nikon_Z6/DSC_2841.NEF",
+      "scene": "点光/人物",
+      "model": "NIKON Z 6",
+      "iso": 2000,
+      "exposureSeconds": 0.01,
+      "aperture": 4,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 29274056,
+      "sha256": "3aefbe7b287c43fb8cbba017d311fb3c923f3ca095b51c3f274eacdd9933562f"
+    },
+    {
+      "id": "Nikon_Z6-DSC_6028",
+      "relativePath": "Nikon_Z6/DSC_6028.NEF",
+      "scene": "暗背景/亮部",
+      "model": "NIKON Z 6",
+      "iso": 3200,
+      "exposureSeconds": 0.01,
+      "aperture": 4.5,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 29493456,
+      "sha256": "088be3382ec96250c6faf8f883635ae2e1280f2c7287ee238b691f0e5a59c024"
+    },
+    {
+      "id": "Nikon_Z6-DSC_7576",
+      "relativePath": "Nikon_Z6/DSC_7576.NEF",
+      "scene": "饱和色/展柜",
+      "model": "NIKON Z 6",
+      "iso": 1600,
+      "exposureSeconds": 0.01,
+      "aperture": 5.6,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 30447056,
+      "sha256": "50c589f3db1acb445ef10e7f04c149288f4a2ad4bebdab094f14537da75e4311"
+    },
+    {
+      "id": "Nikon_Z6-DSC_8501",
+      "relativePath": "Nikon_Z6/DSC_8501.NEF",
+      "scene": "明亮展柜",
+      "model": "NIKON Z 6",
+      "iso": 1250,
+      "exposureSeconds": 0.01,
+      "aperture": 4.5,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 30783466,
+      "sha256": "36cfe3caae0ff82c4dd979cca72ece9bcf9cd0af8980b7611a929c15b7187ed1"
+    },
+    {
+      "id": "Nikon_Z6-DSC_3758",
+      "relativePath": "Nikon_Z6/DSC_3758.NEF",
+      "scene": "金属/大光比",
+      "model": "NIKON Z 6",
+      "iso": 2000,
+      "exposureSeconds": 0.01,
+      "aperture": 5.6,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 30601498,
+      "sha256": "c0d94a3c3c6a65158fccbda6491bf2b357f5a1421032f1da3fcf03152a001db7"
+    },
+    {
+      "id": "Nikon_Z6-DSC_2591",
+      "relativePath": "Nikon_Z6/DSC_2591.NEF",
+      "scene": "暗背景/边缘光",
+      "model": "NIKON Z 6",
+      "iso": 2000,
+      "exposureSeconds": 0.0125,
+      "aperture": 11,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 28845657,
+      "sha256": "1c8977543da714a35797e5968f839d40d4e968cf5ef0e8b7d65f3f74cca80960"
+    },
+    {
+      "id": "Nikon_Z6-DSC_8413",
+      "relativePath": "Nikon_Z6/DSC_8413.NEF",
+      "scene": "明亮展柜",
+      "model": "NIKON Z 6",
+      "iso": 1250,
+      "exposureSeconds": 0.01,
+      "aperture": 6.3,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 31752224,
+      "sha256": "2a1fb0c045e4894a50a71c8a40af82a46952e525d44fb2061d3f602cc94ffe80"
+    },
+    {
+      "id": "Sony_A7IV-DSC09676",
+      "relativePath": "Sony_A7IV/元至元三十一年-钱选《花鸟图卷》-DSC09676.ARW",
+      "scene": "亮部/文字",
+      "model": "ILCE-7M4",
+      "iso": 2000,
+      "exposureSeconds": 0.04,
+      "aperture": 5,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 47820800,
+      "sha256": "1fd13a1d9055582792f12c1b942d398ca9154cae999c236eff0d360ebef2064c"
+    },
+    {
+      "id": "Sony_A7IV-DSC07164",
+      "relativePath": "Sony_A7IV/DSC07164.ARW",
+      "scene": "暗背景/青铜",
+      "model": "ILCE-7M4",
+      "iso": 2500,
+      "exposureSeconds": 0.0125,
+      "aperture": 4,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 39206912,
+      "sha256": "6345ca1c084f870109066d2b0e33591041200502f30090f7afda37e0ac354823"
+    },
+    {
+      "id": "Sony_A7IV-DSC04502",
+      "relativePath": "Sony_A7IV/DSC04502.ARW",
+      "scene": "暗背景/佛像",
+      "model": "ILCE-7M4",
+      "iso": 1600,
+      "exposureSeconds": 0.00625,
+      "aperture": 2.5,
+      "orientation": 8,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 39079936,
+      "sha256": "dd5e3d90fd6b1050ce781b493034217d6ac431cfd4c28dddd8c176df0872d347"
+    },
+    {
+      "id": "Sony_A7IV-DSC08283",
+      "relativePath": "Sony_A7IV/DSC08283.ARW",
+      "scene": "极暗/文字",
+      "model": "ILCE-7M4",
+      "iso": 1600,
+      "exposureSeconds": 0.01,
+      "aperture": 5.6,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 36630528,
+      "sha256": "916f9dc737a7e4aef4113a8c814ec1b7a427f99d3b98595ca76518d000e745a5"
+    },
+    {
+      "id": "Sony_A7IV-DSC01045",
+      "relativePath": "Sony_A7IV/DSC01045.ARW",
+      "scene": "明亮石刻",
+      "model": "ILCE-7M4",
+      "iso": 160,
+      "exposureSeconds": 0.02,
+      "aperture": 6.3,
+      "orientation": 8,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 42758144,
+      "sha256": "4256a7817479173638308da53f330d98b8dbe3f2121b3a9da3add7bd667a2df9"
+    },
+    {
+      "id": "Sony_A7IV-DSC04256",
+      "relativePath": "Sony_A7IV/元-青花云龙纹玉壶春瓶-益都粮库工地出土-DSC04256.ARW",
+      "scene": "白瓷/亮部",
+      "model": "ILCE-7M4",
+      "iso": 1000,
+      "exposureSeconds": 0.01,
+      "aperture": 9,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 40210432,
+      "sha256": "08fe70df3d09c8feedb9874068e8a998a977c78aa920f2607adb73b79239304c"
+    },
+    {
+      "id": "Sony_A7IV-DSC09266",
+      "relativePath": "Sony_A7IV/DSC09266.ARW",
+      "scene": "大光比/灯箱",
+      "model": "ILCE-7M4",
+      "iso": 1000,
+      "exposureSeconds": 0.01,
+      "aperture": 5,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 39444480,
+      "sha256": "15360a45c66d83543f78f09e0d82bcfc7a7a8e77be65e460a28698a01bd5b284"
+    },
+    {
+      "id": "Sony_A7IV-DSC05026",
+      "relativePath": "Sony_A7IV/东汉-驯象、虎画像石-DSC05026.ARW",
+      "scene": "低对比/石刻",
+      "model": "ILCE-7M4",
+      "iso": 1600,
+      "exposureSeconds": 0.01,
+      "aperture": 7.1,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 44470272,
+      "sha256": "cffb9644f1a087470a5e2a0af961fc3f0b4e932901f61ab2147a6402a5f3e8ea"
+    },
+    {
+      "id": "Sony_A7RV-DSC00084",
+      "relativePath": "Sony_A7RV/北宋-鎏金银椁-长干寺长干塔地宫出土-DSC00084.ARW",
+      "scene": "大光比/点光",
+      "model": "ILCE-7RM5",
+      "iso": 100,
+      "exposureSeconds": 1.3,
+      "aperture": 7.1,
+      "orientation": 1,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 65331200,
+      "sha256": "a1cc6ba628b5c499a36eadbe9c849667cba5e4e117f749144f05ab6ddf1c7054"
+    },
+    {
+      "id": "Sony_A7RV-DSC02993",
+      "relativePath": "Sony_A7RV/DSC02993.ARW",
+      "scene": "暗光/书画",
+      "model": "ILCE-7RM5",
+      "iso": 100,
+      "exposureSeconds": 2,
+      "aperture": 8,
+      "orientation": 1,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 75030528,
+      "sha256": "7b7f70bd16b1ed3471f1a19ca50fbe0f3598f1e26d463e441631bbf2bf4c6514"
+    },
+    {
+      "id": "Sony_A7RV-DSC02213",
+      "relativePath": "Sony_A7RV/DSC02213.ARW",
+      "scene": "暗光/高ISO",
+      "model": "ILCE-7RM5",
+      "iso": 1600,
+      "exposureSeconds": 0.05,
+      "aperture": 4.5,
+      "orientation": 1,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 66420736,
+      "sha256": "1ed756b9aecacda6d359af8e133e1fc535867ff15ec563d2402308b620252812"
+    },
+    {
+      "id": "Sony_A7RV-DSC04968",
+      "relativePath": "Sony_A7RV/唐-鎏金芝鹿纹银盘-河北宽城大野鸡峪村出土-河北博物院藏-DSC04968.ARW",
+      "scene": "金属反光",
+      "model": "ILCE-7RM5",
+      "iso": 100,
+      "exposureSeconds": 2.5,
+      "aperture": 13,
+      "orientation": 1,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 71229440,
+      "sha256": "d338c50bbc8c2f23596fea30f3c40f24a4d87972d2a17aafcace9db2bbcaa327"
+    },
+    {
+      "id": "Sony_A7RV-DSC00820",
+      "relativePath": "Sony_A7RV/良渚文化-玉琮-大英博物馆藏-DSC00820.ARW",
+      "scene": "暗背景/玉器",
+      "model": "ILCE-7RM5",
+      "iso": 100,
+      "exposureSeconds": 1.3,
+      "aperture": 13,
+      "orientation": 6,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 64008192,
+      "sha256": "b30148e7323de59b81261ca7362287b43f21a2893518b264326663c8d6b2ee7f"
+    },
+    {
+      "id": "Sony_A7RV-DSC08895",
+      "relativePath": "Sony_A7RV/DSC08895.ARW",
+      "scene": "侧光/金属",
+      "model": "ILCE-7RM5",
+      "iso": 100,
+      "exposureSeconds": 0.8,
+      "aperture": 13,
+      "orientation": 8,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 67059712,
+      "sha256": "ea9845d9aa21a632e071a5943b3f9b9d583db319077fb5acaa11a4c96fd91b19"
+    },
+    {
+      "id": "Sony_A7RV-DSC09758",
+      "relativePath": "Sony_A7RV/北宋-鎏金银香囊-南京长干寺地宫出土-DSC09758.ARW",
+      "scene": "点光/金属",
+      "model": "ILCE-7RM5",
+      "iso": 100,
+      "exposureSeconds": 1,
+      "aperture": 13,
+      "orientation": 6,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 65146880,
+      "sha256": "c914c6245104d1c917e4b7ff3c55b088885e6f18f56b5ad7ff06efa85bb39f3c"
+    },
+    {
+      "id": "Sony_A7RV-DSC03861",
+      "relativePath": "Sony_A7RV/DSC03861.ARW",
+      "scene": "户外强光",
+      "model": "ILCE-7RM5",
+      "iso": 100,
+      "exposureSeconds": 0.003125,
+      "aperture": 10,
+      "orientation": 8,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 71659520,
+      "sha256": "4b0824ed2758a2b7ae151d5a9f12600cbdaa498e96981b3b594602627ce75b56"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_9146",
+      "relativePath": "Nikon_Z7II/DSC_9146.NEF",
+      "scene": "低ISO长曝光/暗部",
+      "model": "NIKON Z 7_2",
+      "iso": 64,
+      "exposureSeconds": 10,
+      "aperture": 10,
+      "orientation": 1,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 62081431,
+      "sha256": "abcc68354dd71cd3da989d4fa04d1882cbd80fda18a801bffa58f1e2f3f1a14b"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_7343",
+      "relativePath": "Nikon_Z7II/DSC_7343.NEF",
+      "scene": "高ISO/低照度",
+      "model": "NIKON Z 7_2",
+      "iso": 4000,
+      "exposureSeconds": 0.05,
+      "aperture": 6.3,
+      "orientation": 1,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 59834743,
+      "sha256": "bb90669a7246091693add0fff3b745dfbc677f8e479354c52d4ccbe0126bae86"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_8273",
+      "relativePath": "Nikon_Z7II/DSC_8273.NEF",
+      "scene": "极暗/细节",
+      "model": "NIKON Z 7_2",
+      "iso": 2000,
+      "exposureSeconds": 0.3333333333,
+      "aperture": 5.6,
+      "orientation": 1,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 60383770,
+      "sha256": "3f4e4a6358f6f227c94dee262e78f798cf6aef9319b6272fd8a14a3719fb4b7d"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_6616",
+      "relativePath": "Nikon_Z7II/DSC_6616.NEF",
+      "scene": "暖色/彩绘",
+      "model": "NIKON Z 7_2",
+      "iso": 400,
+      "exposureSeconds": 0.7692307692,
+      "aperture": 10,
+      "orientation": 1,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 60575722,
+      "sha256": "40ed6e658b98efed1d3f2b71366c33962d4a5c68fbf5bd28e50ddcfd1a9ecb58"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_7504",
+      "relativePath": "Nikon_Z7II/DSC_7504.NEF",
+      "scene": "细节/高ISO",
+      "model": "NIKON Z 7_2",
+      "iso": 2500,
+      "exposureSeconds": 0.05,
+      "aperture": 7.1,
+      "orientation": 1,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 61631929,
+      "sha256": "a7556f7faf04f7b18a1ee225bd894b85d031a486436949d80db23c3b69950083"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_8438",
+      "relativePath": "Nikon_Z7II/DSC_8438.NEF",
+      "scene": "低反差/灰阶",
+      "model": "NIKON Z 7_2",
+      "iso": 1600,
+      "exposureSeconds": 0.05,
+      "aperture": 5.6,
+      "orientation": 1,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 59679223,
+      "sha256": "8f2dbb99ccb6c976c17c7f7e9388e3dd775207bce7f5cadca9e43fb63ad35e39"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_4671",
+      "relativePath": "Nikon_Z7II/DSC_4671.NEF",
+      "scene": "明亮水墨",
+      "model": "NIKON Z 7_2",
+      "iso": 1000,
+      "exposureSeconds": 0.05,
+      "aperture": 5,
+      "orientation": 1,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 56933606,
+      "sha256": "f0e9b83439435d30ff19de131f3a02f1b8370eadd44e80a13c96839eb5167167"
+    },
+    {
+      "id": "Nikon_Z7II-DSC_4055",
+      "relativePath": "Nikon_Z7II/DSC_4055.NEF",
+      "scene": "书法/明暗",
+      "model": "NIKON Z 7_2",
+      "iso": 1250,
+      "exposureSeconds": 0.04,
+      "aperture": 5,
+      "orientation": 1,
+      "sensor": [
+        8288,
+        5520
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 57003165,
+      "sha256": "4652a35e41159c46a711450e5d3cc1e6b02053ef798e41f929815d13bae089fe"
+    },
+    {
+      "id": "Nikon_Z6-DSC_3362",
+      "relativePath": "Nikon_Z6/DSC_3362.NEF",
+      "scene": "点光/暗背景",
+      "model": "NIKON Z 6",
+      "iso": 3200,
+      "exposureSeconds": 0.01,
+      "aperture": 5,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 29344916,
+      "sha256": "6fed396cfbf305a72394293d89849a1e4f8b06b59efa0512779ddcdc6680f86e"
+    },
+    {
+      "id": "Nikon_Z6-DSC_4805",
+      "relativePath": "Nikon_Z6/DSC_4805.NEF",
+      "scene": "玻璃反光",
+      "model": "NIKON Z 6",
+      "iso": 2500,
+      "exposureSeconds": 0.05,
+      "aperture": 7.1,
+      "orientation": 8,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 33313802,
+      "sha256": "ea23373ca76b9a170553921f6639edd084d1931533e8eb75c2fc7036a419d9a1"
+    },
+    {
+      "id": "Nikon_Z6-DSC_4124",
+      "relativePath": "Nikon_Z6/宋拓-懋勤殿本淳化阁帖册-故宫博物院藏-DSC_4124.NEF",
+      "scene": "高ISO/文字",
+      "model": "NIKON Z 6",
+      "iso": 5000,
+      "exposureSeconds": 0.01,
+      "aperture": 5.6,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 32529511,
+      "sha256": "ff4c057ddcf4eeb496b8ee7c235512223fc96db3215d1cd9c39274712dc198ff"
+    },
+    {
+      "id": "Nikon_Z6-DSC_8261",
+      "relativePath": "Nikon_Z6/DSC_8261.NEF",
+      "scene": "浅色玉器",
+      "model": "NIKON Z 6",
+      "iso": 3200,
+      "exposureSeconds": 0.02,
+      "aperture": 9,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 31612299,
+      "sha256": "d4c8363148886ecde1d53ede8703df152b6dc9d9aecb653219571e4c11504fa4"
+    },
+    {
+      "id": "Nikon_Z6-DSC_6261",
+      "relativePath": "Nikon_Z6/DSC_6261.NEF",
+      "scene": "多物体/景深",
+      "model": "NIKON Z 6",
+      "iso": 2000,
+      "exposureSeconds": 0.01,
+      "aperture": 8,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 30987492,
+      "sha256": "ceee3bd5807ed0c62b38a03512bdbf48a44466b6b2f651d3ebe4dbe05bc1a444"
+    },
+    {
+      "id": "Nikon_Z6-DSC_0001",
+      "relativePath": "Nikon_Z6/DSC_0001.NEF",
+      "scene": "玉器/纹理",
+      "model": "NIKON Z 6",
+      "iso": 1000,
+      "exposureSeconds": 0.01,
+      "aperture": 9,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 33875088,
+      "sha256": "aeb9665430c208563ed00a02f1f20e703081bb893de4e1f4e1729cfa9bddf136"
+    },
+    {
+      "id": "Nikon_Z6-DSC_9229",
+      "relativePath": "Nikon_Z6/DSC_9229.NEF",
+      "scene": "明亮文字",
+      "model": "NIKON Z 6",
+      "iso": 800,
+      "exposureSeconds": 0.01,
+      "aperture": 7.1,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 33011553,
+      "sha256": "54f33afcf488d34eccc9d60ed4b8c9c3a185b421090e2915b7f32fb92421cedd"
+    },
+    {
+      "id": "Nikon_Z6-DSC_8899",
+      "relativePath": "Nikon_Z6/DSC_8899.NEF",
+      "scene": "点光/大光比",
+      "model": "NIKON Z 6",
+      "iso": 4000,
+      "exposureSeconds": 0.01,
+      "aperture": 11,
+      "orientation": 1,
+      "sensor": [
+        6064,
+        4040
+      ],
+      "bits": 14,
+      "compression": 34713,
+      "byteSize": 31835307,
+      "sha256": "beb95e88dcdcae7a18f9407d9059c0e9cfb93259908a71a149062fc07444910f"
+    },
+    {
+      "id": "Sony_A7IV-DSC06604",
+      "relativePath": "Sony_A7IV/DSC06604.ARW",
+      "scene": "玻璃反射",
+      "model": "ILCE-7M4",
+      "iso": 2000,
+      "exposureSeconds": 0.01,
+      "aperture": 4,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 40124416,
+      "sha256": "e215de81905fb25f6172773d0a36e763b17088f90d57adf12f696e5f9bf489f3"
+    },
+    {
+      "id": "Sony_A7IV-DSC08613",
+      "relativePath": "Sony_A7IV/DSC08613.ARW",
+      "scene": "点光/金属",
+      "model": "ILCE-7M4",
+      "iso": 1600,
+      "exposureSeconds": 0.04,
+      "aperture": 9,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 37478400,
+      "sha256": "4a5387ce9a95b8ca5a04c3bc34ef221ef927e6262bec2af91e2cbc41e15945d6"
+    },
+    {
+      "id": "Sony_A7IV-DSC09380",
+      "relativePath": "Sony_A7IV/DSC09380.ARW",
+      "scene": "高ISO/暗场",
+      "model": "ILCE-7M4",
+      "iso": 6400,
+      "exposureSeconds": 0.01,
+      "aperture": 4.5,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 45932544,
+      "sha256": "2243669a18613cd10de844ac0ae20d4beacaf665adbd7b13c1e77d9086d50124"
+    },
+    {
+      "id": "Sony_A7IV-DSC04011",
+      "relativePath": "Sony_A7IV/DSC04011.ARW",
+      "scene": "暗物体/浅背景",
+      "model": "ILCE-7M4",
+      "iso": 2500,
+      "exposureSeconds": 0.01,
+      "aperture": 5.6,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 40767488,
+      "sha256": "d1fa4e669c056f9cdbaaddf8c15e239c2e15040a38ace5a832ab4d4f6d32086f"
+    },
+    {
+      "id": "Sony_A7IV-DSC05880",
+      "relativePath": "Sony_A7IV/DSC05880.ARW",
+      "scene": "点光/深色",
+      "model": "ILCE-7M4",
+      "iso": 2000,
+      "exposureSeconds": 0.01,
+      "aperture": 5.6,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 38690816,
+      "sha256": "e8c13c4871ed361111ea37185b5037543aeee80d4331aa2c03c81e5c62e5d76a"
+    },
+    {
+      "id": "Sony_A7IV-DSC07324",
+      "relativePath": "Sony_A7IV/DSC07324.ARW",
+      "scene": "户外强光/人物",
+      "model": "ILCE-7M4",
+      "iso": 320,
+      "exposureSeconds": 0.0015625,
+      "aperture": 11,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 44961792,
+      "sha256": "7ddd7bf4eb655acf4c99dc7b42a98d6b15e80829c6f9785cd687250e52538a11"
+    },
+    {
+      "id": "Sony_A7IV-DSC08215",
+      "relativePath": "Sony_A7IV/DSC08215.ARW",
+      "scene": "户外人物/树荫",
+      "model": "ILCE-7M4",
+      "iso": 125,
+      "exposureSeconds": 0.01,
+      "aperture": 4.5,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 42475520,
+      "sha256": "d73ac8aed5534518608e6fe5d001f4ef97df9e2a1efe9b9c3be6e9858d5d32fb"
+    },
+    {
+      "id": "Sony_A7IV-DSC02858",
+      "relativePath": "Sony_A7IV/DSC02858.ARW",
+      "scene": "户外建筑/亮部",
+      "model": "ILCE-7M4",
+      "iso": 250,
+      "exposureSeconds": 0.01,
+      "aperture": 14,
+      "orientation": 1,
+      "sensor": [
+        7168,
+        5120
+      ],
+      "bits": 14,
+      "compression": 7,
+      "byteSize": 44056576,
+      "sha256": "e156a99a8d7b3cf124149a7fc80740a576eb294d719c1f0047a175d29cf73c6f"
+    },
+    {
+      "id": "Sony_A7RV-DSC06520",
+      "relativePath": "Sony_A7RV/南宋-李迪枫鹰雉鸡图轴-故宫博物院藏-DSC06520.ARW",
+      "scene": "高ISO/暗画",
+      "model": "ILCE-7RM5",
+      "iso": 2500,
+      "exposureSeconds": 0.125,
+      "aperture": 5.6,
+      "orientation": 8,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 69697536,
+      "sha256": "5766edfac789e8cadfe97ba7fee405433fd43bace0039139c95558371eba68d1"
+    },
+    {
+      "id": "Sony_A7RV-DSC07964",
+      "relativePath": "Sony_A7RV/战国-燕王职壶-上海博物馆藏-DSC07964.ARW",
+      "scene": "金属高光",
+      "model": "ILCE-7RM5",
+      "iso": 400,
+      "exposureSeconds": 0.3333333,
+      "aperture": 7.1,
+      "orientation": 1,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 65736704,
+      "sha256": "c92f9aa0dec316b33c1fcd2409f1817eaac9c588cdd1fd073d58d3eb97b6b218"
+    },
+    {
+      "id": "Sony_A7RV-DSC08206",
+      "relativePath": "Sony_A7RV/隋代-出行图壁画-嘉祥英山一号隋墓出土-DSC08206.ARW",
+      "scene": "壁画/暗部",
+      "model": "ILCE-7RM5",
+      "iso": 640,
+      "exposureSeconds": 0.1,
+      "aperture": 5.6,
+      "orientation": 1,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 68214784,
+      "sha256": "4d512cd32503680055aaddf3ce73e8ce0d00d581b57b742f2a79ea848e3c395b"
+    },
+    {
+      "id": "Sony_A7RV-DSC08097",
+      "relativePath": "Sony_A7RV/DSC08097.ARW",
+      "scene": "石刻纹理",
+      "model": "ILCE-7RM5",
+      "iso": 400,
+      "exposureSeconds": 0.25,
+      "aperture": 8,
+      "orientation": 1,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 73433088,
+      "sha256": "1f0b545a76f1fc14c2473bed1f2aee8b77e2a504129238d4a2e68549f71bc441"
+    },
+    {
+      "id": "Sony_A7RV-DSC08355",
+      "relativePath": "Sony_A7RV/北齐-四面佛像-济南市舜井街出土-济南市博物馆藏-DSC08355.ARW",
+      "scene": "亮背景/石造像",
+      "model": "ILCE-7RM5",
+      "iso": 400,
+      "exposureSeconds": 0.025,
+      "aperture": 4.5,
+      "orientation": 1,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 67076096,
+      "sha256": "6ccf99a58c119c6819a78b98a9a05a38ac88fc014a5c21303c00f167247f4702"
+    },
+    {
+      "id": "Sony_A7RV-DSC07460",
+      "relativePath": "Sony_A7RV/东汉-刘家疃汉画像石墓-费县刘家疃-DSC07460.ARW",
+      "scene": "石刻高光",
+      "model": "ILCE-7RM5",
+      "iso": 100,
+      "exposureSeconds": 0.625,
+      "aperture": 11,
+      "orientation": 1,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 75399168,
+      "sha256": "751aab91acd0c5e0eebd3563c7aade0452210f44fef5c2d1118c120f202b3960"
+    },
+    {
+      "id": "Sony_A7RV-DSC07587",
+      "relativePath": "Sony_A7RV/东汉-刘家疃汉画像石墓-费县刘家疃-DSC07587.ARW",
+      "scene": "室内/石墓",
+      "model": "ILCE-7RM5",
+      "iso": 100,
+      "exposureSeconds": 0.8,
+      "aperture": 10,
+      "orientation": 1,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 70905856,
+      "sha256": "2f954e83b1feaf586e6f4958f58e61dbdcc7395bc546723362380925ea3db8b0"
+    },
+    {
+      "id": "Sony_A7RV-DSC08307",
+      "relativePath": "Sony_A7RV/宋代-白釉褐彩仕女-DSC08307.ARW",
+      "scene": "高调/文字",
+      "model": "ILCE-7RM5",
+      "iso": 100,
+      "exposureSeconds": 0.04,
+      "aperture": 5,
+      "orientation": 1,
+      "sensor": [
+        9600,
+        6376
+      ],
+      "bits": 14,
+      "compression": 32767,
+      "byteSize": 66564096,
+      "sha256": "6aab561268d425aaa52042ba4a88ab19cba49aecce3ffed4dfe70299f0e26109"
+    }
+  ]
+}

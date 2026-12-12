@@ -126,13 +126,27 @@ fn bounded_icc_parsing_options() -> ParsingOptions {
     }
 }
 
+fn encode_extended_channel(value: f32) -> f32 {
+    if value < 0.0 {
+        value * 12.92
+    } else {
+        linear_to_srgb_channel(value)
+    }
+}
+
 fn apply_rgb_profile_transform_to_srgb(
     pixels: &mut [f32],
     source_profile: &ColorProfile,
 ) -> Result<(), String> {
-    let destination_profile = ColorProfile::new_srgb();
+    let destination_profile = ColorProfile::new_from_cicp(CicpProfile {
+        color_primaries: CicpColorPrimaries::Bt2020,
+        transfer_characteristics: TransferCharacteristics::Linear,
+        matrix_coefficients: MatrixCoefficients::Identity,
+        full_range: true,
+    });
     let transform_options = TransformOptions {
         rendering_intent: source_profile.rendering_intent,
+        prefer_fixed_point: false,
         ..TransformOptions::default()
     };
 
@@ -161,9 +175,12 @@ fn apply_rgb_profile_transform_to_srgb(
         }
     }
 
-    pixels
-        .iter_mut()
-        .for_each(|channel| *channel = channel.clamp(0.0, 1.0));
+    // The non-RAW shader uses c / 12.92 below the sRGB toe, including
+    // negative channels. Keep the signed extension until output mapping.
+    for pixel in pixels.chunks_exact_mut(3) {
+        let rgb = rec2020_linear_to_srgb([pixel[0], pixel[1], pixel[2]]);
+        pixel.copy_from_slice(&rgb.map(encode_extended_channel));
+    }
     Ok(())
 }
 
@@ -171,8 +188,7 @@ fn apply_rgb_profile_transform_to_srgb(
 ///
 /// Common matrix-shaper profiles are transformed in place. LUT profiles fall back
 /// to one temporary output buffer, keeping the usual photo path allocation-free.
-/// The current editor contract is SDR sRGB, so out-of-gamut extended results are
-/// clipped at this input boundary before the main shader applies the sRGB EOTF.
+/// Convert via linear Rec.2020 so a destination sRGB TRC cannot clip wide colors.
 pub fn normalize_encoded_rgb_profile_to_srgb(
     pixels: &mut [f32],
     profile: &[u8],
@@ -199,40 +215,7 @@ pub fn normalize_encoded_rgb_profile_to_srgb(
         return Err("embedded ICC profile is not an RGB profile".to_string());
     }
 
-    let destination_profile = ColorProfile::new_srgb();
-    let transform_options = TransformOptions {
-        rendering_intent: source_profile.rendering_intent,
-        ..TransformOptions::default()
-    };
-
-    match source_profile.create_in_place_transform_f32(
-        Layout::Rgb,
-        &destination_profile,
-        transform_options,
-    ) {
-        Ok(transform) => transform
-            .transform(pixels)
-            .map_err(|error| format!("failed to apply embedded ICC profile: {error}"))?,
-        Err(_) => {
-            let transform = source_profile
-                .create_transform_f32(
-                    Layout::Rgb,
-                    &destination_profile,
-                    Layout::Rgb,
-                    transform_options,
-                )
-                .map_err(|error| format!("failed to create embedded ICC transform: {error}"))?;
-            let mut converted = vec![0.0; pixels.len()];
-            transform
-                .transform(pixels, &mut converted)
-                .map_err(|error| format!("failed to apply embedded ICC profile: {error}"))?;
-            pixels.copy_from_slice(&converted);
-        }
-    }
-
-    pixels
-        .iter_mut()
-        .for_each(|channel| *channel = channel.clamp(0.0, 1.0));
+    apply_rgb_profile_transform_to_srgb(pixels, &source_profile)?;
     Ok(true)
 }
 
@@ -441,6 +424,22 @@ pub enum OutputColorSpace {
 }
 
 impl OutputColorSpace {
+    /// The three exported SDR profiles share the sRGB transfer curve.
+    /// Change primaries in linear light before limiting to the output gamut.
+    pub(crate) fn encode_linear_rgb(self, rgb: [f32; 3]) -> [f32; 3] {
+        let [r, g, b] = rgb;
+        let target = match self {
+            Self::Srgb => rgb,
+            Self::Rec2020 => srgb_linear_to_rec2020(rgb),
+            Self::DisplayP3 => [
+                0.82246196 * r + 0.17753804 * g,
+                0.0331942 * r + 0.9668058 * g,
+                0.01708263 * r + 0.07239744 * g + 0.91051993 * b,
+            ],
+        };
+        target.map(|c| linear_to_srgb_channel(c.clamp(0.0, 1.0)))
+    }
+
     pub fn from_str_lossy(value: &str) -> Self {
         match value.trim().to_ascii_lowercase().as_str() {
             "display-p3" | "display_p3" | "p3" => Self::DisplayP3,

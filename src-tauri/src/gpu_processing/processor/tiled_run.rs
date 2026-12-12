@@ -76,8 +76,22 @@ impl GpuProcessor {
                     bounds.y, bounds.height
                 )
             })?;
+        let pixel_bytes = self
+            .tile_output_texture
+            .format()
+            .block_copy_size(None)
+            .ok_or("Unsupported tile format")? as usize;
+        let stream_plan = if pixel_bytes == 4 {
+            StreamingExportBufferPlan::new(out_width, out_height)
+        } else {
+            StreamingExportBufferPlan::for_pixels(out_width, out_height, pixel_bytes)
+        };
+        let tile_rows = if stream_rows && pixel_bytes > 4 {
+            stream_plan.band_rows
+        } else {
+            GPU_TILE_SIZE
+        };
         if stream_rows {
-            let stream_plan = StreamingExportBufferPlan::new(out_width, out_height);
             log::info!(
                 "Streaming GPU output in bands of at most {} rows ({} logical bytes instead of {} full-frame bytes)",
                 stream_plan.band_rows,
@@ -246,10 +260,6 @@ impl GpuProcessor {
                         binding: 2,
                         resource: self.flare_params_buffer.as_entire_binding(),
                     },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::Sampler(&self.flare_sampler),
-                    },
                 ],
             });
 
@@ -275,10 +285,6 @@ impl GpuProcessor {
                     wgpu::BindGroupEntry {
                         binding: 2,
                         resource: self.flare_params_buffer.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::Sampler(&self.flare_sampler),
                     },
                 ],
             });
@@ -311,7 +317,7 @@ impl GpuProcessor {
 
         let final_pixel_bytes = (out_width as usize)
             .saturating_mul(out_height as usize)
-            .saturating_mul(4);
+            .saturating_mul(pixel_bytes);
         let mut final_pixels = vec![
             0u8;
             if skip_cpu_readback || stream_rows {
@@ -322,23 +328,21 @@ impl GpuProcessor {
         ];
 
         let start_tile_x = bounds.x / GPU_TILE_SIZE;
-        let start_tile_y = bounds.y / GPU_TILE_SIZE;
+        let start_tile_y = bounds.y / tile_rows;
         let end_tile_x = bounds_right.div_ceil(GPU_TILE_SIZE);
-        let end_tile_y = bounds_bottom.div_ceil(GPU_TILE_SIZE);
+        let end_tile_y = bounds_bottom.div_ceil(tile_rows);
 
         let mut on_demand_mask_tile_staging: Vec<u8> = Vec::new();
         for tile_y in start_tile_y..end_tile_y {
-            let band_y_start = (tile_y * GPU_TILE_SIZE).max(bounds.y);
-            let band_y_end = ((tile_y + 1) * GPU_TILE_SIZE)
-                .min(bounds_bottom)
-                .min(height);
+            let band_y_start = (tile_y * tile_rows).max(bounds.y);
+            let band_y_end = ((tile_y + 1) * tile_rows).min(bounds_bottom).min(height);
             let band_height = band_y_end.saturating_sub(band_y_start);
             let mut streamed_band = vec![
                 0u8;
                 if stream_rows {
                     (out_width as usize)
                         .saturating_mul(band_height as usize)
-                        .saturating_mul(4)
+                        .saturating_mul(pixel_bytes)
                 } else {
                     0
                 }
@@ -346,14 +350,14 @@ impl GpuProcessor {
 
             for tile_x in start_tile_x..end_tile_x {
                 let x_start_unclamped = tile_x * GPU_TILE_SIZE;
-                let y_start_unclamped = tile_y * GPU_TILE_SIZE;
+                let y_start_unclamped = tile_y * tile_rows;
 
                 let x_start = x_start_unclamped.max(bounds.x);
                 let y_start = y_start_unclamped.max(bounds.y);
                 let x_end = (x_start_unclamped + GPU_TILE_SIZE)
                     .min(bounds_right)
                     .min(width);
-                let y_end = (y_start_unclamped + GPU_TILE_SIZE)
+                let y_end = (y_start_unclamped + tile_rows)
                     .min(bounds_bottom)
                     .min(height);
 
@@ -746,14 +750,14 @@ impl GpuProcessor {
                         let final_row_offset = if stream_rows {
                             ((y_start + row - band_y_start) as usize * out_width as usize
                                 + final_x as usize)
-                                * 4
+                                * pixel_bytes
                         } else {
-                            (final_y as usize * out_width as usize + final_x as usize) * 4
+                            (final_y as usize * out_width as usize + final_x as usize) * pixel_bytes
                         };
                         let source_y = crop_y_start + row;
                         let source_row_offset =
-                            (source_y * input_width + crop_x_start) as usize * 4;
-                        let copy_bytes = (tile_width * 4) as usize;
+                            (source_y * input_width + crop_x_start) as usize * pixel_bytes;
+                        let copy_bytes = tile_width as usize * pixel_bytes;
 
                         let destination = if stream_rows {
                             &mut streamed_band
@@ -770,7 +774,7 @@ impl GpuProcessor {
             }
 
             if let GpuRenderOutput::StreamRows(sink) = &mut output {
-                let row_bytes = out_width as usize * 4;
+                let row_bytes = out_width as usize * pixel_bytes;
                 for row in streamed_band.chunks_exact(row_bytes) {
                     sink(row)?;
                 }

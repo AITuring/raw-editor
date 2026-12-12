@@ -1265,6 +1265,11 @@ fn composite_geometry_rows_pure_fine_rotation_matches_imageproc_and_preserves_tr
         // Verify streamed f16 band output matches materialized preview bit-for-bit.
         let (w, h) = composite.dimensions();
         let stride = w as usize * 4;
+        let mut row = vec![0f32; stride];
+        for (y, expected) in materialized.as_raw().chunks_exact(stride).enumerate() {
+            composite.write_float_row(y as u32, &mut row).unwrap();
+            assert_eq!(row, expected);
+        }
         let mut band = vec![half::f16::ZERO; stride * h as usize];
         composite
             .write_rgba16f_band(0, h, stride, &mut band)

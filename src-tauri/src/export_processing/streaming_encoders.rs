@@ -28,13 +28,22 @@ pub(super) fn validate_streamed_rgba_row(
     height: u32,
     written_rows: u32,
 ) -> Result<(), String> {
+    validate_sample_row(row, width, height, written_rows, 1)
+}
+pub(super) fn validate_sample_row(
+    row: &[u8],
+    width: u32,
+    height: u32,
+    written_rows: u32,
+    sample_bytes: usize,
+) -> Result<(), String> {
     if written_rows >= height {
         return Err(format!(
             "Streaming encoder received more than the declared {height} rows"
         ));
     }
     let expected = (width as usize)
-        .checked_mul(4)
+        .checked_mul(4 * sample_bytes)
         .ok_or_else(|| format!("Streaming width {width} exceeds the RGBA row size limit"))?;
     if row.len() != expected {
         return Err(format!(
@@ -339,29 +348,10 @@ where
     let mut stream = png_writer
         .stream_writer_with_size(64 * 1024)
         .map_err(|error| format!("Failed to start streaming PNG encoder: {error}"))?;
-    let mut rgba16_row = if bit_depth == 16 {
-        vec![
-            0_u8;
-            (width as usize)
-                .checked_mul(8)
-                .ok_or_else(|| format!("PNG width {width} exceeds the row size limit"))?
-        ]
-    } else {
-        Vec::new()
-    };
     let mut written_rows = 0_u32;
     {
-        let mut sink = |rgba_row: &[u8]| -> Result<(), String> {
-            validate_streamed_rgba_row(rgba_row, width, height, written_rows)?;
-            let row = if bit_depth == 16 {
-                for (index, sample) in rgba_row.iter().copied().enumerate() {
-                    let bytes = (u16::from(sample) * 257).to_be_bytes();
-                    rgba16_row[index * 2..index * 2 + 2].copy_from_slice(&bytes);
-                }
-                rgba16_row.as_slice()
-            } else {
-                rgba_row
-            };
+        let mut sink = |row: &[u8]| -> Result<(), String> {
+            validate_sample_row(row, width, height, written_rows, usize::from(bit_depth / 8))?;
             stream
                 .write_all(row)
                 .map_err(|error| format!("Failed to stream PNG row {written_rows}: {error}"))?;

@@ -40,9 +40,19 @@ fn encode_streaming_fixture_with_metadata(
     jpeg_quality: u8,
     export_metadata: StreamingExportMetadata<'_>,
 ) -> Result<Vec<u8>, String> {
-    let rgba = image.to_rgba8();
-    let (width, height) = rgba.dimensions();
-    let row_bytes = width as usize * 4;
+    let depth = default_export_bit_depth_for_format(output_format);
+    let rgba = if depth == 16 {
+        image
+            .to_rgba16()
+            .into_raw()
+            .into_iter()
+            .flat_map(u16::to_be_bytes)
+            .collect()
+    } else {
+        image.to_rgba8().into_raw()
+    };
+    let (width, height) = image.dimensions();
+    let row_bytes = width as usize * 4 * usize::from(depth / 8);
     let mut file = tempfile::tempfile().map_err(|error| error.to_string())?;
     encode_streaming_rgba_rows(
         &mut file,
@@ -50,11 +60,12 @@ fn encode_streaming_fixture_with_metadata(
         height,
         output_format,
         jpeg_quality,
-        default_export_bit_depth_for_format(output_format),
+        depth,
+        false,
         Some(crate::color_management::srgb_v4_profile()),
         export_metadata,
         |sink| {
-            for row in rgba.as_raw().chunks_exact(row_bytes) {
+            for row in rgba.chunks_exact(row_bytes) {
                 sink(row)?;
             }
             Ok(())

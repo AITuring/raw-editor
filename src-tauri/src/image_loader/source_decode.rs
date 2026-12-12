@@ -445,6 +445,10 @@ pub fn load_image_with_orientation(
     } else {
         None
     };
+    let has_alpha = oriented_image.color().has_alpha();
+    if has_alpha && embedded_icc.is_none() && embedded_cicp.is_none() {
+        return Ok(DynamicImage::ImageRgba32F(oriented_image.into_rgba32f()));
+    }
     let mut encoded_srgb = oriented_image.to_rgb32f();
     if let Some(profile) = embedded_icc {
         match inspect_icc_profile_header(&profile) {
@@ -482,5 +486,12 @@ pub fn load_image_with_orientation(
     }
     check_cancel()?;
 
+    if has_alpha {
+        let mut rgba = oriented_image.into_rgba32f();
+        for (dst, rgb) in rgba.pixels_mut().zip(encoded_srgb.pixels()) {
+            dst.0[..3].copy_from_slice(&rgb.0);
+        }
+        return Ok(DynamicImage::ImageRgba32F(rgba));
+    }
     Ok(DynamicImage::ImageRgb32F(encoded_srgb))
 }

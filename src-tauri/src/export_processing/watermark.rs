@@ -192,34 +192,26 @@ pub(super) fn import_watermark_image_impl(
     }
 }
 
-pub(super) fn prepare_watermark(
+pub(super) fn watermark_layout(
     base_w: u32,
     base_h: u32,
+    source_w: u32,
+    source_h: u32,
     watermark_settings: &WatermarkSettings,
-) -> Result<Option<PreparedWatermark>, String> {
-    let watermark_img = load_watermark_image(&watermark_settings.path)?;
-
+) -> Option<(u32, u32, i64, i64)> {
     let base_min_dim = base_w.min(base_h) as f32;
 
     let watermark_scale_factor =
-        (base_min_dim * (watermark_settings.scale / 100.0)) / watermark_img.width().max(1) as f32;
-    let new_wm_w = (watermark_img.width() as f32 * watermark_scale_factor).round() as u32;
-    let new_wm_h = (watermark_img.height() as f32 * watermark_scale_factor).round() as u32;
+        (base_min_dim * (watermark_settings.scale / 100.0)) / source_w.max(1) as f32;
+    let new_wm_w = (source_w as f32 * watermark_scale_factor).round() as u32;
+    let new_wm_h = (source_h as f32 * watermark_scale_factor).round() as u32;
 
     if new_wm_w == 0 || new_wm_h == 0 {
-        return Ok(None);
+        return None;
     }
 
-    let scaled_watermark =
-        watermark_img.resize_exact(new_wm_w, new_wm_h, image::imageops::FilterType::Lanczos3);
-    let mut scaled_watermark_rgba = scaled_watermark.to_rgba8();
-
-    let opacity_factor = (watermark_settings.opacity / 100.0).clamp(0.0, 1.0);
-    for pixel in scaled_watermark_rgba.pixels_mut() {
-        pixel[3] = (pixel[3] as f32 * opacity_factor) as u8;
-    }
     let spacing_pixels = (base_min_dim * (watermark_settings.spacing / 100.0)) as i64;
-    let (wm_w, wm_h) = scaled_watermark_rgba.dimensions();
+    let (wm_w, wm_h) = (new_wm_w, new_wm_h);
 
     let x = match watermark_settings.anchor {
         WatermarkAnchor::TopLeft | WatermarkAnchor::CenterLeft | WatermarkAnchor::BottomLeft => {
@@ -245,6 +237,33 @@ pub(super) fn prepare_watermark(
         | WatermarkAnchor::BottomRight => base_h as i64 - wm_h as i64 - spacing_pixels,
     };
 
+    Some((new_wm_w, new_wm_h, x, y))
+}
+
+pub(super) fn prepare_watermark(
+    base_w: u32,
+    base_h: u32,
+    watermark_settings: &WatermarkSettings,
+) -> Result<Option<PreparedWatermark>, String> {
+    let watermark_img = load_watermark_image(&watermark_settings.path)?;
+
+    let Some((new_wm_w, new_wm_h, x, y)) = watermark_layout(
+        base_w,
+        base_h,
+        watermark_img.width(),
+        watermark_img.height(),
+        watermark_settings,
+    ) else {
+        return Ok(None);
+    };
+    let scaled_watermark =
+        watermark_img.resize_exact(new_wm_w, new_wm_h, image::imageops::FilterType::Lanczos3);
+    let mut scaled_watermark_rgba = scaled_watermark.to_rgba8();
+
+    let opacity_factor = (watermark_settings.opacity / 100.0).clamp(0.0, 1.0);
+    for pixel in scaled_watermark_rgba.pixels_mut() {
+        pixel[3] = (pixel[3] as f32 * opacity_factor) as u8;
+    }
     Ok(Some(PreparedWatermark {
         image: scaled_watermark_rgba,
         x,
@@ -290,19 +309,7 @@ fn apply_watermark(
     Ok(())
 }
 
-pub(crate) fn apply_export_resize_and_watermark(
-    mut image: DynamicImage,
-    export_settings: &ExportSettings,
-) -> Result<DynamicImage, String> {
-    if let Some(resize_opts) = &export_settings.resize {
-        let (current_w, current_h) = image.dimensions();
-        let (target_w, target_h) = calculate_resize_target(current_w, current_h, resize_opts);
-
-        if target_w != current_w || target_h != current_h {
-            image = image.resize(target_w, target_h, imageops::FilterType::Lanczos3);
-        }
-    }
-
+pub(super) fn sharpen_sigma(export_settings: &ExportSettings) -> f32 {
     if let Some(target) = export_settings.output_sharpening.as_deref() {
         let base_sigma: f32 = match target {
             "screen" => 0.75,
@@ -316,10 +323,30 @@ pub(crate) fn apply_export_resize_and_watermark(
                 Some("high") => 1.45,
                 _ => 1.0,
             };
-            image = image.unsharpen(base_sigma * mult, 2);
+            return base_sigma * mult;
         }
     }
 
+    0.0
+}
+
+pub(crate) fn apply_export_resize_and_watermark(
+    mut image: DynamicImage,
+    export_settings: &ExportSettings,
+) -> Result<DynamicImage, String> {
+    if let Some(resize_opts) = &export_settings.resize {
+        let (current_w, current_h) = image.dimensions();
+        let (target_w, target_h) = calculate_resize_target(current_w, current_h, resize_opts);
+
+        if target_w != current_w || target_h != current_h {
+            image = image.resize(target_w, target_h, imageops::FilterType::Lanczos3);
+        }
+    }
+
+    let sigma = sharpen_sigma(export_settings);
+    if sigma > 0.0 {
+        image = image.unsharpen(sigma, 2);
+    }
     if let Some(watermark_settings) = &export_settings.watermark {
         apply_watermark(&mut image, watermark_settings)?;
     }

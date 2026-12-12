@@ -6,7 +6,7 @@
 use crate::AppState;
 use crate::apply_all_transformations;
 use crate::cache_utils::calculate_full_job_hash;
-use crate::color_management::{OutputColorSpace, convert_rgba8_srgb_to_output_space};
+use crate::color_management::OutputColorSpace;
 use crate::exif_processing;
 use crate::gpu_processing::process_and_stream_rgba_rows;
 use crate::image_processing::AllAdjustments;
@@ -287,6 +287,7 @@ fn render_gain_map(
             roi: None,
         },
         "render_gain_map",
+        false,
         &mut |row| {
             ensure_export_not_cancelled(cancellation_token)?;
             super::validate_streamed_rgba_row(row, width, height, row_index)?;
@@ -327,6 +328,7 @@ pub(super) fn encode_streaming_rgba_rows<F>(
     output_format: &str,
     jpeg_quality: u8,
     bit_depth: u8,
+    alpha: bool,
     icc_profile: Option<&[u8]>,
     export_metadata: StreamingExportMetadata<'_>,
     render_rows: F,
@@ -375,6 +377,7 @@ where
                 width,
                 height,
                 bit_depth,
+                alpha,
                 icc_profile,
                 metadata,
                 render_rows,
@@ -462,53 +465,63 @@ pub(super) fn process_and_save_streaming_export(
             None
         };
     let stream_gpu_rows = |encoder_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
-        let mut converted_row = Vec::new();
-        let mut checked_encoder_sink = |row: &[u8]| -> Result<(), String> {
-            ensure_export_not_cancelled(cancellation_token)?;
-            if target_space != OutputColorSpace::Srgb {
-                converted_row.clear();
-                converted_row.extend_from_slice(row);
-                convert_rgba8_srgb_to_output_space(&mut converted_row, target_space)?;
-                encoder_sink(&converted_row)
-            } else {
-                encoder_sink(row)
+        let depth = super::effective_export_bit_depth(output_format, export_settings.bit_depth);
+        let sigma = super::watermark::sharpen_sigma(export_settings);
+        let float_export = depth == 16 || target_space != OutputColorSpace::Srgb || sigma > 0.0;
+        let render = |transform_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
+            let mut checked_sink = |row: &[u8]| -> Result<(), String> {
+                ensure_export_not_cancelled(cancellation_token)?;
+                transform_sink(row)
+            };
+            let rendered_dimensions = process_and_stream_rgba_rows(
+                context,
+                state,
+                source.gpu_input(),
+                unique_hash,
+                RenderRequest {
+                    adjustments,
+                    mask_layers: MaskLayerProvider::OnDemandTiled(&on_demand_masks),
+                    lut,
+                    roi: None,
+                },
+                "process_and_save_streaming_export",
+                float_export,
+                &mut checked_sink,
+            )?;
+            if rendered_dimensions != (source_width, source_height) {
+                return Err(format!(
+                    "Streamed GPU dimensions {:?} do not match source dimensions {}x{}",
+                    rendered_dimensions, source_width, source_height
+                ));
             }
+            Ok(())
         };
-        transform_streaming_rgba_rows(
-            source_width,
-            source_height,
-            target_width,
-            target_height,
-            export_settings.watermark.as_ref(),
-            &mut checked_encoder_sink,
-            |transform_sink| {
-                let mut checked_sink = |row: &[u8]| -> Result<(), String> {
-                    ensure_export_not_cancelled(cancellation_token)?;
-                    transform_sink(row)
-                };
-                let rendered_dimensions = process_and_stream_rgba_rows(
-                    context,
-                    state,
-                    source.gpu_input(),
-                    unique_hash,
-                    RenderRequest {
-                        adjustments,
-                        mask_layers: MaskLayerProvider::OnDemandTiled(&on_demand_masks),
-                        lut,
-                        roi: None,
-                    },
-                    "process_and_save_streaming_export",
-                    &mut checked_sink,
-                )?;
-                if rendered_dimensions != (source_width, source_height) {
-                    return Err(format!(
-                        "Streamed GPU dimensions {:?} do not match source dimensions {}x{}",
-                        rendered_dimensions, source_width, source_height
-                    ));
-                }
-                Ok(())
-            },
-        )
+        let mut checked_sink = |row: &[u8]| {
+            ensure_export_not_cancelled(cancellation_token)?;
+            encoder_sink(row)
+        };
+        if float_export {
+            super::float_output::transform_float_rows(
+                (source_width, source_height),
+                (target_width, target_height),
+                export_settings.watermark.as_ref(),
+                sigma,
+                target_space,
+                depth,
+                &mut checked_sink,
+                render,
+            )
+        } else {
+            transform_streaming_rgba_rows(
+                source_width,
+                source_height,
+                target_width,
+                target_height,
+                export_settings.watermark.as_ref(),
+                &mut checked_sink,
+                render,
+            )
+        }
     };
     if is_webp_output {
         encode_streaming_webp(
@@ -530,6 +543,7 @@ pub(super) fn process_and_save_streaming_export(
             output_format,
             export_settings.jpeg_quality,
             export_settings.bit_depth,
+            output_may_have_alpha,
             icc_profile,
             streaming_metadata,
             stream_gpu_rows,

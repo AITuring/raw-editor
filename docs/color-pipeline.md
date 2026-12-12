@@ -2,8 +2,7 @@
 
 > [返回项目进度与任务总览](project-progress.md#render) · 专项文档。本文维护颜色语义、ICC与验证合同；当前进度与缺口汇总在总览CL条目。
 
-状态：2026-08-06 完成首轮代码审计与普通图片输入/核心预览 ICC 闭环。本文记录当前实现的
-事实边界，不代表已经通过真实相机样片画质验收。
+2026-12-12 更新。本文记录桌面预览与导出的精度边界。实拍样片只能验证处理链路，机型校色还需配对参考图。
 
 ## 固定术语
 
@@ -17,7 +16,7 @@ CPU 的唯一标量实现是
 0.0031308、12.92、0.055 和 2.4 契约。`npm run color-contract:check` 会阻止 CPU 端出现第二套
 实现，并检查 RAW 分支、主 shader、flare shader、GPU 输出和导出 ICC 边界。
 
-普通图片的嵌入 RGB ICC 由 `image` 解码器读取，再由纯 Rust `moxcms` 转换到编码 sRGB；profile
+普通图片的嵌入 RGB ICC 由 `image` 解码器读取，再由纯 Rust `moxcms` 通过线性 Rec.2020 转换到扩展 sRGB 编码。负通道使用 sRGB 线性段延伸，正通道可超过 1。profile
 解析上限为 4 MiB。矩阵型 profile 优先原地转换，LUT 型 profile 才分配临时输出缓冲。无 profile、
 畸形 profile 或当前不支持的非 RGB profile 会记录警告并退回兼容的 sRGB 假设，不得影响文件解码。
 
@@ -25,26 +24,36 @@ CPU 的唯一标量实现是
 
 | 阶段                     | 输入与处理                                                                                       | 输出契约                                                     | 当前验证                                               |
 | ------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------ |
-| 马赛克 RAW 开发          | rawler 执行黑/白电平、白平衡、去马赛克与 `Calibrate`，RAW Editor 明确移除 `ProcessingStep::SRgb` | `RGBA32F` 线性 sRGB/D65；完整开发允许保留高于 1.0 的高光余量 | 静态边界检查；单个授权 α7R V 长曝光样片的范围化检查    |
+| 马赛克 RAW 开发          | rawler 执行黑/白电平、白平衡、去马赛克与 `Calibrate`，RAW Editor 明确移除 `ProcessingStep::SRgb` | `RGB32F` 线性 sRGB/D65，保留矩阵产生的负通道和高光余量 | 静态边界检查；单个授权 α7R V 长曝光样片的范围化检查    |
 | LinearRaw                | 默认 `auto` 认为解码值已经线性；仅 `gamma`/`gamma_skip_calib` 模式先按标准 sRGB EOTF 解码        | 与普通 RAW 相同的线性浮点数据                                | 0.5 → 0.21404114 单元测试；已移除旧的 3.0 指数         |
 | RAW 内嵌预览 | 仅供临时显示，完整解码失败时保留只读预览。桌面端可显式另存预览 JPEG，不写入完整显影缓存 | 独立 sRGB JPEG，另存按内嵌预览尺寸重新编码 | 仅含 JPEG 的 NEF 测试、混合批量测试 |
-| JPEG/PNG/TIFF 等普通输入 | `image` 读取嵌入 RGB ICC，`moxcms` 转换为编码 sRGB；无效/缺失 profile 兼容回退为 sRGB 假设       | `RGB32F` 编码 sRGB，钳制到 0…1，尚未线性化                   | 内存生成的 Display P3 JPEG/PNG/TIFF 与回退测试         |
+| JPEG/PNG/TIFF 等普通输入 | `image` 读取嵌入 RGB ICC，`moxcms` 转换为编码 sRGB；无效/缺失 profile 兼容回退为 sRGB 假设       | `RGB32F` 或 `RGBA32F` 扩展 sRGB 编码，独立保留透明度                   | 内存生成的 Display P3 JPEG/PNG/TIFF 与回退测试         |
 | 几何与修复区块           | 几何操作保持现有编码语义；修复区块按 `isSrgbEncoded` 决定是否通过统一 LUT 转线性                 | 交给 GPU 前，RAW/线性区块保持线性，普通图片保持 sRGB 编码    | `color-contract:check` 检查 LUT 来源                   |
-| GPU 上传与入口           | CPU 图像上传到 `RGBA16Float`；普通图片执行 WGSL EOTF，RAW 直接通过                               | 线性 sRGB 浮点纹理                                           | RAW/非 RAW shader 分支静态回归                         |
+| GPU 上传与入口           | 预览用 `RGBA16Float`，高精度导出用 `RGBA32Float`。普通图片执行 WGSL EOTF，RAW 直接通过                               | 线性 sRGB 浮点纹理                                           | RAW/非 RAW shader 分支静态回归                         |
 | 线性编辑                 | 曝光、基础影调、局部调整、降噪、锐化在线性域执行；饱和度/自然饱和度在 Linear Rec.2020 (D65) 宽色域核心执行 | 线性 sRGB / Linear Rec.2020 宽色域核心，tone mapping 前保留高光余量 | CPU/WGSL 公式、Rec.2020 矩阵往返与路由回归；节点级参考图仍需扩充 |
-| 显示域编辑与输出         | AgX 或基础 RAW 映射产生显示值；随后应用 sRGB OETF、曲线、LUT、颗粒、裁切警告和抖动               | `RGBA8Unorm` 输出 sRGB，最终写入时钳制到 0…1                 | 主 shader 输出格式与钳制边界检查                       |
-| WebView 预览             | 与导出相同的 GPU 输出像素编码为 JPEG，通过二进制 IPC 展示；核心预览、预设、LUT 与缩略图写入 ICC  | 带固定 sRGB v4 ICC 的 sRGB 编码字节                          | ICC 往返单元测试、二进制传输与静态边界检查             |
-| 文件导出                 | 读取同一 GPU 输出，并按目标色彩空间（sRGB / Display P3 / Rec.2020）经 `moxcms` 行级转换后编码    | JPEG、PNG、TIFF、WebP、JPEG XL 嵌入对应 sRGB / P3 / Rec.2020 ICC | 各格式尺寸与宽色域 ICC 往返单元测试                    |
+| 显示域编辑与预览         | AgX 或基础 RAW 映射产生显示值；随后应用 sRGB OETF、曲线、LUT、颗粒、裁切警告和抖动               | `RGBA8Unorm` 输出 sRGB，最终写入时钳制到 0…1                 | 主 shader 输出格式与钳制边界检查                       |
+| WebView 预览             | 将 GPU 预览像素编码为 JPEG，通过二进制 IPC 展示；核心预览、预设、LUT 与缩略图写入 ICC  | 带固定 sRGB v4 ICC 的 sRGB 编码字节                          | ICC 往返单元测试、二进制传输与静态边界检查             |
+| 文件导出                 | 高精度流式输出在线性空间中变换到目标原色，再限制目标范围、应用传递函数并量化    | JPEG、PNG、TIFF、WebP、JPEG XL 嵌入对应 sRGB / P3 / Rec.2020 ICC | 各格式尺寸与宽色域 ICC 往返单元测试                    |
 | 原生显示                 | 显示 shader 原样采样输出纹理，WGPU surface 显式声明 `SurfaceColorSpace::Srgb`，由系统合成器映射  | 平台管理的 SDR sRGB surface                                  | 配置边界检查；不重复执行应用侧显示 profile 变换        |
 
-快速预览、半分辨率编辑、100% ROI 和全分辨率导出改变的是分辨率、区域与调度，不得改变上表的
-颜色空间语义。预览和导出都必须消费主 shader 的同一输出合同。
+### 桌面导出的精度选择
+
+预览和导出共用编辑着色器。预览、普通 8 位 sRGB 和 HDR 增益图保留原有 8 位输出。以下 SDR 流式导出切换到浮点输入和输出。
+
+- PNG 或 TIFF 选择 16 位。
+- JPEG、PNG、TIFF 或 WebP 选择 Display P3、Rec.2020 或输出锐化。
+
+浮点路径绕过显示用的 8 位抖动和最终 sRGB 钳制。几何采样和 GPU 主输入保持单精度，模糊辅助纹理仍为半精度。每次上传最多 64 行，按 512 行回读浮点条带，条带字节上限与原先 2048 行的 RGBA8 相同。GPU 仍需容纳整张输入纹理，输入显存约为每像素 16 字节。切换精度时重建不兼容的纹理缓存。
+
+[浮点行处理](../src-tauri/src/export_processing/float_output.rs)在线性光下进行 Lanczos 缩放、输出锐化和水印合成。缩放与模糊采用预乘透明度，锐化保持原始 alpha。主图只在行编码前量化一次。PNG 和 TIFF 的 16 位输入都使用大端 RGBA 样本。TIFF 在需要时写入独立透明通道。当前三种 SDR 输出都采用 sRGB 传递函数，Rec.2020 指原色，未启用 PQ 或 HLG。
+
+AgX、激活的 HSL、曲线和 LUT 有各自的有效范围，仍可能限制色域。独立 CPU 工具、DNG、AVIF、JPEG XL 和 HDR 增益图没有切换到这条浮点路径。
 
 ## 检查导出结果
 
 运行 `npm run develop-output:check`。该命令需要本机桌面环境和 GPU。测试在临时目录生成色块、灰阶和仅包含内嵌预览的故障样片，检查实际文件中的 ICC、色值、风格强度、选区和批量结果。无 GPU 时可用 `cargo test --manifest-path src-tauri/Cargo.toml --test develop_output` 运行 CLI 部分。
 
-桌面 GPU 的主输出仍为 RGBA8。流式 PNG 和 TIFF 会把 8 位样本乘以 257 写入 16 位文件。输出配置文件正确也无法恢复前面量化掉的色阶。后续浮点导出改造需要另测有效色阶和色域边界。
+[桌面端到端测试](../src-tauri/tests/develop_output.rs)要求 4096 级灰阶跨分块严格递增，最大误差不超过 2 个 16 位码值，并逐值回读透明度。Display P3 和 Rec.2020 各取三个高饱和色块，校验 ICC 和每个通道的回读误差。不同进程生成的 ICC 只忽略头部的创建时间。
 
 ## 已知缺口
 

@@ -78,12 +78,23 @@ for (const token of [
   'MAX_EMBEDDED_ICC_BYTES',
   'validate_icc_profile(profile)',
   'ColorProfile::new_from_slice_with_options',
-  'create_in_place_transform_f32',
-  'create_transform_f32',
-  'channel.clamp(0.0, 1.0)',
+  'apply_rgb_profile_transform_to_srgb',
 ]) {
   expectIncludes(inputProfileNormalization, token, `embedded input profile conversion must contain ${token}`);
 }
+
+const wideTransform = functionBody(colorManagement, 'apply_rgb_profile_transform_to_srgb', 'wide input');
+for (const token of [
+  'create_in_place_transform_f32',
+  'create_transform_f32',
+  'CicpColorPrimaries::Bt2020',
+  'TransferCharacteristics::Linear',
+  'rec2020_linear_to_srgb',
+  'encode_extended_channel',
+]) {
+  expectIncludes(wideTransform, token, 'keep extended channels through input conversion');
+}
+expect(!wideTransform.includes('channel.clamp(0.0, 1.0)'), 'do not clip wide colors to sRGB on input');
 
 const grayProfileNormalization = functionBody(
   colorManagement,
@@ -127,6 +138,10 @@ expectIncludes(
   '.set_icc_profile(srgb_v4_profile().to_vec())',
   'tagged sRGB image saves must embed the bundled sRGB profile',
 );
+
+expectIncludes(gpuProcessing, 'wgpu::TextureFormat::Rgba32Float', 'retain full precision for float exports');
+expectIncludes(mainShader, 'if (float_export)', 'keep float export separate from preview dithering');
+expectIncludes(exportProcessing, 'transform_float_rows', 'stream float pixels through output processing');
 
 const canonicalPath = path.join(repoRoot, 'src-tauri', 'src', 'color_management.rs');
 const transferDefinition = /\bfn\s+(?:srgb_to_linear(?:_channel)?|linear_to_srgb(?:_channel)?)\s*\(/g;
@@ -241,7 +256,7 @@ expect(
 expectIncludes(
   mainShader,
   'var output_texture: texture_storage_2d<rgba8unorm, write>;',
-  'main shader output must remain 8-bit unorm display data',
+  'the default preview shader must output 8-bit unorm display data',
 );
 expectIncludes(
   mainShader,

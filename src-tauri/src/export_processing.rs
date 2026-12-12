@@ -102,6 +102,7 @@ use webp_output::{
     save_webp_with_bounded_output_with_profile,
 };
 
+mod float_output;
 mod streaming_encoders;
 
 pub(crate) use streaming_encoders::encode_streaming_jpeg;
