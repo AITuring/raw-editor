@@ -114,5 +114,22 @@ pub fn is_image_edited(
     let default_adj =
         get_all_adjustments_from_json(&serde_json::json!({}), is_raw, tonemapper_override);
 
+    // V5 changes RAW decoding even if another display mapper is selected.
+    // Ordinary images have no version-dependent processing.
+    if !is_raw {
+        current_adj.global.process_version = default_adj.global.process_version;
+    }
     bytemuck::bytes_of(&current_adj) != bytemuck::bytes_of(&default_adj)
+}
+
+#[test]
+fn legacy_sensor_decode_counts_as_an_edit_even_with_agx_override() {
+    let previous = serde_json::json!({"processVersion":11});
+    assert!(is_image_edited(&previous, true, Some(1)));
+    assert!(!is_image_edited(&previous, false, None));
+    assert!(!is_image_edited(
+        &serde_json::json!({"processVersion":12}),
+        true,
+        Some(1)
+    ));
 }

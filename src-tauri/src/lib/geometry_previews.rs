@@ -285,7 +285,9 @@ fn original_preview_geometry(edits: &serde_json::Value) -> serde_json::Value {
     let values: serde_json::Map<String, serde_json::Value> = geometry
         .filter_map(|key| edits.get(key).map(|value| (key.to_owned(), value.clone())))
         .collect();
-    serde_json::Value::Object(values)
+    let mut before = serde_json::Value::Object(values);
+    before["processVersion"] = serde_json::json!(crate::image_processing::process_version(edits));
+    before
 }
 
 #[cfg(test)]
@@ -293,7 +295,7 @@ fn original_preview_geometry(edits: &serde_json::Value) -> serde_json::Value {
 fn original_preview_keeps_framing_without_tone_or_local_edits() {
     let edits = serde_json::json!({
         "orientationSteps": 1, "rotation": 5.0, "crop": {"x": 2, "y": 3, "width": 40, "height": 60},
-        "lensDistortionAmount": 72, "exposure": 1.25, "temperature": 20, "vignetteAmount": -50,
+        "processVersion": 12, "lensDistortionAmount": 72, "exposure": 1.25, "temperature": 20, "vignetteAmount": -50,
         "aiPatches": [{"id": "patch"}], "masks": [{"id": "mask"}], "lutPath": "test.cube",
     });
     let before = original_preview_geometry(&edits);
@@ -301,7 +303,7 @@ fn original_preview_keeps_framing_without_tone_or_local_edits() {
         before,
         serde_json::json!({
             "orientationSteps": 1, "rotation": 5.0, "crop": {"x": 2, "y": 3, "width": 40, "height": 60},
-            "lensDistortionAmount": 72
+            "processVersion": 12, "lensDistortionAmount": 72
         }),
     );
     let rendered = get_all_adjustments_from_json(&before, true, None);

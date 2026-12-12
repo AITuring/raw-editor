@@ -47,7 +47,7 @@ def export(args, samples):
     target = out / "tiff"
     target.mkdir(exist_ok=True)
     binary = args.binary.resolve()
-    params = {"processVersion": 2, "toneMapper": "basic", "cameraProfile": "standard"}
+    params = {} if args.fresh else {"processVersion": 2, "toneMapper": "basic", "cameraProfile": "standard"}
     if args.adjustments:
         params.update(json.loads(args.adjustments.read_text(encoding="utf-8")))
     config = {"binarySha256": digest(binary), "settings": params, "space": "srgb", "depth": 16}
@@ -107,7 +107,10 @@ def main():
     parser.add_argument("--out", type=Path, help="Export to this directory. Omit to verify only.")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--only", nargs="+", help="Manifest IDs for a subset")
-    parser.add_argument("--adjustments", type=Path)
+    recipe = parser.add_mutually_exclusive_group()
+    recipe.add_argument("--adjustments", type=Path)
+    recipe.add_argument("--fresh", action="store_true",
+                        help="Render empty adjustments using the app defaults instead of the fixed V2 baseline")
     args = parser.parse_args()
     args.root = args.root.resolve()
     samples = verify(args.root)

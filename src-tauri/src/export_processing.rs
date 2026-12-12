@@ -27,7 +27,7 @@ use crate::app_state::SharedMaskBitmap;
 use crate::exif_processing;
 use crate::file_management::{parse_virtual_path, read_file_mapped};
 use crate::formats::is_raw_file;
-use crate::image_loader::load_base_image_from_bytes;
+use crate::image_loader::load_base_image_from_bytes_with_exif_persistence;
 #[cfg(test)]
 use crate::image_processing::get_geometry_params_from_json;
 use crate::image_processing::{
@@ -746,9 +746,16 @@ pub async fn estimate_export_sizes(
             }
         };
 
-        let original_image =
-            load_base_image_from_bytes(file_data, &source_path_str, true, &settings, None)
-                .map_err(|e| e.to_string())?;
+        let original_image = load_base_image_from_bytes_with_exif_persistence(
+            file_data,
+            &source_path_str,
+            true,
+            &settings,
+            None,
+            true,
+            crate::image_processing::sensor_version(&js_adjustments),
+        )
+        .map_err(|e| e.to_string())?;
 
         let raw_scale_factor = if is_raw {
             crate::raw_processing::get_fast_demosaic_scale_factor(

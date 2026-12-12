@@ -355,9 +355,7 @@ pub async fn apply_adjustments_to_paths(
             let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
 
             let mut new_adjustments = existing_metadata.adjustments;
-            if new_adjustments.is_null() {
-                new_adjustments = serde_json::json!({});
-            }
+            crate::image_processing::pin_process_version(&mut new_adjustments);
 
             if let (Some(new_map), Some(pasted_map)) =
                 (new_adjustments.as_object_mut(), adjustments.as_object())
@@ -575,9 +573,7 @@ pub async fn apply_auto_adjustments_to_paths(
 
                 let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
 
-                if existing_metadata.adjustments.is_null() {
-                    existing_metadata.adjustments = serde_json::json!({});
-                }
+                crate::image_processing::pin_process_version(&mut existing_metadata.adjustments);
 
                 if let (Some(existing_map), Some(auto_map)) = (
                     existing_metadata.adjustments.as_object_mut(),

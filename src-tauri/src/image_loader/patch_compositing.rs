@@ -88,6 +88,7 @@ pub(super) fn load_and_composite_with_exif_persistence(
         &settings,
         cancel_token,
         persist_exif,
+        crate::image_processing::sensor_version(adjustments),
     )?;
     match composite_patches_on_image_cow(&base_image, adjustments)? {
         Cow::Borrowed(_) => Ok(base_image),

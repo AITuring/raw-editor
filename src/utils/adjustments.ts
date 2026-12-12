@@ -158,6 +158,14 @@ export const normalizeLoadedAdjustments = (loadedAdjustments: Adjustments): any 
   return {
     ...INITIAL_ADJUSTMENTS,
     ...loadedAdjustments,
+    // Mirror Rust process_version. Older edits can predate the version field.
+    processVersion: Object.keys(loadedAdjustments).every((key) =>
+      ['showClipping', 'clippingWarnings', 'rating'].includes(key),
+    )
+      ? INITIAL_ADJUSTMENTS.processVersion
+      : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(loadedAdjustments.processVersion ?? 0)
+        ? loadedAdjustments.processVersion
+        : 2,
     dcpProfilePath:
       loadedAdjustments.dcpProfilePath === '' ||
       (typeof loadedAdjustments.dcpProfilePath === 'string' && /\.dcp$/i.test(loadedAdjustments.dcpProfilePath))

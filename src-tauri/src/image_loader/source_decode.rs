@@ -71,6 +71,7 @@ pub fn load_base_image_from_bytes(
         settings,
         cancel_token,
         true,
+        0,
     )
 }
 
@@ -91,16 +92,18 @@ pub fn load_base_image_from_bytes_without_exif_persistence(
         settings,
         cancel_token,
         false,
+        0,
     )
 }
 
-pub(super) fn load_base_image_from_bytes_with_exif_persistence(
+pub(crate) fn load_base_image_from_bytes_with_exif_persistence(
     bytes: &[u8],
     path_for_ext_check: &str,
     use_fast_raw_dev: bool,
     settings: &AppSettings,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
     persist_exif: bool,
+    sensor_version: u32,
 ) -> Result<DynamicImage> {
     let highlight_compression = settings.raw_highlight_compression.unwrap_or(2.5);
     let linear_mode = settings.linear_raw_mode.clone();
@@ -138,23 +141,40 @@ pub(super) fn load_base_image_from_bytes_with_exif_persistence(
                 },
             );
         match panic::catch_unwind(move || {
-            crate::raw_processing::develop_raw_image_with_dcp(
+            crate::raw_processing::develop_for_render(
                 bytes,
                 use_fast_raw_dev,
                 highlight_compression,
                 linear_mode,
                 dcp_profile.as_ref(),
                 cancel_token,
+                sensor_version,
             )
         }) {
-            Ok(Ok(mut image)) => {
-                if !use_fast_raw_dev && (color_nr_amount > 0.0 || sharpening_amount > 0.0) {
+            Ok(Ok((mut image, sensor_iso))) => {
+                if !use_fast_raw_dev
+                    && (color_nr_amount > 0.0
+                        || sharpening_amount > 0.0
+                        || (sensor_version >= 6 && sensor_iso.is_some_and(|iso| iso > 400)))
+                {
                     let start = Instant::now();
-                    remove_raw_artifacts_and_enhance(
-                        &mut image,
-                        color_nr_amount,
-                        sharpening_amount,
-                    );
+                    if let Some(iso) = sensor_iso
+                        && let Some(rgb) = image.as_mut_rgb32f()
+                    {
+                        crate::image_processing::enhance_sensor_rgb(
+                            rgb,
+                            color_nr_setting,
+                            sharpening_amount,
+                            iso,
+                            sensor_version,
+                        );
+                    } else {
+                        remove_raw_artifacts_and_enhance(
+                            &mut image,
+                            color_nr_amount,
+                            sharpening_amount,
+                        );
+                    }
                     let duration = start.elapsed();
                     log::info!(
                         "Raw enhancing for '{}' took {:?}",

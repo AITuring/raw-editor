@@ -1463,6 +1463,24 @@ fn agx_full_transform(color_in: vec3<f32>) -> vec3<f32> {
     return final_color;
 }
 
+// V4 Basic SDR RAW. Keep the user EV control independent of the rendering
+// baseline. Ramp up from ~0.4 EV in deep shadows to one stop in midtones.
+// A single RGB scale preserves linear channel ratios across the shoulder.
+fn raw_basic_v4_input(rgb: vec3<f32>) -> vec3<f32> {
+    let toe = smoothstep(0.0, 0.32, sqrt(max(get_luma(rgb), 0.0)));
+    let exposed = rgb * mix(1.32, 2.0, toe);
+    let peak = max(exposed.r, max(exposed.g, exposed.b));
+    const KNEE: f32 = 0.38;
+    const LIMIT: f32 = 0.98;
+    if (peak <= KNEE) {
+        return exposed;
+    }
+    // Unit slope at the knee, approaching LIMIT without a hard clip.
+    let excess = peak - KNEE;
+    let mapped_peak = KNEE + excess / (1.0 + excess / (LIMIT - KNEE));
+    return exposed * (mapped_peak / peak);
+}
+
 fn legacy_tonemap(c: vec3<f32>) -> vec3<f32> {
     const a: f32 = 2.51;
     const b: f32 = 0.03;
@@ -2070,7 +2088,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     var base_srgb: vec3<f32>;
     var tone_input = composite_rgb_linear;
-    if (adjustments.global.tonemapper_mode == 0u
+    if (adjustments.global.tonemapper_mode == 0u && is_raw == 1u
+        && adjustments.global.hdr_mode == 0u && adjustments.global.process_version >= 4u) {
+        if (adjustments.global.process_version >= 6u) {
+            // Hold the black floor and deepen the lower anchor. The steeper
+            // return to the midtones separates shadow detail without lifting
+            // noise. A shared gain protects hue and leaves bright lights alone.
+            let peak = max(tone_input.r, max(tone_input.g, tone_input.b));
+            let shadows = smoothstep(0.0005, 0.004, peak) * (1.0 - smoothstep(0.007, 0.026, peak));
+            tone_input *= 1.0 - 0.22 * shadows;
+        }
+        tone_input = raw_basic_v4_input(tone_input);
+    } else if (adjustments.global.tonemapper_mode == 0u
         && (adjustments.global.hdr_mode != 0u || (adjustments.global.process_version == 3u && is_raw == 1u))) {
         let peak = max(tone_input.r, max(tone_input.g, tone_input.b));
         const SHOULDER_START: f32 = 0.75;

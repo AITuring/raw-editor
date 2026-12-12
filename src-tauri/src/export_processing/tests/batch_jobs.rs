@@ -26,6 +26,7 @@ fn batch_geometry_adjustments_only_enable_a_usable_distortion_profile() {
     assert_eq!(adjustments["lensTcaEnabled"], false);
     assert_eq!(adjustments["lensVignetteEnabled"], false);
     assert_eq!(adjustments["orientationSteps"], 2);
+    assert_eq!(adjustments["processVersion"], 12);
 
     let unavailable =
         build_batch_geometry_adjustments(0, Some(serde_json::json!({ "k1": 0.0 })), true);

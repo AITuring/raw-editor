@@ -344,6 +344,12 @@ pub(super) async fn export_images_impl(
                             .as_ref()
                             .filter(|loaded| {
                                 loaded.path == image_path_str
+                                    && loaded.sensor_processing
+                                        == if is_raw {
+                                            crate::image_processing::sensor_version(&js_adjustments)
+                                        } else {
+                                            0
+                                        }
                                     && loaded.raw_profile_choice.as_deref()
                                         == if is_raw {
                                             raw_profile_choice(&js_adjustments)

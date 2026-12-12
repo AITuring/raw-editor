@@ -158,7 +158,7 @@ assert.match(rgbaF16Conversion, /DynamicImage::ImageRgb32F\(rgb\)/);
 assert.match(rgbaF16Conversion, /DynamicImage::ImageRgba32F\(rgba\)/);
 assert.doesNotMatch(rgbaF16Conversion, /let rgba_f32 = img\.to_rgba32f\(\)/);
 const rawHandoffStart = rawProcessing.indexOf('fn developed_intermediate_into_dynamic_image(');
-const rawHandoffEnd = rawProcessing.indexOf('\nfn develop_internal(', rawHandoffStart);
+const rawHandoffEnd = rawProcessing.indexOf('\n}\n', rawHandoffStart);
 assert.ok(rawHandoffStart >= 0 && rawHandoffEnd > rawHandoffStart);
 const rawHandoff = rawProcessing.slice(rawHandoffStart, rawHandoffEnd);
 assert.match(rawHandoff, /pixels\.into_inner\(\)\.into_flattened\(\)/);

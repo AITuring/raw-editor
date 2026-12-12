@@ -175,6 +175,7 @@ pub(super) fn build_batch_geometry_adjustments(
         "flipHorizontal": false,
         "flipVertical": false,
         "orientationSteps": content_orientation_steps.min(3),
+        "processVersion": crate::image_processing::DEFAULT_PROCESS_VERSION,
         "rotation": 0.0,
         "sectionVisibility": {
             "geometry": true,

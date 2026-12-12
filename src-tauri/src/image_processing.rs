@@ -125,9 +125,13 @@ pub use adjustments::{
 mod adjustment_parsing;
 
 pub use adjustment_parsing::get_all_adjustments_from_json;
+pub(crate) use adjustment_parsing::{
+    DEFAULT_PROCESS_VERSION, pin_process_version, process_version, sensor_version,
+};
 
 mod raw_enhance;
 
+pub(crate) use raw_enhance::enhance_sensor_rgb;
 pub use raw_enhance::remove_raw_artifacts_and_enhance;
 
 mod scopes;

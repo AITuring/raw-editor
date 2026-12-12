@@ -229,7 +229,7 @@ export const INITIAL_ADJUSTMENTS: Adjustments = {
   whiteBalanceMode: 'asShot',
   toneMapper: 'basic',
   blackAndWhite: false,
-  processVersion: 2,
+  processVersion: 12,
   hdrMode: false,
   hdrSdrPreview: false,
   hdrVisualizeRanges: false,

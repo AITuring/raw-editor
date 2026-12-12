@@ -16,6 +16,9 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+mod bayer;
+mod sensor;
+
 #[cfg(test)]
 pub fn develop_raw_image(
     file_bytes: &[u8],
@@ -42,15 +45,16 @@ pub fn develop_raw_image_with_dcp(
     dcp_profile: Option<&crate::dcp_profile::DcpProfile>,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
 ) -> Result<DynamicImage> {
-    let (developed_image, orientation) = develop_internal(
+    develop_for_render(
         file_bytes,
         fast_demosaic,
         highlight_compression,
         linear_mode,
         dcp_profile,
         cancel_token,
-    )?;
-    Ok(apply_orientation(developed_image, orientation))
+        0,
+    )
+    .map(|(image, _)| image)
 }
 
 fn correlated_color_temperature(wb_coeffs: [f32; 4], color_matrix: &[f32]) -> Option<u32> {
@@ -323,14 +327,16 @@ fn apply_dcp_matrix_rgb32f(pixels: &mut [[f32; 3]], matrix: &Matrix3<f32>) {
     });
 }
 
-fn develop_internal(
+// Some(iso) marks the V5 camera-space pipeline. ISO 0 means missing metadata.
+pub(crate) fn develop_for_render(
     file_bytes: &[u8],
     fast_demosaic: bool,
     highlight_compression: f32,
     linear_mode: String,
     dcp_profile: Option<&crate::dcp_profile::DcpProfile>,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
-) -> Result<(DynamicImage, Orientation)> {
+    sensor_version: u32,
+) -> Result<(DynamicImage, Option<u32>)> {
     let check_cancel = || -> Result<()> {
         if let Some((tracker, generation)) = &cancel_token
             && tracker.load(Ordering::SeqCst) != *generation
@@ -377,6 +383,21 @@ fn develop_internal(
         .map(|r| r.as_f32())
         .unwrap_or(0.0);
 
+    raw_image.wb_coeffs =
+        crate::multi_exposure::neutralize_wb_if_multiexposure(raw_image.wb_coeffs, file_bytes);
+    let sensor = (sensor_version >= 5 && !is_linear_format && dcp_profile.is_none())
+        .then(|| sensor::SensorTransform::new(&raw_image, sensor_version))
+        .flatten();
+    let sensor_iso = sensor.as_ref().map(|_| {
+        metadata
+            .exif
+            .iso_speed_ratings
+            .map(u32::from)
+            .filter(|iso| *iso > 0 && *iso < 65535)
+            .or(metadata.exif.iso_speed)
+            .unwrap_or_default()
+    });
+
     for level in raw_image.whitelevel.0.iter_mut() {
         *level = u32::MAX;
     }
@@ -396,8 +417,6 @@ fn develop_internal(
         developer.steps.retain(|&step| step != ProcessingStep::SRgb);
     }
 
-    raw_image.wb_coeffs =
-        crate::multi_exposure::neutralize_wb_if_multiexposure(raw_image.wb_coeffs, file_bytes);
     let highlight_clip_thresholds = derive_highlight_clip_thresholds(raw_image.wb_coeffs);
 
     let estimated_temp_k = raw_image
@@ -412,23 +431,34 @@ fn develop_internal(
         .filter(|_| !is_linear_format && apply_calibration)
         .and_then(|dcp| dcp.camera_to_linear_srgb_matrix(estimated_temp_k));
 
-    if active_dcp_matrix.is_some() {
+    if active_dcp_matrix.is_some() || sensor.is_some() {
         developer
             .steps
             .retain(|&step| step != ProcessingStep::Calibrate);
     }
 
     check_cancel()?;
-    let mut developed_intermediate = developer.develop_intermediate(&raw_image)?;
-
-    drop(raw_image);
-
     let denominator = (original_white_level - original_black_level).max(1.0);
-    let rescale_factor = (u32::MAX as f32 - original_black_level) / denominator;
+    let mut rescale_factor = (u32::MAX as f32 - original_black_level) / denominator;
+    let mut developed_intermediate =
+        if sensor_version >= 8 && !fast_demosaic && sensor.is_some() && bayer::supports(&raw_image)
+        {
+            let rgb = bayer::develop(
+                &mut raw_image,
+                rescale_factor,
+                sensor_iso.unwrap_or_default(),
+                sensor_version,
+            )?;
+            rescale_factor = 1.;
+            Intermediate::ThreeColor(rgb)
+        } else {
+            developer.develop_intermediate(&raw_image)?
+        };
+    drop(raw_image);
 
     let safe_highlight_compression = highlight_compression.max(1.01);
 
-    let clamp_limit = if fast_demosaic {
+    let clamp_limit = if fast_demosaic && sensor.is_none() {
         1.0
     } else {
         safe_highlight_compression
@@ -474,12 +504,16 @@ fn develop_internal(
                 apply_dcp_matrix_rgb32f(&mut pixels.data, dcp_matrix);
             }
 
-            reconstruct_clipped_highlights_rgb32f(
-                &mut pixels.data,
-                highlight_clip_thresholds,
-                safe_highlight_compression,
-                clamp_limit,
-            );
+            if let Some(sensor) = sensor {
+                sensor.apply(&mut pixels.data, clamp_limit);
+            } else {
+                reconstruct_clipped_highlights_rgb32f(
+                    &mut pixels.data,
+                    highlight_clip_thresholds,
+                    safe_highlight_compression,
+                    clamp_limit,
+                );
+            }
 
             if let Some(dcp) = dcp_profile
                 && !is_linear_format
@@ -507,7 +541,7 @@ fn develop_internal(
 
     let dynamic_image = developed_intermediate_into_dynamic_image(developed_intermediate)?;
 
-    Ok((dynamic_image, orientation))
+    Ok((apply_orientation(dynamic_image, orientation), sensor_iso))
 }
 
 pub fn get_fast_demosaic_scale_factor(

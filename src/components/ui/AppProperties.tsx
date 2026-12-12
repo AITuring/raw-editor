@@ -349,6 +349,7 @@ export interface Progress {
 export interface SelectedImage {
   isNativeReady?: boolean;
   loadedDcpProfilePath?: string | null;
+  loadedSensorProcessing?: number;
   exif: any;
   group_id?: string | null;
   height: number;

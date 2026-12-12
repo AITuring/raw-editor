@@ -151,7 +151,7 @@ export interface Adjustments {
   whiteBalanceMode: WhiteBalanceMode;
   toneMapper: 'agx' | 'basic';
   blackAndWhite?: boolean;
-  processVersion?: 1 | 2 | 3;
+  processVersion?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
   hdrMode?: boolean;
   hdrSdrPreview?: boolean;
   hdrVisualizeRanges?: boolean;

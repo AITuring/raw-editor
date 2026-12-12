@@ -42,7 +42,12 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
   useLayoutEffect(() => {
     if (pendingProfileReload.current !== selectedImage?.path) pendingProfileReload.current = null;
     if (!selectedImage?.isReady || !selectedImage.isRaw) return;
-    if ((selectedImage.loadedDcpProfilePath ?? null) === (adjustments.dcpProfilePath ?? null)) return;
+    if (
+      (selectedImage.loadedDcpProfilePath ?? null) === (adjustments.dcpProfilePath ?? null) &&
+      (selectedImage.loadedSensorProcessing ?? 0) ===
+        (adjustments.processVersion && adjustments.processVersion >= 5 ? adjustments.processVersion : 0)
+    )
+      return;
     pendingProfileReload.current = selectedImage.path;
     debouncedSave(selectedImage.path, adjustments);
     setEditor({
@@ -58,7 +63,7 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
       let isEffectActive = true;
       const isProfileReload = pendingProfileReload.current === selectedImage.path;
       if (!isProfileReload) pendingProfileReload.current = null;
-      const dcpProfilePath = useEditorStore.getState().adjustments.dcpProfilePath ?? null;
+      const { dcpProfilePath = null, processVersion } = useEditorStore.getState().adjustments;
       setEditor({ imageLoadError: null });
 
       let provisionalPreviewUrl: string | null = null;
@@ -121,7 +126,7 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
             try {
               loadImageResult = await invoke(Invokes.LoadImage, {
                 path: selectedImage.path,
-                rawProfileOverride: isProfileReload ? { dcpProfilePath } : null,
+                rawProfileOverride: isProfileReload ? { dcpProfilePath, processVersion } : null,
               });
               lastError = null;
               break;
@@ -176,6 +181,7 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
                   isNativeReady: true,
                   isReady: true,
                   loadedDcpProfilePath: loadImageResult.dcp_profile_path,
+                  loadedSensorProcessing: loadImageResult.sensor_processing,
                   metadata: loadImageResult.metadata,
                   originalUrl: null,
                   width: loadImageResult.width,

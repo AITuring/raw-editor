@@ -6,6 +6,9 @@ use image::DynamicImage;
 use image::Rgb32FImage;
 use rayon::prelude::*;
 
+mod multiscale;
+mod wavelet;
+
 #[inline(always)]
 pub(super) fn rgb_to_yc_only(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
     let y = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -42,8 +45,37 @@ pub(super) fn enhance_rgb32f_buffer(
     color_nr_inv_sigma: f32,
     sharpening_amount: f32,
 ) {
+    enhance_buffer(buffer, color_nr_inv_sigma, sharpening_amount, None, 0);
+}
+
+pub(crate) fn enhance_sensor_rgb(
+    buffer: &mut Rgb32FImage,
+    amount: f32,
+    sharpening: f32,
+    iso: u32,
+    version: u32,
+) {
+    enhance_buffer(
+        buffer,
+        amount.clamp(0.0, 1.0),
+        sharpening,
+        Some(iso),
+        version,
+    );
+}
+
+fn enhance_buffer(
+    buffer: &mut Rgb32FImage,
+    color_nr_inv_sigma: f32,
+    sharpening_amount: f32,
+    sensor_iso: Option<u32>,
+    version: u32,
+) {
     let w = buffer.width() as usize;
     let h = buffer.height() as usize;
+    if w == 0 || h == 0 {
+        return;
+    }
 
     let mut ycbcr_buffer = vec![0.0f32; w * h * 3];
 
@@ -59,7 +91,37 @@ pub(super) fn enhance_rgb32f_buffer(
             dest[2] = cr;
         });
 
-    if color_nr_inv_sigma > 0.0 {
+    if let Some(iso) = sensor_iso {
+        if color_nr_inv_sigma > 0.0 {
+            let noise = ((iso.max(400) as f32 / 400.0).log2() / 4.0).clamp(0.0, 1.0);
+            let strength = (color_nr_inv_sigma * 2.0).min(1.0);
+            let sigma = (0.009 + 0.027 * noise) * (0.5 + color_nr_inv_sigma);
+            filter_sensor_chroma(buffer, &ycbcr_buffer, strength, sigma, 1);
+            // At high ISO, demosaicing spreads chroma noise over several
+            // pixels. Filter this residual on a wider grid, reusing the
+            // original luma and the same allocation for the second pass.
+            if noise > 0.0 {
+                ycbcr_buffer
+                    .par_chunks_mut(3)
+                    .zip(buffer.as_raw().par_chunks(3))
+                    .for_each(|(dst, p)| {
+                        let (_, cb, cr) = rgb_to_yc_only(p[0], p[1], p[2]);
+                        dst[1] = cb;
+                        dst[2] = cr;
+                    });
+                filter_sensor_chroma(
+                    buffer,
+                    &ycbcr_buffer,
+                    strength * noise.sqrt(),
+                    sigma * 0.8,
+                    3,
+                );
+                if version >= 7 {
+                    multiscale::reduce_color_noise(buffer, strength, noise, sigma);
+                }
+            }
+        }
+    } else if color_nr_inv_sigma > 0.0 {
         let base_inv_sigma = color_nr_inv_sigma;
         const OFFSETS: [isize; 3] = [-5, -1, 3];
         const OFFSET_SQUARES: [f32; 3] = [25.0, 1.0, 9.0];
@@ -143,8 +205,17 @@ pub(super) fn enhance_rgb32f_buffer(
             });
     }
 
-    if sharpening_amount > 0.0 {
-        apply_gentle_detail_enhance(buffer, &ycbcr_buffer, sharpening_amount);
+    if version >= 6
+        && let Some(iso) = sensor_iso.filter(|&iso| iso > 400)
+    {
+        filter_sensor_luma(buffer, &mut ycbcr_buffer, sharpening_amount, iso, version);
+    } else if sharpening_amount > 0.0 {
+        apply_gentle_detail_enhance(
+            buffer,
+            &ycbcr_buffer,
+            sharpening_amount,
+            sensor_iso.is_some(),
+        );
     }
 }
 
@@ -152,6 +223,7 @@ pub(super) fn apply_gentle_detail_enhance(
     buffer: &mut image::ImageBuffer<image::Rgb<f32>, Vec<f32>>,
     ycbcr_source: &[f32],
     amount: f32,
+    extended: bool,
 ) {
     let w = buffer.width() as usize;
     let h = buffer.height() as usize;
@@ -212,6 +284,15 @@ pub(super) fn apply_gentle_detail_enhance(
                 let g = rgb_row[g_idx];
                 let b = rgb_row[b_idx];
 
+                if extended {
+                    // Limit sharpening near black without clipping scene headroom.
+                    let delta = boost.max(-r.min(g).min(b).max(0.0));
+                    rgb_row[r_idx] = r + delta;
+                    rgb_row[g_idx] = g + delta;
+                    rgb_row[b_idx] = b + delta;
+                    continue;
+                }
+
                 let new_r = r + boost;
                 let new_g = g + boost;
                 let new_b = b + boost;
@@ -236,6 +317,252 @@ pub(super) fn apply_gentle_detail_enhance(
                 rgb_row[r_idx] = (r + safe_boost).clamp(0.0, 1.0);
                 rgb_row[g_idx] = (g + safe_boost).clamp(0.0, 1.0);
                 rgb_row[b_idx] = (b + safe_boost).clamp(0.0, 1.0);
+            }
+        });
+}
+
+// V10: estimate a two-pixel band from the lines on either side, without
+// using the center sample for the estimate. A point impulse has no support
+// there. Compare parallel responses before reinforcing the center detail.
+#[inline]
+fn supported_texture(src: &[f32], i: usize, row: usize, noise: f32, detail: f32) -> f32 {
+    let response = |along: usize, across: usize| {
+        let band = |j: usize| src[j] - 0.5 * (src[j - across] + src[j + across]);
+        let a = band(i - along);
+        let b = band(i + along);
+        let center = band(i);
+        if a * b <= 0. || center * a <= 0. || center * detail <= 0. {
+            return 0.;
+        }
+        let shared = a.abs().min(b.abs()).min(center.abs());
+        let signal = shared * shared;
+        let disagreement = (a - b) * (a - b) + (center - 0.5 * (a + b)).powi(2);
+        let confidence = signal / (signal + 0.4 * noise + disagreement);
+        shared.min(detail.abs()) * confidence
+    };
+    let support = response(row, 6).max(response(3, 2 * row));
+    support.copysign(detail)
+}
+
+// V6: reuse the two chroma slots after filtering for horizontal 5-tap
+// moments. The vertical pass reads only immutable data, including at borders.
+// A single detail gain replaces sharpening: attenuate residuals consistent
+// with noise, restore the original sharpener only on real structure.
+fn filter_sensor_luma(
+    buffer: &mut Rgb32FImage,
+    src: &mut [f32],
+    sharpening: f32,
+    iso: u32,
+    version: u32,
+) {
+    let w = buffer.width() as usize;
+    let h = buffer.height() as usize;
+    let stops = (iso as f32 / 400.).log2();
+    let strength = (stops / 3.).min(1.);
+    let variance_scale = (iso as f32 / 6400.).min(2.);
+    // V12 starts above ISO 1600 and reaches full weight at ISO 3200.
+    let grain_weight = if version >= 12 {
+        (stops - 2.).clamp(0., 1.)
+    } else {
+        0.
+    };
+    let fine_gain = 1.45 + 2.65 * variance_scale.min(1.).powi(2);
+    let wavelet_weight = ((stops - 1.) * 0.5).clamp(0., 1.);
+    src.par_chunks_mut(3 * w).for_each(|row| {
+        for x in 0..w {
+            let mut sum = 0.;
+            let mut squares = 0.;
+            for k in 0..5 {
+                let v = row[3 * (x + k).saturating_sub(2).min(w - 1)];
+                sum += v;
+                squares += v * v;
+            }
+            row[x * 3 + 1] = sum;
+            row[x * 3 + 2] = squares;
+        }
+    });
+    buffer
+        .par_chunks_mut(3 * w)
+        .enumerate()
+        .for_each(|(y, row)| {
+            for (x, p) in row.chunks_exact_mut(3).enumerate() {
+                let mut sum = 0.;
+                let mut squares = 0.;
+                for k in 0..5 {
+                    let i = 3 * ((y + k).saturating_sub(2).min(h - 1) * w + x);
+                    sum += src[i + 1];
+                    squares += src[i + 2];
+                }
+                let mean = sum * 0.04;
+                let variance = (squares * 0.04 - mean * mean).max(0.);
+                let detail = src[(y * w + x) * 3] - mean;
+                // Approximate read + shot variance in linear, pre-tone RGB.
+                let noise = variance_scale * (0.000004 + 0.00085 * mean.clamp(0., 1.));
+                let ratio = variance / noise;
+                let mut smooth = strength / (1. + 0.65 * ratio * ratio);
+                let mut line = 0.;
+                if version >= 7 && ratio > 0.1 && x >= 2 && y >= 2 && x + 2 < w && y + 2 < h {
+                    let confidence =
+                        multiscale::line_confidence(src, (y * w + x) * 3, w * 3, noise);
+                    line = confidence;
+                    smooth *= 1. - confidence;
+                }
+                let boost = sharpening.max(0.) * if detail.abs() > 0.1 { 0.3 } else { 1. };
+                let gain = boost * (1. - smooth) - 0.32 * smooth;
+                // Suppress correlated clumps separately from fine grain.
+                // Subtract the difference between a 3x3 binomial low-pass
+                // and the 5x5 mean, gated by the same texture confidence.
+                let mut correction = detail * gain;
+                if version >= 8 && x >= 2 && y >= 2 && x + 2 < w && y + 2 < h {
+                    let i = (y * w + x) * 3;
+                    let binomial = |j: usize| src[j - 3] + 2. * src[j] + src[j + 3];
+                    let local =
+                        (binomial(i - 3 * w) + 2. * binomial(i) + binomial(i + 3 * w)) / 16.;
+                    // A two-pixel stencil attenuates alternating samples
+                    // without smearing the intermediate frequencies.
+                    let ring = (src[i - 6] + src[i + 6] + src[i - 6 * w] + src[i + 6 * w]) * 0.25;
+                    correction += smooth * (0.18 * (local - ring) - 0.28 * (local - mean));
+                    if version >= 9 {
+                        // Reduce correlated grain while retaining intermediate
+                        // frequencies. The center is excluded from the ring.
+                        correction += 0.12 * smooth * (local - ring);
+                        // Only reinforce a coherent line, with a bounded
+                        // residual. Honor the user's zero-sharpening setting.
+                        let edge_gate = 1. / (1. + ratio * 0.10);
+                        // Suppress one-pixel fluctuations independently of
+                        // the wider band. Avoid smoothing a continuous ridge.
+                        let adjacent =
+                            (src[i - 3] + src[i + 3] + src[i - 3 * w] + src[i + 3 * w]) * 0.25;
+                        correction -=
+                            0.11 * strength * (1. - line) * edge_gate * (src[i] - adjacent);
+                        correction += 0.60 * boost * strength * line * edge_gate * detail;
+                        if version >= 10 && boost > 0. && ratio > 0.1 {
+                            let texture = supported_texture(src, i, 3 * w, noise, detail);
+                            // Roll off on strong edges. Limit the increment
+                            // even for large user-selected sharpening amounts.
+                            correction += 1.35 * boost.min(0.5) * strength * edge_gate * texture;
+                        }
+                        if version >= 11
+                            && wavelet_weight > 0.
+                            && x >= 3
+                            && y >= 3
+                            && x + 3 < w
+                            && y + 3 < h
+                        {
+                            correction += wavelet_weight
+                                * wavelet::correction(
+                                    src,
+                                    i,
+                                    3 * w,
+                                    wavelet::Neighborhood {
+                                        low: local,
+                                        noise,
+                                        variance,
+                                        line,
+                                        sharpening: boost,
+                                        grain_weight,
+                                        fine_gain,
+                                    },
+                                );
+                        }
+                        if x >= 6 && y >= 6 && x + 6 < w && y + 6 < h && ratio < 8. {
+                            // Four overlapping 5x5 means at 4px distance.
+                            // Read the immutable horizontal sums. A large
+                            // difference in any direction protects edges.
+                            let mut broad = 0.;
+                            let mut contrast = 0.;
+                            let mut offsets = [0.; 4];
+                            for (index, center) in [i - 12, i + 12, i - 12 * w, i + 12 * w]
+                                .into_iter()
+                                .enumerate()
+                            {
+                                let mut total = 0.;
+                                for k in 0..5 {
+                                    total += src[center + k * 3 * w - 6 * w + 1];
+                                }
+                                let residual = mean - 0.04 * total;
+                                offsets[index] = residual;
+                                broad += residual;
+                                contrast += residual * residual;
+                            }
+                            let flat = 1. / (1. + contrast / (1.5 * noise));
+                            correction -= 0.32 * smooth * flat * (0.25 * broad);
+                            if grain_weight > 0. {
+                                // An isolated clump changes the center but not the
+                                // opposite neighbors. A ramp gives a large slope
+                                // but zero broad residual, so it stays unchanged.
+                                let [left, right, up, down] = offsets;
+                                let slope = (left - right).powi(2) + (up - down).powi(2);
+                                let support = (slope / (contrast + 0.08 * noise)).min(1.);
+                                let spread = 1. / (1. + ratio * ratio);
+                                correction += grain_weight
+                                    * flat
+                                    * spread
+                                    * 0.25
+                                    * broad
+                                    * (boost.min(0.5) * 2.7 * support - 0.35 * (1. - support));
+                            }
+                        }
+                    }
+                }
+                let delta = correction.max(-p[0].min(p[1]).min(p[2]).max(0.));
+                for c in p {
+                    *c += delta;
+                }
+            }
+        });
+}
+
+// Symmetric sampling avoids the legacy (-5, -1, +3) grid's directional
+// shift. Use the immutable luminance/chroma buffer also used for sharpening.
+fn filter_sensor_chroma(
+    buffer: &mut Rgb32FImage,
+    src: &[f32],
+    strength: f32,
+    sigma: f32,
+    stride: isize,
+) {
+    let w = buffer.width() as usize;
+    let h = buffer.height() as usize;
+    buffer
+        .par_chunks_mut(w * 3)
+        .enumerate()
+        .for_each(|(y, row)| {
+            for (x, out) in row.chunks_exact_mut(3).enumerate() {
+                let start = (y * w + x) * 3;
+                let (l, cb, cr) = (src[start], src[start + 1], src[start + 2]);
+                // Permit greater absolute variation as shot noise grows with signal.
+                let variance = sigma * sigma * (0.15 + 4.0 * l.clamp(0.0, 1.0));
+                let inv = 1.0 / variance;
+                let (mut sum_b, mut sum_r, mut total) = (0.0, 0.0, 1.0);
+                for dy in [-3isize, -1, 0, 1, 3] {
+                    let sy = y.wrapping_add_signed(dy * stride);
+                    if sy >= h {
+                        continue;
+                    }
+                    for dx in [-3isize, -1, 0, 1, 3] {
+                        let sx = x.wrapping_add_signed(dx * stride);
+                        if sx >= w || (dx == 0 && dy == 0) {
+                            continue;
+                        }
+                        let i = (sy * w + sx) * 3;
+                        let dl = src[i] - l;
+                        let db = src[i + 1] - cb;
+                        let dr = src[i + 2] - cr;
+                        // Reject both luminance edges and equal-luma color boundaries.
+                        let distance = (dl * dl * 0.5 + db * db + dr * dr) * inv;
+                        let weight =
+                            1.0 / (1.0 + distance * distance + 0.028 * (dx * dx + dy * dy) as f32);
+                        sum_b += db * weight;
+                        sum_r += dr * weight;
+                        total += weight;
+                    }
+                }
+                let mix = strength / total;
+                let (r, g, b) = yc_to_rgb(0.0, sum_b * mix, sum_r * mix);
+                out[0] += r;
+                out[1] += g;
+                out[2] += b;
             }
         });
 }

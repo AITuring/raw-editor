@@ -48,7 +48,7 @@ export const ADJUSTMENT_GROUPS: Record<string, AdjustmentGroup[]> = {
     },
     { label: 'modals.copyPaste.groups.colorGrading', keys: [ColorAdjustment.ColorGrading] },
     { label: 'modals.copyPaste.groups.colorMixer', keys: [ColorAdjustment.Hsl] },
-    { label: 'modals.copyPaste.groups.colorCalibration', keys: ['colorCalibration'] },
+    { label: 'modals.copyPaste.groups.colorCalibration', keys: ['colorCalibration', 'processVersion'] },
   ],
   details: [
     {
@@ -283,5 +283,5 @@ export const CAMERA_RAW_ADJUSTMENT_SECTIONS: Record<string, string[]> = {
     Effect.LensBlurMinFade,
     Effect.LensBlurMaxFade,
   ],
-  calibration: ['colorCalibration'],
+  calibration: ['colorCalibration', 'processVersion'],
 };

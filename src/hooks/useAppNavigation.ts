@@ -263,6 +263,7 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
                 ...state.selectedImage,
                 isNativeReady: true,
                 loadedDcpProfilePath: _result.dcp_profile_path,
+                loadedSensorProcessing: _result.sensor_processing,
               },
             }));
           })

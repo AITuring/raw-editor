@@ -21,17 +21,16 @@ pub struct LoadImageResult {
     pub exif: HashMap<String, String>,
     pub is_raw: bool,
     pub dcp_profile_path: Option<String>,
+    pub sensor_processing: u32,
 }
 
 mod source_decode;
 
+pub(crate) use source_decode::load_base_image_from_bytes_with_exif_persistence;
 pub(crate) use source_decode::raw_profile_choice;
 #[cfg(test)]
 use source_decode::read_embedded_icc;
-use source_decode::{
-    extract_fast_embedded_preview, load_base_image_from_bytes_with_exif_persistence,
-    settings_with_raw_profile,
-};
+use source_decode::{extract_fast_embedded_preview, settings_with_raw_profile};
 pub use source_decode::{
     load_base_image_from_bytes, load_base_image_from_bytes_without_exif_persistence,
     load_image_with_orientation,
@@ -50,18 +49,33 @@ fn decoded_cache_key(source: &str, raw_profile: Option<&str>) -> String {
     }
 }
 
-fn saved_raw_profile(sidecar_path: &Path) -> Option<String> {
-    raw_profile_choice(&exif_processing::load_sidecar(sidecar_path).adjustments).map(str::to_owned)
+fn render_cache_key(source: &str, profile: Option<&str>, sensor: u32) -> String {
+    let mut key = decoded_cache_key(source, profile);
+    if sensor != 0 {
+        key.push_str(&format!("\0\0v{sensor}"));
+    }
+    key
+}
+
+fn saved_decode(source: &str, sidecar_path: &Path) -> (String, Option<String>, u32) {
+    if !is_raw_file(source) {
+        return (source.to_owned(), None, 0);
+    }
+    let edits = exif_processing::load_sidecar(sidecar_path).adjustments;
+    let profile = raw_profile_choice(&edits);
+    let sensor = crate::image_processing::sensor_version(&edits);
+    (
+        render_cache_key(source, profile, sensor),
+        profile.map(str::to_owned),
+        sensor,
+    )
 }
 
 #[tauri::command]
 pub fn is_image_cached(path: String, state: tauri::State<'_, AppState>) -> bool {
     let (source_path, sidecar_path) = parse_virtual_path(&path);
     let source_path_str = source_path.to_string_lossy().to_string();
-    let cache_key = decoded_cache_key(
-        &source_path_str,
-        saved_raw_profile(&sidecar_path).as_deref(),
-    );
+    let (cache_key, _, _) = saved_decode(&source_path_str, &sidecar_path);
     state
         .decoded_image_cache
         .lock()
@@ -114,14 +128,11 @@ pub async fn load_image(
     }
 
     let is_raw = is_raw_file(&source_path_str);
+    let decode_edits = raw_profile_override
+        .as_ref()
+        .unwrap_or(&metadata.adjustments);
     let raw_profile = is_raw
-        .then(|| {
-            raw_profile_choice(
-                raw_profile_override
-                    .as_ref()
-                    .unwrap_or(&metadata.adjustments),
-            )
-        })
+        .then(|| raw_profile_choice(decode_edits))
         .flatten()
         .map(str::to_owned);
     let settings = if raw_profile.is_some() {
@@ -129,7 +140,12 @@ pub async fn load_image(
     } else {
         app_settings
     };
-    let cache_key = decoded_cache_key(&source_path_str, raw_profile.as_deref());
+    let sensor_processing = if is_raw {
+        crate::image_processing::sensor_version(decode_edits)
+    } else {
+        0
+    };
+    let cache_key = render_cache_key(&source_path_str, raw_profile.as_deref(), sensor_processing);
 
     let path_clone = source_path_str.clone();
 
@@ -157,12 +173,14 @@ pub async fn load_image(
                             return Err("Load cancelled".to_string());
                         }
 
-                        let img = load_base_image_from_bytes(
+                        let img = load_base_image_from_bytes_with_exif_persistence(
                             &mmap,
                             &path_clone,
                             false,
                             &settings,
                             cancel_token.clone(),
+                            true,
+                            sensor_processing,
                         )
                         .map_err(|e| e.to_string())?;
                         let exif = exif_processing::read_exif_data(&path_clone, &mmap);
@@ -182,12 +200,14 @@ pub async fn load_image(
                             return Err("Load cancelled".to_string());
                         }
 
-                        let img = load_base_image_from_bytes(
+                        let img = load_base_image_from_bytes_with_exif_persistence(
                             &bytes,
                             &path_clone,
                             false,
                             &settings,
                             cancel_token.clone(),
+                            true,
+                            sensor_processing,
                         )
                         .map_err(|e| e.to_string())?;
                         let exif = exif_processing::read_exif_data(&path_clone, &bytes);
@@ -227,6 +247,7 @@ pub async fn load_image(
         image: pristine_arc,
         is_raw,
         raw_profile_choice: raw_profile.clone(),
+        sensor_processing,
     });
 
     Ok(LoadImageResult {
@@ -236,6 +257,7 @@ pub async fn load_image(
         exif: exif_data,
         is_raw,
         dcp_profile_path: raw_profile,
+        sensor_processing,
     })
 }
 
@@ -254,10 +276,7 @@ pub async fn load_fast_embedded_preview(
         return Ok(tauri::ipc::Response::new(Vec::new()));
     }
 
-    let cache_key = decoded_cache_key(
-        &source_path_str,
-        saved_raw_profile(&sidecar_path).as_deref(),
-    );
+    let (cache_key, _, _) = saved_decode(&source_path_str, &sidecar_path);
     let already_cached = state
         .decoded_image_cache
         .lock()
@@ -390,12 +409,8 @@ pub fn prefetch_neighbor_images(
             }
 
             let app_state = app_handle.state::<AppState>();
-            let raw_profile = if is_raw_file(&source_path_str) {
-                saved_raw_profile(&sidecar_path)
-            } else {
-                None
-            };
-            let cache_key = decoded_cache_key(&source_path_str, raw_profile.as_deref());
+            let (cache_key, raw_profile, sensor_processing) =
+                saved_decode(&source_path_str, &sidecar_path);
             let image_settings = settings_with_raw_profile(&settings, raw_profile.as_deref());
             let already_cached = app_state
                 .decoded_image_cache
@@ -409,12 +424,14 @@ pub fn prefetch_neighbor_images(
 
             let cancel_token = Some((prefetch_tracker.clone(), my_prefetch_gen));
             let decoded = match read_file_mapped(Path::new(&source_path_str)) {
-                Ok(mmap) => load_base_image_from_bytes_without_exif_persistence(
+                Ok(mmap) => load_base_image_from_bytes_with_exif_persistence(
                     &mmap,
                     &source_path_str,
                     false,
                     &image_settings,
                     cancel_token,
+                    false,
+                    sensor_processing,
                 )
                 .ok()
                 .map(|img| {
@@ -422,12 +439,14 @@ pub fn prefetch_neighbor_images(
                     (img, exif)
                 }),
                 Err(_) => fs::read(&source_path_str).ok().and_then(|bytes| {
-                    load_base_image_from_bytes_without_exif_persistence(
+                    load_base_image_from_bytes_with_exif_persistence(
                         &bytes,
                         &source_path_str,
                         false,
                         &image_settings,
                         cancel_token,
+                        false,
+                        sensor_processing,
                     )
                     .ok()
                     .map(|img| {
@@ -461,6 +480,44 @@ mod color_profile_tests;
 mod raw_profile_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn raw_cache_separates_sensor_and_legacy_decodes() {
+        for profile in [None, Some(""), Some("camera.dcp")] {
+            assert_ne!(
+                render_cache_key("sample.NEF", profile, 5),
+                render_cache_key("sample.NEF", profile, 0)
+            );
+            assert_ne!(
+                render_cache_key("sample.NEF", profile, 5),
+                render_cache_key("sample.NEF", profile, 6)
+            );
+            assert_ne!(
+                render_cache_key("sample.NEF", profile, 6),
+                render_cache_key("sample.NEF", profile, 7)
+            );
+            assert_ne!(
+                render_cache_key("sample.NEF", profile, 7),
+                render_cache_key("sample.NEF", profile, 8)
+            );
+            assert_ne!(
+                render_cache_key("sample.NEF", profile, 8),
+                render_cache_key("sample.NEF", profile, 9)
+            );
+            assert_ne!(
+                render_cache_key("sample.NEF", profile, 9),
+                render_cache_key("sample.NEF", profile, 10)
+            );
+            assert_ne!(
+                render_cache_key("sample.NEF", profile, 10),
+                render_cache_key("sample.NEF", profile, 11)
+            );
+            assert_ne!(
+                render_cache_key("sample.NEF", profile, 11),
+                render_cache_key("sample.NEF", profile, 12)
+            );
+        }
+    }
 
     #[test]
     fn raw_profile_selection_distinguishes_global_default_builtin_and_custom() {

@@ -12,6 +12,7 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const checks = [
   { name: 'local-only:check', args: ['tests/local-only-boundary.mjs'] },
   { name: 'color-contract:check', args: ['tests/color-contract-boundary.mjs'] },
+  { name: 'raw-defaults:check', args: ['--test', 'tests/raw-defaults.test.mjs'] },
   { name: 'batch-geometry-preview:check', args: ['tests/batch-geometry-preview-contract.mjs'] },
   { name: 'crop-transform:check', args: ['tests/crop-transform-contract.mjs'] },
   { name: 'crop-draft-history:check', args: ['--test', 'tests/crop-draft-history.test.mjs'] },

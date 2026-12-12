@@ -168,6 +168,45 @@ pub(super) fn convert_points_to_aligned(frontend_points: Vec<serde_json::Value>)
     aligned_points
 }
 
+pub(crate) const DEFAULT_PROCESS_VERSION: u32 = 12;
+
+// Keep in sync with normalizeLoadedAdjustments. A missing sidecar is a new
+// render, but unversioned edits predate the versioned RAW baseline.
+pub(crate) fn process_version(adjustments: &serde_json::Value) -> u32 {
+    if adjustments.is_null()
+        || adjustments.as_object().is_some_and(|obj| {
+            obj.keys()
+                .all(|k| matches!(k.as_str(), "showClipping" | "clippingWarnings" | "rating"))
+        })
+    {
+        return DEFAULT_PROCESS_VERSION;
+    }
+    adjustments["processVersion"]
+        .as_u64()
+        .filter(|version| (1..=u64::from(DEFAULT_PROCESS_VERSION)).contains(version))
+        .unwrap_or(2) as u32
+}
+
+/// Distinct decoded RAW buffers. Older process versions share one decoder.
+pub(crate) fn sensor_version(adjustments: &serde_json::Value) -> u32 {
+    match process_version(adjustments) {
+        v @ 5..=DEFAULT_PROCESS_VERSION => v,
+        _ => 0,
+    }
+}
+
+// Pin the version before partial batch edits turn an empty sidecar into an
+// unversioned (and therefore legacy) recipe. Preserve explicit versions.
+pub(crate) fn pin_process_version(adjustments: &mut serde_json::Value) {
+    let version = process_version(adjustments);
+    if adjustments.is_null() {
+        *adjustments = serde_json::json!({});
+    }
+    if let Some(obj) = adjustments.as_object_mut() {
+        obj.entry("processVersion").or_insert(version.into());
+    }
+}
+
 pub(super) fn get_global_adjustments_from_json(
     js_adjustments: &serde_json::Value,
     is_raw: bool,
@@ -579,11 +618,7 @@ pub(super) fn get_global_adjustments_from_json(
             .map(|idx| idx.clamp(-1, (MAX_POINT_COLORS as i64) - 1) as i32)
             .unwrap_or(-1),
         black_and_white: u32::from(js_adjustments["blackAndWhite"].as_bool().unwrap_or(false)),
-        process_version: js_adjustments["processVersion"]
-            .as_u64()
-            .filter(|version| (1..=3).contains(version))
-            .map(|version| version as u32)
-            .unwrap_or(2),
+        process_version: process_version(js_adjustments),
 
         sharpening_radius: (js_adjustments["sharpeningRadius"].as_f64().unwrap_or(1.0) as f32)
             .clamp(0.5, 3.0),
@@ -844,6 +879,38 @@ pub fn get_all_adjustments_from_json(
         tile_offset_x: 0,
         tile_offset_y: 0,
         mask_atlas_cols: 1,
+    }
+}
+
+#[test]
+fn new_raw_defaults_and_legacy_adjustments_are_distinct() {
+    use serde_json::json;
+    for input in [json!(null), json!({}), json!({"showClipping": true})] {
+        let global = get_all_adjustments_from_json(&input, true, None).global;
+        assert_eq!(global.process_version, 12);
+        assert_eq!(global.exposure, 0.0);
+        assert_eq!(global.tonemapper_mode, 0);
+    }
+    for (mut input, version) in [
+        (json!(null), 12),
+        (json!({}), 12),
+        (json!({"rating": 3}), 12),
+        (json!({"exposure": 0.5}), 2),
+        (json!({"processVersion": 3}), 3),
+    ] {
+        pin_process_version(&mut input);
+        input["contrast"] = json!(12);
+        assert_eq!(process_version(&input), version);
+    }
+    for v in 1..=DEFAULT_PROCESS_VERSION {
+        assert_eq!(process_version(&json!({"processVersion": v})), v);
+    }
+    for input in [
+        json!({"exposure": 0.5}),
+        json!({"processVersion": 0}),
+        json!({"processVersion": 13}),
+    ] {
+        assert_eq!(process_version(&input), 2);
     }
 }
 

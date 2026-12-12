@@ -1,0 +1,51 @@
+{
+  "references": [
+    {
+      "file": "After.txt",
+      "url": "https://babelcolor.com/index_htm_files/ColorChecker24_After_Nov2014.txt",
+      "sha256": "2d110e3e8c33cb46fad920817efcf3efa504c2a9eb9cf60c9079b9c111557d29"
+    },
+    {
+      "file": "Before.txt",
+      "url": "https://babelcolor.com/index_htm_files/ColorChecker24_Before_Nov2014.txt",
+      "sha256": "0594f920f656331ca878e5a207173e22c80217dcaa00ae5d45013ccf7f86275f"
+    }
+  ],
+  "samples": [
+    {
+      "file": "day.jpg",
+      "url": "https://www.dpreview.com/wp-content/uploads/image-compare/519596/521744/42f868d8729047c2ad24748c97567543.acr_.jpg?original",
+      "sha256": "b05c8edccc29c4dc73142b8866b87aea6354dae68d62c421465bda2a1f4b5f8a",
+      "raw": false,
+      "corners": [0.422, 0.1518796992, 0.577, 0.1518796992, 0.577, 0.2902255639, 0.422, 0.2902255639]
+    },
+    {
+      "file": "low.jpg",
+      "url": "https://www.dpreview.com/wp-content/uploads/image-compare/519596/522025/c09b6212eca54adaa840794330d8cf61.acr_.jpg?original",
+      "sha256": "76cdd35ed3162008d7bf55c4c15cc1e968c0f8d871703107df937603d6cdd50e",
+      "raw": false,
+      "corners": [0.422, 0.1518796992, 0.577, 0.1518796992, 0.577, 0.2902255639, 0.422, 0.2902255639]
+    },
+    {
+      "file": "2238.NEF",
+      "url": "https://raw.pixls.us/getfile.php/2238/nice/Nikon%20-%20Coolpix%20A%20-%2014bit%2014bit%20compressed%20%28Lossy%20%28type%202%29%29%20%283:2%29.NEF",
+      "sha256": "c5ca0333a7cda8a2fc33fb2157d18dfa89f1844548dc49c2fd2e67f502f72e25",
+      "raw": true,
+      "corners": [0.401, 0.419939577, 0.573, 0.4305135952, 0.57, 0.5876132931, 0.396, 0.5770392749]
+    },
+    {
+      "file": "968.ARW",
+      "url": "https://raw.pixls.us/getfile.php/968/nice/Sony%20-%20ILCE-7M2%20-%2012bit%2012bit%20compressed%20%283:2%29.arw",
+      "sha256": "c9a827adf0cd6fd14e47b1d6400c87ecc3e558642831e1ba34e310426ce01fd8",
+      "raw": true,
+      "corners": [0.417, 0.4302848576, 0.595, 0.4347826087, 0.594, 0.5952023988, 0.415, 0.5922038981]
+    },
+    {
+      "file": "967.ARW",
+      "url": "https://raw.pixls.us/getfile.php/967/nice/Sony%20-%20ILCE-7M2%20-%2014bit%2014bit%20compressed%20%283:2%29.arw",
+      "sha256": "891b098c6cad16f01af4cbbe229d89652008b0108ad343079a4fc688b320fa14",
+      "raw": true,
+      "corners": [0.426, 0.3898050975, 0.628, 0.3898050975, 0.628, 0.5727136432, 0.426, 0.5742128936]
+    }
+  ]
+}

@@ -36,6 +36,7 @@ pub struct LoadedImage {
     pub image: Arc<DynamicImage>,
     pub is_raw: bool,
     pub raw_profile_choice: Option<String>,
+    pub sensor_processing: u32,
 }
 
 #[derive(Clone)]

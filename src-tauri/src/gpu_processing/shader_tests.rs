@@ -198,7 +198,13 @@ fn local_test_gpu() -> GpuContext {
 fn hdr_gain_uses_linear_headroom_and_v3_keeps_legacy_rendering_opt_in() {
     let context = local_test_gpu();
     let (width, height) = (12, 4);
-    let source = DynamicImage::ImageRgb32F(Rgb32FImage::from_fn(width, height, |x, _| {
+    let ramp = [
+        0.0, 0.005, 0.02, 0.05, 0.10, 0.18, 0.21, 0.30, 0.5, 0.95, 1.5, 4.0,
+    ];
+    let source = DynamicImage::ImageRgb32F(Rgb32FImage::from_fn(width, height, |x, y| {
+        if y == height - 1 {
+            return image::Rgb([ramp[x as usize]; 3]);
+        }
         let value = match x {
             0 => 0.0,
             1..=2 => 0.18,
@@ -229,11 +235,11 @@ fn hdr_gain_uses_linear_headroom_and_v3_keeps_legacy_rendering_opt_in() {
     );
     let view = texture.create_view(&Default::default());
     let processor = GpuProcessor::new(context, width, height, false).unwrap();
-    let render = |version, exposure, hdr_mode, clipping| {
+    let render_mode = |version, exposure, hdr_mode, clipping, raw, mapper| {
         let mut adjustments = crate::image_processing::get_all_adjustments_from_json(
             &serde_json::json!({"processVersion": version, "exposure": exposure}),
-            true,
-            None,
+            raw,
+            Some(mapper),
         );
         adjustments.global.hdr_mode = hdr_mode;
         adjustments.global.show_clipping = clipping;
@@ -254,7 +260,49 @@ fn hdr_gain_uses_linear_headroom_and_v3_keeps_legacy_rendering_opt_in() {
             .0
     };
 
+    let render = |version, exposure, hdr_mode, clipping| {
+        render_mode(version, exposure, hdr_mode, clipping, true, 0)
+    };
+    for (raw, mapper, hdr) in [(false, 0, 0), (true, 1, 0), (true, 0, 1), (true, 0, 2)] {
+        assert_eq!(
+            render_mode(4, 0.0, hdr, 0, raw, mapper),
+            render_mode(2, 0.0, hdr, 0, raw, mapper),
+            "V4 must only affect Basic SDR RAW"
+        );
+        assert_eq!(
+            render_mode(6, 0., hdr, 0, raw, mapper),
+            render_mode(5, 0., hdr, 0, raw, mapper)
+        );
+    }
     let legacy = render(2, 0.0, 0, 0);
+    let v4 = render(4, 0.0, 0, 0);
+    assert_eq!(render(5, 0.0, 0, 0), v4, "V5 keeps the V4 display curve");
+    let v6 = render(6, 0.0, 0, 0);
+    assert_eq!(render(7, 0.0, 0, 0), v6, "V7 retains the V6 shadow curve");
+    assert_eq!(render(8, 0.0, 0, 0), v6, "V8 retains the V6 shadow curve");
+    assert_eq!(render(11, 0.0, 0, 0), v6, "V11 retains the V6 shadow curve");
+    assert_eq!(render(12, 0.0, 0, 0), v6, "V12 retains the V6 shadow curve");
+    assert_eq!(render(10, 0.0, 0, 0), v6, "V10 retains the V6 shadow curve");
+    assert_eq!(render(9, 0.0, 0, 0), v6, "V9 retains the V6 shadow curve");
+    let plus_one = render(2, 0.8, 0, 0);
+    let last_row = (width * (height - 1) * 4) as usize;
+    let gray = |pixels: &[u8], i: usize| pixels[last_row + 4 * i];
+    let values: Vec<_> = (0..ramp.len()).map(|i| gray(&v4, i)).collect();
+    let shadows: Vec<_> = (0..ramp.len()).map(|i| gray(&v6, i)).collect();
+    assert_eq!(shadows[0], values[0]);
+    assert!(shadows[1] < values[1] && shadows[2] <= values[2]);
+    assert!(shadows[3] - shadows[1] > values[3] - values[1]);
+    assert_eq!(shadows[3..], values[3..]);
+    assert!(shadows.windows(2).all(|p| p[0] < p[1]));
+    assert!(values[0] <= 1 && values[11] < 255, "{values:?}");
+    assert!(values.windows(2).all(|p| p[0] < p[1]), "{values:?}");
+    assert!(values[2] > gray(&legacy, 2) && values[2] < gray(&plus_one, 2));
+    assert!(values[5].abs_diff(gray(&plus_one, 5)) <= 1);
+    assert!(values[9] < gray(&plus_one, 9));
+    assert!(gray(&render(4, -0.8, 0, 0), 5) < values[5]);
+    for px in v4[last_row..].chunks_exact(4) {
+        assert!(px[0].abs_diff(px[1]) <= 1 && px[0].abs_diff(px[2]) <= 1);
+    }
     assert_eq!(legacy, render(1, 0.0, 0, 0));
     let revised = render(3, 0.0, 0, 0);
     assert_eq!(&legacy[0..4], &revised[0..4]);
