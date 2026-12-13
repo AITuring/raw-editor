@@ -58,6 +58,23 @@ pub(super) fn settings_with_raw_profile<'a>(
     Cow::Owned(settings)
 }
 
+// Only the interactive preview may explicitly opt into a built-in fallback.
+pub(super) fn selected_dcp(
+    settings: &AppSettings,
+) -> Result<Option<crate::dcp_profile::DcpProfile>> {
+    let Some(path) = settings
+        .dcp_profile_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    else {
+        return Ok(None);
+    };
+    crate::dcp_profile::load_dcp_file(Path::new(path))
+        .map(Some)
+        .map_err(|e| anyhow!("DCP '{path}': {e}"))
+}
+
 pub fn load_base_image_from_bytes(
     bytes: &[u8],
     path_for_ext_check: &str,
@@ -129,20 +146,7 @@ pub(crate) fn load_base_image_from_bytes_with_exif_persistence(
     if is_raw_file(path_for_ext_check) {
         let sensor_version = decode.version;
         let settings = settings_with_raw_profile(settings, decode.profile.as_deref());
-        let dcp_profile = settings
-            .dcp_profile_path
-            .as_deref()
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .and_then(
-                |dcp_path| match crate::dcp_profile::load_dcp_file(Path::new(dcp_path)) {
-                    Ok(profile) => Some(profile),
-                    Err(error) => {
-                        log::warn!("Ignoring unreadable DCP profile '{}': {error}", dcp_path);
-                        None
-                    }
-                },
-            );
+        let dcp_profile = selected_dcp(&settings)?;
         match panic::catch_unwind(|| {
             crate::raw_processing::develop_for_render(
                 bytes,

@@ -17,6 +17,7 @@
       "dcpLook": "加入色彩風格",
       "dcpRendering": "DCP 顯影",
       "dcpStyle": "完整風格與曲線",
+      "dcpWarning": "預覽已改用內建設定。請修復或取消所選 DCP 後再匯出。 {{error}}",
       "evShift": "EV 偏移",
       "exposure": "曝光",
       "highlights": "亮部",
@@ -103,6 +104,7 @@
       "processVersionV19": "版本 19（顆粒控制與邊緣保護）",
       "processVersionV2": "版本 2（2026 Bradford / Rec.2020）",
       "processVersionV20": "版本 20（高感光度 AI 降噪，實驗）",
+      "processVersionV21": "版本 21（曝光與白平衡）",
       "processVersionV3": "版本 3（RAW 高光平滑過渡）",
       "processVersionV4": "版本 4（RAW 基準曝光與影調）",
       "processVersionV5": "版本 5（RAW 高光重建、機型曝光與色彩降噪）",
@@ -457,6 +459,9 @@
       "virtualCopy": "虛擬副本"
     },
     "toasts": {
+      "autoBatchPending": "有 {{total}} 張照片的自動調整結果待確認，繼續時會略過已儲存的照片。",
+      "autoBatchProgress": "自動調整 · 已儲存 {{saved}}/{{total}} · 失敗 {{failed}} · 待處理 {{remaining}}",
+      "autoBatchStopping": "完成目前照片後停止",
       "couldNotShowExplorer": "無法在檔案資源管理器中顯示檔案：{{err}}",
       "couldNotShowFolder": "無法顯示資料夾：{{err}}",
       "failedAddToAlbum": "新增到相簿失敗：{{err}}",

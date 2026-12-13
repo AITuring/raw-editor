@@ -9,8 +9,6 @@ use crate::formats::{is_raw_file, is_supported_image_file};
 use crate::gpu_processing;
 use crate::image_loader;
 use crate::image_processing::ImageMetadata;
-use crate::image_processing::auto_results_to_json;
-use crate::image_processing::perform_auto_analysis;
 use crate::tagging::COLOR_TAG_PREFIX;
 use anyhow::Result;
 use image::DynamicImage;
@@ -326,10 +324,33 @@ fn fit_transferred_crop(
     Ok(())
 }
 
+// Partial sync and exposure matching preserve the destination's recipe version.
+fn convert_units(value: &mut Value, from: u32, to: u32) {
+    if (from >= 21) == (to >= 21) {
+        return;
+    }
+    if let Some(x) = value["exposure"].as_f64() {
+        value["exposure"] = Value::from((if to >= 21 { x / 0.8 } else { x * 0.8 }).clamp(-5., 5.));
+    }
+    if let Some(x) = value["temperature"].as_f64().filter(|t| *t > 0.) {
+        let scale = crate::image_processing::WARM_SCALE;
+        value["temperature"] =
+            Value::from((if to >= 21 { x / scale } else { x * scale }).min(100.));
+    }
+    if let Some(masks) = value.get_mut("masks").and_then(Value::as_array_mut) {
+        for mask in masks {
+            if let Some(local) = mask.get_mut("adjustments") {
+                convert_units(local, from, to);
+            }
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn apply_adjustments_to_paths(
     paths: Vec<String>,
     adjustments: Value,
+    source_process_version: Option<u32>,
     app_handle: AppHandle,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -352,13 +373,23 @@ pub async fn apply_adjustments_to_paths(
                 .transpose()
                 .map_err(|error| format!("{path}: {error}"))?;
 
-            let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+            let mut existing_metadata = crate::exif_processing::load_sidecar_checked(&sidecar_path)
+                .map_err(|e| format!("{path}: {e}"))?;
 
             let mut new_adjustments = existing_metadata.adjustments;
             crate::image_processing::pin_process_version(&mut new_adjustments);
 
+            let target = crate::image_processing::process_version(&new_adjustments);
+            let mut patch = adjustments.clone();
+            let final_version = patch["processVersion"]
+                .as_u64()
+                .map_or(target, |n| n as u32);
+            convert_units(&mut new_adjustments, target, final_version);
+            if let Some(from) = source_process_version {
+                convert_units(&mut patch, from, final_version);
+            }
             if let (Some(new_map), Some(pasted_map)) =
-                (new_adjustments.as_object_mut(), adjustments.as_object())
+                (new_adjustments.as_object_mut(), patch.as_object())
             {
                 for (k, v) in pasted_map {
                     new_map.insert(k.clone(), v.clone());
@@ -523,94 +554,128 @@ pub async fn reset_adjustments_for_paths(
     Ok(())
 }
 
+fn analyze_and_commit(
+    source: &Path,
+    sidecar: &Path,
+    settings: &crate::app_settings::AppSettings,
+    batch_id: Option<uuid::Uuid>,
+) -> Result<(Option<DynamicImage>, ImageMetadata), String> {
+    let current = crate::exif_processing::load_sidecar_checked(sidecar)?;
+    // Bind a receipt to the individual file, including virtual copies. A copied
+    // sidecar cannot accidentally suppress work on a different target.
+    let receipt = batch_id.map(|id| {
+        let mut hash = blake3::Hasher::new();
+        hash.update(id.as_bytes());
+        hash.update(sidecar.as_os_str().as_encoded_bytes());
+        hash.finalize().to_hex().to_string()
+    });
+    if receipt
+        .as_deref()
+        .is_some_and(|id| current.extra.get("lastAutoBatch").and_then(Value::as_str) == Some(id))
+    {
+        return Ok((None, current));
+    }
+    let expected = current.adjustments;
+    let raw = is_raw_file(source);
+    let decode = image_loader::RawDecode::from_edits(raw, &expected);
+    let data = fs::read(source).map_err(|e| e.to_string())?;
+    // Use the same decoded source as the editor, including the saved profile and
+    // version. Don't create an EXIF sidecar for a failed or cancelled analysis.
+    let image = image_loader::load_base_image_from_bytes_with_exif_persistence(
+        &data,
+        &source.to_string_lossy(),
+        false,
+        settings,
+        None,
+        false,
+        &decode,
+    )
+    .map_err(|e| e.to_string())?;
+    drop(data);
+    let tone = crate::image_processing::auto_tone(
+        &image,
+        raw,
+        crate::image_processing::process_version(&expected),
+    );
+    let metadata =
+        crate::exif_processing::commit_auto_tone(sidecar, &expected, tone, receipt.as_deref())?;
+    Ok((Some(image), metadata))
+}
+
+#[derive(serde::Serialize, Default)]
+pub struct AutoBatchResult {
+    saved: Vec<String>,
+    failed: Vec<(String, String)>,
+}
+
 #[tauri::command]
 pub async fn apply_auto_adjustments_to_paths(
     paths: Vec<String>,
+    batch_id: Option<String>,
     app_handle: AppHandle,
-) -> Result<(), String> {
-    let state = app_handle.state::<AppState>();
-    add_to_thumbnail_queue(&state, paths.len(), &app_handle);
-
+) -> Result<AutoBatchResult, String> {
+    let batch_id = batch_id
+        .as_deref()
+        .map(uuid::Uuid::parse_str)
+        .transpose()
+        .map_err(|err| err.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
-        let settings = load_settings(app_handle.clone()).unwrap_or_default();
-        let enable_xmp_sync = settings.enable_xmp_sync.unwrap_or(false);
-        let create_xmp_if_missing = settings.create_xmp_if_missing.unwrap_or(false);
-
+        let settings = load_settings(app_handle.clone()).map_err(|e| e.to_string())?;
         let state = app_handle.state::<AppState>();
-        let thumb_cache_dir = match resolve_thumbnail_cache_dir(&app_handle) {
-            Ok(dir) => dir,
-            Err(e) => {
-                log::warn!("Unable to initialize thumbnail cache directory: {}", e);
-                for path in &paths {
-                    emit_thumbnail_cache_setup_error(&app_handle, path, &e);
+        let cache = resolve_thumbnail_cache_dir(&app_handle);
+        let gpu = gpu_processing::get_or_init_gpu_context(&state, &app_handle).ok();
+        let mut result = AutoBatchResult::default();
+        add_to_thumbnail_queue(&state, paths.len(), &app_handle);
+        // Keep at most one full-resolution frame in memory. The UI submits
+        // one item at a time so stop/restart can checkpoint each successful write.
+        for path in paths {
+            let (source, sidecar) = parse_virtual_path(&path);
+            match analyze_and_commit(&source, &sidecar, &settings, batch_id) {
+                Err(error) => result.failed.push((path, error)),
+                // A lost acknowledgement must not trigger any secondary writes.
+                // A missing thumbnail is rebuilt on demand by the normal library queue.
+                Ok((None, _)) => result.saved.push(path),
+                Ok((Some(image), metadata)) => {
+                    if settings.enable_xmp_sync.unwrap_or(false) {
+                        sync_metadata_to_xmp(
+                            &source,
+                            &metadata,
+                            settings.create_xmp_if_missing.unwrap_or(false),
+                        );
+                    }
+                    match &cache {
+                        Ok(dir) => {
+                            if let Some((thumb, rating, edited)) =
+                                generate_single_thumbnail_and_cache(
+                                    &path,
+                                    dir,
+                                    gpu.as_ref(),
+                                    Some(&image),
+                                    true,
+                                    &app_handle,
+                                    &settings,
+                                )
+                            {
+                                emit_thumbnail_generated(
+                                    &app_handle,
+                                    &path,
+                                    &thumb,
+                                    rating,
+                                    edited,
+                                );
+                            }
+                        }
+                        Err(e) => emit_thumbnail_cache_setup_error(&app_handle, &path, e),
+                    }
+                    result.saved.push(path);
                 }
-                for _ in 0..paths.len() {
-                    increment_thumbnail_progress(&state, &app_handle);
-                }
-                return;
             }
-        };
-
-        let gpu_context = gpu_processing::get_or_init_gpu_context(&state, &app_handle).ok();
-
-        paths.par_iter().for_each(|path| {
-            let loaded_image: Option<DynamicImage> = (|| -> Result<DynamicImage, String> {
-                let (source_path, sidecar_path) = parse_virtual_path(path);
-                let source_path_str = source_path.to_string_lossy().to_string();
-
-                let file_bytes = fs::read(&source_path).map_err(|e| e.to_string())?;
-                let image = image_loader::load_base_image_from_bytes(
-                    &file_bytes,
-                    &source_path_str,
-                    true,
-                    &settings,
-                    None,
-                )
-                .map_err(|e| e.to_string())?;
-
-                let auto_results = perform_auto_analysis(&image, is_raw_file(&source_path));
-                let auto_adjustments_json = auto_results_to_json(&auto_results);
-
-                let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-
-                crate::image_processing::pin_process_version(&mut existing_metadata.adjustments);
-
-                if let (Some(existing_map), Some(auto_map)) = (
-                    existing_metadata.adjustments.as_object_mut(),
-                    auto_adjustments_json.as_object(),
-                ) {
-                    existing_map.extend(auto_map.clone());
-                }
-
-                let _ = crate::exif_processing::save_sidecar(&sidecar_path, &existing_metadata);
-
-                if enable_xmp_sync {
-                    sync_metadata_to_xmp(&source_path, &existing_metadata, create_xmp_if_missing);
-                }
-                Ok(image)
-            })()
-            .map_err(|e| eprintln!("Failed to apply auto adjustments to {}: {}", path, e))
-            .ok();
-
-            let result = generate_single_thumbnail_and_cache(
-                path,
-                &thumb_cache_dir,
-                gpu_context.as_ref(),
-                loaded_image.as_ref(),
-                true,
-                &app_handle,
-                &settings,
-            );
-
-            if let Some((thumbnail_path, rating, is_edited)) = result {
-                emit_thumbnail_generated(&app_handle, path, &thumbnail_path, rating, is_edited);
-            }
-
             increment_thumbnail_progress(&state, &app_handle);
-        });
-    });
-
-    Ok(())
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -775,4 +840,205 @@ fn workflow_real_nef_crop_transfer() {
     assert!((crop["x"].as_f64().unwrap() + width / 2.0 - f64::from(target_w) / 2.0).abs() < 0.01);
     assert!((crop["y"].as_f64().unwrap() + height / 2.0 - f64::from(target_h) / 2.0).abs() < 0.01);
     println!("Real RAW crop transfer: {source_w}x{source_h} -> {target_w}x{target_h}, {crop}");
+}
+
+#[test]
+fn v21_sync_preserves_stops_and_warmth_for_mixed_versions() {
+    let mut patch = serde_json::json!({"exposure":0.8,"temperature":40.0,"masks":[{"adjustments":{"exposure":-0.8,"temperature":-15}}]});
+    let original = patch.clone();
+    convert_units(&mut patch, 19, 21);
+    assert_eq!(patch["exposure"], 1.);
+    assert_eq!(patch["masks"][0]["adjustments"]["exposure"], -1.);
+    assert!(patch["temperature"].as_f64().unwrap() > 75.);
+    convert_units(&mut patch, 21, 19);
+    assert_eq!(original, patch);
+}
+
+#[test]
+fn v21_batch_checks_50_writes_and_preserves_failed_targets() {
+    use crate::exif_processing::{commit_auto_tone, load_sidecar_checked, save_sidecar};
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("input.png");
+    image::RgbImage::from_pixel(32, 32, image::Rgb([80, 90, 100]))
+        .save(&input)
+        .unwrap();
+    let bad = tmp.path().join("broken.png");
+    fs::write(&bad, b"not a PNG").unwrap();
+    let raw = tmp.path().join("missing-profile.nef");
+    fs::write(&raw, b"unreadable profile must fail before RAW decode").unwrap();
+    let settings = crate::app_settings::AppSettings::default();
+    let mut saved = 0;
+    for n in 0..50 {
+        let path = tmp.path().join(format!("photo-{n}.json"));
+        let mut metadata = ImageMetadata {
+            rating: 3,
+            ..Default::default()
+        };
+        if n % 2 == 0 {
+            metadata.adjustments = serde_json::json!({"processVersion":19,"tint":2});
+        }
+        if n == 2 {
+            metadata.adjustments["dcpProfilePath"] =
+                serde_json::json!(tmp.path().join("absent.dcp"));
+        }
+        save_sidecar(&path, &metadata).unwrap();
+        if n == 3 {
+            fs::write(&path, br#"{"version":999}"#).unwrap();
+        }
+        let original_permissions = fs::metadata(&path).unwrap().permissions();
+        if n == 1 {
+            let mut permissions = original_permissions.clone();
+            permissions.set_readonly(true);
+            fs::set_permissions(&path, permissions).unwrap();
+        }
+        let before = fs::read(&path).unwrap();
+        let source = match n {
+            0 => &bad,
+            2 => &raw,
+            _ => &input,
+        };
+        let result = analyze_and_commit(source, &path, &settings, None);
+        if n <= 3 {
+            let err = result.unwrap_err();
+            if n == 2 {
+                assert!(err.contains("absent.dcp"), "{err}");
+            }
+            assert_eq!(fs::read(&path).unwrap(), before);
+            if n == 1 {
+                assert!(err.contains("Read-only"), "{err}");
+                fs::set_permissions(&path, original_permissions).unwrap();
+                analyze_and_commit(&input, &path, &settings, None).unwrap();
+                assert!(load_sidecar_checked(&path).unwrap().adjustments["exposure"].is_number());
+            }
+        } else {
+            result.unwrap();
+            let reopened = load_sidecar_checked(&path).unwrap();
+            assert_eq!(reopened.rating, 3);
+            assert!(reopened.adjustments["exposure"].is_number());
+            assert_eq!(
+                reopened.adjustments["processVersion"],
+                if n % 2 == 0 { 19 } else { 21 }
+            );
+            if n % 2 == 0 {
+                assert_eq!(reopened.adjustments["tint"], 2);
+            }
+            assert!(
+                commit_auto_tone(
+                    &path,
+                    &metadata.adjustments,
+                    serde_json::json!({"exposure":4}),
+                    None
+                )
+                .is_err()
+            );
+            assert_eq!(
+                load_sidecar_checked(&path).unwrap().adjustments,
+                reopened.adjustments
+            );
+            saved += 1;
+        }
+    }
+    assert_eq!(saved, 46);
+}
+
+#[test]
+#[ignore = "requires RAW_EDITOR_FOUR_CAMERA_DIR and RAW_EDITOR_EXTRA_CAMERA_DIR"]
+fn v21_batch_reopens_50_real_raw_sidecars() {
+    use crate::exif_processing::{load_sidecar_checked, save_sidecar};
+    let temp = tempfile::tempdir().unwrap();
+    let settings = crate::app_settings::AppSettings::default();
+    let mut count = 0;
+    for (var, manifest, stride) in [
+        (
+            "RAW_EDITOR_FOUR_CAMERA_DIR",
+            include_str!("../../../tests/acceptance/four-camera-raw.json"),
+            7,
+        ),
+        (
+            "RAW_EDITOR_EXTRA_CAMERA_DIR",
+            include_str!("../../../tests/acceptance/four-camera-extra-40.json"),
+            1,
+        ),
+    ] {
+        let root = PathBuf::from(std::env::var_os(var).unwrap());
+        let data: Value = serde_json::from_str(manifest).unwrap();
+        for entry in data["samples"].as_array().unwrap().iter().step_by(stride) {
+            let source = root.join(entry["relativePath"].as_str().unwrap());
+            let target = temp.path().join(format!("{count}.json"));
+            let legacy = count % 5 == 0;
+            if legacy {
+                save_sidecar(
+                    &target,
+                    &ImageMetadata {
+                        adjustments: serde_json::json!({"processVersion":19, "tint":8}),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            }
+            let (_, result) = analyze_and_commit(&source, &target, &settings, None).unwrap();
+            let reopened = load_sidecar_checked(&target).unwrap().adjustments;
+            assert_eq!(result.adjustments, reopened);
+            assert_eq!(reopened["processVersion"], if legacy { 19 } else { 21 });
+            if legacy {
+                assert_eq!(reopened["tint"], 8);
+            }
+            for key in [
+                "exposure",
+                "contrast",
+                "highlights",
+                "shadows",
+                "whites",
+                "blacks",
+            ] {
+                assert!(reopened[key].is_number(), "{key} missing in {reopened}");
+            }
+            count += 1;
+            eprintln!(
+                "Reopened {count}/50 {} {}",
+                entry["id"], reopened["exposure"]
+            );
+        }
+    }
+    assert_eq!(count, 50);
+}
+
+#[test]
+fn auto_batch_retry_acknowledges_a_committed_write_without_replaying_it() {
+    use crate::exif_processing::{load_sidecar_checked, save_sidecar};
+    let tmp = tempfile::tempdir().unwrap();
+    let source = tmp.path().join("image.png");
+    image::RgbImage::from_pixel(32, 32, image::Rgb([80, 90, 100]))
+        .save(&source)
+        .unwrap();
+    let path = tmp.path().join("photo.rrdata");
+    let settings = crate::app_settings::AppSettings::default();
+    let id = Some(uuid::Uuid::new_v4());
+    let (first, _) = analyze_and_commit(&source, &path, &settings, id).unwrap();
+    assert!(first.is_some());
+    // Simulate loss of the IPC response and a later manual edit before restart.
+    let mut user_edit = load_sidecar_checked(&path).unwrap();
+    user_edit.adjustments["exposure"] = serde_json::json!(-2);
+    user_edit.extra.clear();
+    save_sidecar(&path, &user_edit).unwrap();
+    let before = fs::read(&path).unwrap();
+    let (image, meta) =
+        analyze_and_commit(&tmp.path().join("offline.png"), &path, &settings, id).unwrap();
+    assert!(image.is_none());
+    assert_eq!(meta.adjustments["exposure"], -2);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let copy = tmp.path().join("copy.rrdata");
+    fs::copy(&path, &copy).unwrap();
+    assert!(
+        analyze_and_commit(&source, &copy, &settings, id)
+            .unwrap()
+            .0
+            .is_some()
+    );
+    assert!(
+        analyze_and_commit(&source, &path, &settings, Some(uuid::Uuid::new_v4()))
+            .unwrap()
+            .0
+            .is_some()
+    );
 }

@@ -70,7 +70,7 @@ pub fn develop_profiled_raw(
     style: DcpStyle,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
 ) -> Result<DynamicImage> {
-    let version = crate::image_processing::DEFAULT_PROCESS_VERSION;
+    let version = crate::image_processing::sensor_version(&serde_json::Value::Null);
     let (mut image, sensor) = develop_for_render(
         file_bytes,
         fast_demosaic,

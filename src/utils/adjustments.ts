@@ -230,8 +230,8 @@ export const normalizeLoadedAdjustments = (loadedAdjustments: Adjustments): any 
   };
 };
 
-// Mirror the native sensor version. V1–V4 share a decoder, later versions
-// require their own buffer even when the DCP settings match.
+// Mirror the native sensor version. V1–V4 share one decoder. V21 changes
+// edit units after decode and can therefore reuse V19 sensor data.
 export function matchesRawRecipe(
   image: Pick<SelectedImage, 'loadedDcpProfilePath' | 'loadedDcpStyle' | 'loadedSensorProcessing'>,
   adjustments: Pick<Adjustments, 'dcpProfilePath' | 'dcpStyle' | 'processVersion'>,
@@ -240,7 +240,7 @@ export function matchesRawRecipe(
   return (
     (image.loadedDcpProfilePath ?? null) === (adjustments.dcpProfilePath ?? null) &&
     (version < 15 || image.loadedDcpStyle === (adjustments.dcpStyle ?? 'calibration')) &&
-    (image.loadedSensorProcessing ?? 0) === (version >= 5 ? version : 0)
+    (image.loadedSensorProcessing ?? 0) === (version === 21 ? 19 : version >= 5 ? version : 0)
   );
 }
 

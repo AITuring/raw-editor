@@ -345,49 +345,20 @@ pub(super) async fn sample_white_balance(
         );
         geometry
             .sample_white_balance_rgb(normalized_x, normalized_y, loaded.is_raw)
-            .and_then(white_balance_for_sample)
+            .and_then(|rgb| {
+                crate::image_processing::white_balance_for_sample(
+                    rgb,
+                    crate::image_processing::process_version(&adjustments),
+                )
+            })
     })
     .await
     .map_err(|error| error.to_string())
 }
 
-// Invert the shader's daylight chromaticity and Bradford white adaptation.
-// The sampled chromaticity is the source white that the shader maps to D65.
-fn white_balance_for_sample([r, g, b]: [f64; 3]) -> Option<[f64; 2]> {
-    let x = 0.4124564 * r + 0.3575761 * g + 0.1804375 * b;
-    let y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
-    let z = 0.0193339 * r + 0.1191920 * g + 0.9503041 * b;
-    let total = x + y + z;
-    if y < 0.002 || total <= 0.0 || r <= 0.0 || g <= 0.0 || b <= 0.0 {
-        return None;
-    }
-    if (r.max(g).max(b) - r.min(g).min(b)) / r.max(g).max(b) < 0.001 {
-        return Some([0.0, 0.0]);
-    }
-    let daylight_x = |mired: f64| {
-        let inv_t = mired / 1.0e6;
-        if mired >= 1.0e6 / 7000.0 {
-            -4.6070e9 * inv_t.powi(3) + 2.9678e6 * inv_t.powi(2) + 99.11 * inv_t + 0.244063
-        } else {
-            -2.0064e9 * inv_t.powi(3) + 1.9018e6 * inv_t.powi(2) + 247.48 * inv_t + 0.237040
-        }
-    };
-    let (mut low, mut high) = (40.0, 373.75154);
-    for _ in 0..24 {
-        let middle = (low + high) / 2.0;
-        if daylight_x(middle) < x / total {
-            low = middle;
-        } else {
-            high = middle;
-        }
-    }
-    let mired = (low + high) / 2.0;
-    let white_x = daylight_x(mired);
-    let white_y = -3.0 * white_x * white_x + 2.870 * white_x - 0.275;
-    Some([
-        ((153.75154 - mired) / 55.0 * 25.0).clamp(-100.0, 100.0),
-        ((y / total - white_y) / 0.11 * 100.0).clamp(-100.0, 100.0),
-    ])
+#[cfg(test)]
+fn white_balance_for_sample(rgb: [f64; 3]) -> Option<[f64; 2]> {
+    crate::image_processing::white_balance_for_sample(rgb, 19)
 }
 
 #[cfg(test)]

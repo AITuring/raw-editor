@@ -88,20 +88,29 @@ export const inferAsShotKelvin = (exif: ExifData): number => {
   return lightSourceKelvin(parseExifNumber(exif?.LightSource)) ?? DEFAULT_AS_SHOT_KELVIN;
 };
 
-export const relativeTemperatureToKelvin = (temperature: number, asShotKelvin: number): number => {
+export const relativeTemperatureToKelvin = (temperature: number, asShotKelvin: number, version = 2): number => {
   const safeAsShot = Math.max(MIN_KELVIN, Math.min(MAX_KELVIN, asShotKelvin || DEFAULT_AS_SHOT_KELVIN));
   const asShotMired = 1_000_000 / safeAsShot;
-  const adjustedMired = asShotMired - (temperature / 100) * MAX_MIRED_SHIFT;
+  // V21 anchors zero at the shot white and uses the full range on either side.
+  const span =
+    version < 21 ? MAX_MIRED_SHIFT : temperature > 0 ? asShotMired - 1e6 / MAX_KELVIN : 1e6 / MIN_KELVIN - asShotMired;
+  const adjustedMired = asShotMired - (temperature / 100) * span;
   if (adjustedMired <= 0) return MAX_KELVIN;
   return Math.max(MIN_KELVIN, Math.min(MAX_KELVIN, 1_000_000 / adjustedMired));
 };
 
-export const kelvinToRelativeTemperature = (kelvin: number, asShotKelvin: number): number => {
+export const kelvinToRelativeTemperature = (kelvin: number, asShotKelvin: number, version = 2): number => {
   const safeKelvin = Math.max(MIN_KELVIN, Math.min(MAX_KELVIN, kelvin));
   const safeAsShot = Math.max(MIN_KELVIN, Math.min(MAX_KELVIN, asShotKelvin || DEFAULT_AS_SHOT_KELVIN));
   const adjustedMired = 1_000_000 / safeKelvin;
   const asShotMired = 1_000_000 / safeAsShot;
-  return Math.max(-100, Math.min(100, (-(adjustedMired - asShotMired) / MAX_MIRED_SHIFT) * 100));
+  const span =
+    version < 21
+      ? MAX_MIRED_SHIFT
+      : adjustedMired < asShotMired
+        ? asShotMired - 1e6 / MAX_KELVIN
+        : 1e6 / MIN_KELVIN - asShotMired;
+  return span === 0 ? 0 : Math.max(-100, Math.min(100, ((asShotMired - adjustedMired) / span) * 100));
 };
 
 export const cameraRawTintToRelative = (tint: number): number =>

@@ -255,6 +255,8 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
         invoke(Invokes.LoadImage, { path })
           .then((_result: any) => {
             if (!isCurrentLoad()) return;
+            if (_result.dcp_warning)
+              message.warning(i18n.t('adjustments.basic.dcpWarning', { error: _result.dcp_warning }), 10);
             isBackendReadyRef.current = true;
             currentResRef.current = 0;
             setEditor((state) => ({

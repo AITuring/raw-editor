@@ -168,9 +168,9 @@ pub(super) fn convert_points_to_aligned(frontend_points: Vec<serde_json::Value>)
     aligned_points
 }
 
-pub(crate) const DEFAULT_PROCESS_VERSION: u32 = 19;
+pub(crate) const DEFAULT_PROCESS_VERSION: u32 = 21;
 // New sensor pipelines can be offered explicitly before becoming the default.
-pub(crate) const MAX_PROCESS_VERSION: u32 = 20;
+pub(crate) const MAX_PROCESS_VERSION: u32 = 21;
 
 // Keep in sync with normalizeLoadedAdjustments. A missing sidecar is a new
 // render, but unversioned edits predate the versioned RAW baseline.
@@ -192,6 +192,7 @@ pub(crate) fn process_version(adjustments: &serde_json::Value) -> u32 {
 /// Distinct decoded RAW buffers. Older process versions share one decoder.
 pub(crate) fn sensor_version(adjustments: &serde_json::Value) -> u32 {
     match process_version(adjustments) {
+        21 => 19, // V21 changes editing units only. V20 denoising remains opt-in.
         v @ 5..=MAX_PROCESS_VERSION => v,
         _ => 0,
     }
@@ -209,11 +210,29 @@ pub(crate) fn pin_process_version(adjustments: &mut serde_json::Value) {
     }
 }
 
+// Pre-V21 sliders store 0.8 units per stop. Keep their arithmetic intact.
+fn exposure_scale(version: u32) -> f32 {
+    if version >= 21 { 1. } else { SCALES.exposure }
+}
+
+// Map +100 onto the Bradford shader's 25,000 K endpoint (40 mired).
+// The negative half already fits, down to 373.75154 mired at -100.
+pub(crate) const WARM_SCALE: f64 = (153.75154 - 40.) / 220.;
+fn temperature_for_shader(value: f32, version: u32) -> f32 {
+    let legacy = value / SCALES.temperature;
+    if version >= 21 && value > 0. {
+        legacy * WARM_SCALE as f32
+    } else {
+        legacy
+    }
+}
+
 pub(super) fn get_global_adjustments_from_json(
     js_adjustments: &serde_json::Value,
     is_raw: bool,
     tonemapper_override: Option<u32>,
 ) -> GlobalAdjustments {
+    let version = process_version(js_adjustments);
     let visibility = js_adjustments.get("sectionVisibility");
     let is_visible = |section: &str| -> bool {
         visibility
@@ -369,7 +388,7 @@ pub(super) fn get_global_adjustments_from_json(
     };
 
     GlobalAdjustments {
-        exposure: get_val("basic", "exposure", SCALES.exposure, None),
+        exposure: get_val("basic", "exposure", exposure_scale(version), None),
         brightness: get_val("basic", "brightness", SCALES.brightness, None),
         contrast: get_val("basic", "contrast", SCALES.contrast, None),
         highlights: get_val("basic", "highlights", SCALES.highlights, None),
@@ -383,7 +402,10 @@ pub(super) fn get_global_adjustments_from_json(
             0.0
         },
         temperature: if is_visible("color") {
-            js_adjustments["temperature"].as_f64().unwrap_or(0.0) as f32 / SCALES.temperature
+            temperature_for_shader(
+                js_adjustments["temperature"].as_f64().unwrap_or(0.0) as f32,
+                version,
+            )
         } else {
             0.0
         },
@@ -620,7 +642,7 @@ pub(super) fn get_global_adjustments_from_json(
             .map(|idx| idx.clamp(-1, (MAX_POINT_COLORS as i64) - 1) as i32)
             .unwrap_or(-1),
         black_and_white: u32::from(js_adjustments["blackAndWhite"].as_bool().unwrap_or(false)),
-        process_version: process_version(js_adjustments),
+        process_version: version,
 
         sharpening_radius: (js_adjustments["sharpeningRadius"].as_f64().unwrap_or(1.0) as f32)
             .clamp(0.5, 3.0),
@@ -719,7 +741,10 @@ pub(super) fn get_global_adjustments_from_json(
     }
 }
 
-pub(super) fn get_mask_adjustments_from_json(adj: &serde_json::Value) -> MaskAdjustments {
+pub(super) fn get_mask_adjustments_from_json(
+    adj: &serde_json::Value,
+    version: u32,
+) -> MaskAdjustments {
     if adj.is_null() {
         return MaskAdjustments::default();
     }
@@ -764,7 +789,7 @@ pub(super) fn get_mask_adjustments_from_json(adj: &serde_json::Value) -> MaskAdj
     let cg_obj = adj.get("colorGrading").cloned().unwrap_or_default();
 
     MaskAdjustments {
-        exposure: get_val("basic", "exposure", SCALES.exposure),
+        exposure: get_val("basic", "exposure", exposure_scale(version)),
         brightness: get_val("basic", "brightness", SCALES.brightness),
         contrast: get_val("basic", "contrast", SCALES.contrast),
         highlights: get_val("basic", "highlights", SCALES.highlights),
@@ -773,7 +798,7 @@ pub(super) fn get_mask_adjustments_from_json(adj: &serde_json::Value) -> MaskAdj
         blacks: get_val("basic", "blacks", SCALES.blacks),
 
         saturation: get_val("color", "saturation", SCALES.saturation),
-        temperature: get_val("color", "temperature", SCALES.temperature),
+        temperature: temperature_for_shader(get_val("color", "temperature", 1.), version),
         tint: get_val("color", "tint", SCALES.tint),
         vibrance: get_val("color", "vibrance", SCALES.vibrance),
 
@@ -870,7 +895,8 @@ pub fn get_all_adjustments_from_json(
         .enumerate()
         .take(MAX_MASKS)
     {
-        mask_adjustments[i] = get_mask_adjustments_from_json(&mask_def.adjustments);
+        mask_adjustments[i] =
+            get_mask_adjustments_from_json(&mask_def.adjustments, global.process_version);
         mask_count += 1;
     }
 
@@ -889,7 +915,7 @@ fn new_raw_defaults_and_legacy_adjustments_are_distinct() {
     use serde_json::json;
     for input in [json!(null), json!({}), json!({"showClipping": true})] {
         let global = get_all_adjustments_from_json(&input, true, None).global;
-        assert_eq!(global.process_version, 19);
+        assert_eq!(global.process_version, 21);
         assert_eq!(global.exposure, 0.0);
         assert_eq!(global.tonemapper_mode, 0);
     }
@@ -910,7 +936,16 @@ fn new_raw_defaults_and_legacy_adjustments_are_distinct() {
     for v in 1..=MAX_PROCESS_VERSION {
         let input = json!({"processVersion": v});
         assert_eq!(process_version(&input), v);
-        assert_eq!(sensor_version(&input), if v >= 5 { v } else { 0 });
+        assert_eq!(
+            sensor_version(&input),
+            if v == 21 {
+                19
+            } else if v >= 5 {
+                v
+            } else {
+                0
+            }
+        );
     }
     for input in [
         json!({"exposure": 0.5}),
@@ -990,4 +1025,34 @@ mod clipping_warning_tests {
             ));
         }
     }
+}
+
+#[test]
+fn v21_exposure_stops_and_warm_endpoint_apply_to_masks_too() {
+    use serde_json::json;
+    for v in [2, 19, 20, 21] {
+        for ev in -2..=2 {
+            let values = json!({"exposure":ev,"temperature":80});
+            let recipe = json!({"processVersion":v,"exposure":ev,"temperature":80,"masks":[{"id":"local","name":"local","visible":true,"invert":false,"subMasks":[],"adjustments":values}]});
+            let parsed = get_all_adjustments_from_json(&recipe, true, None);
+            assert_eq!(parsed.mask_count, 1);
+            let stops = if v == 21 { ev as f32 } else { ev as f32 / 0.8 };
+            assert_eq!(parsed.global.exposure, stops);
+            assert_eq!(parsed.mask_adjustments[0].exposure, stops);
+            assert_eq!(
+                parsed.mask_adjustments[0].temperature,
+                parsed.global.temperature
+            );
+            if v < 21 {
+                assert_eq!(parsed.global.temperature, 3.2);
+            }
+        }
+    }
+    let mut last = f32::INFINITY;
+    for t in -100..=100 {
+        let mired = (153.75154 - 55. * temperature_for_shader(t as f32, 21)).clamp(40., 450.);
+        assert!(mired < last);
+        last = mired;
+    }
+    assert!((last - 40.).abs() < 0.0001);
 }

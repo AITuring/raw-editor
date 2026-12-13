@@ -1,4 +1,4 @@
-"""Compare built-in color, DCP calibration, LookTable and full style in V15–V20.
+"""Compare built-in color, DCP calibration, LookTable and full style in V15–V21.
 
 Export three photographed ColorChecker RAWs sequentially as 16-bit sRGB TIFF.
 Match exposure using only C4, D4 and E4 of the post-2014 reference. Score
@@ -49,7 +49,7 @@ def gray_error(rows):
 def recipe(mode, profile, ev, version):
     return dict(processVersion=version, toneMapper='basic', cameraProfile='standard',
                 dcpProfilePath='' if mode == 'builtin' else str(profile),
-                dcpStyle=STYLES[mode], exposure=round(.8 * ev, 6))
+                dcpStyle=STYLES[mode], exposure=round(ev if version >= 21 else .8 * ev, 6))
 
 
 def next_ev(attempts):
@@ -176,7 +176,7 @@ def main():
                         help='Adobe Standard directory containing Sony ILCE-7M2 and Nikon Coolpix A DCPs')
     parser.add_argument('--out', required=True, type=Path, help='Output directory with verified resume support')
     parser.add_argument('--binary', required=True, type=Path, help='Desktop raw-editor executable')
-    parser.add_argument('--process-version', type=int, choices=range(15, 21), default=15,
+    parser.add_argument('--process-version', type=int, choices=range(15, 22), default=15,
                         help='Keep the V15 study reproducible by default')
     parser.add_argument('--verify-only', action='store_true',
                         help='Recheck receipts, recipes, selected TIFFs and scores without rendering or writing')

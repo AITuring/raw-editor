@@ -7,6 +7,7 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { Adjustments, COPYABLE_ADJUSTMENT_KEYS } from '../utils/adjustments';
 import { Invokes, Panel } from '../components/ui/AppProperties';
+import { loadedBatchEdits } from '../utils/autoBatch';
 import { applyEditsToPaths, debouncedSave } from './useEditorActions';
 import { globalImageCache } from '../utils/ImageLRUCache';
 import { parsePreviewResponse } from '../utils/previewProtocol';
@@ -684,7 +685,10 @@ export function useImageProcessing(
         if (previewOverride || editor.cropEditBase) return;
         const previous = prevAdjustmentsRef.current;
         if (previous?.path === selectedImage.path && previous.adjustments === adjustments) return;
-        if (previous?.path !== selectedImage.path && editor.history[0] === adjustments) {
+        if (
+          loadedBatchEdits.delete(adjustments) ||
+          (previous?.path !== selectedImage.path && editor.history[0] === adjustments)
+        ) {
           prevAdjustmentsRef.current = { path: selectedImage.path, adjustments };
           return;
         }
@@ -721,7 +725,7 @@ export function useImageProcessing(
                 );
               }
               otherPaths.forEach((p) => globalImageCache.delete(p));
-              applyEditsToPaths(otherPaths, delta).catch((err) => {
+              applyEditsToPaths(otherPaths, delta, adjustments.processVersion).catch((err) => {
                 message.error(i18n.t('editor.crop.transferFailed', { error: String(err) }));
               });
             }

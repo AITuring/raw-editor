@@ -127,6 +127,46 @@ pub fn save_sidecar(sidecar_path: &Path, metadata: &ImageMetadata) -> Result<(),
     save_sidecar_locked(sidecar_path, metadata.clone(), true)
 }
 
+/// Commit the analysis only if the photo still has the edits we analyzed.
+/// Ratings, tags and snapshots can change independently during RAW decode.
+pub(crate) fn commit_auto_tone(
+    path: &Path,
+    expected: &serde_json::Value,
+    tone: serde_json::Value,
+    receipt: Option<&str>,
+) -> Result<ImageMetadata, String> {
+    let _guard = SIDECAR_WRITE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut meta = match read_sidecar_document(path) {
+        Ok((meta, _)) => meta,
+        Err(SidecarReadError::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => {
+            ImageMetadata::default()
+        }
+        Err(err) => return Err(err.to_string()),
+    };
+    if receipt
+        .is_some_and(|id| meta.extra.get("lastAutoBatch").and_then(|v| v.as_str()) == Some(id))
+    {
+        return Ok(meta);
+    }
+    if &meta.adjustments != expected {
+        return Err("Photo edits changed during analysis".into());
+    }
+    crate::image_processing::pin_process_version(&mut meta.adjustments);
+    let dest = meta
+        .adjustments
+        .as_object_mut()
+        .ok_or("Invalid saved adjustments")?;
+    dest.extend(tone.as_object().ok_or("Invalid tone result")?.clone());
+    // One atomic document covers both the result and its acknowledgement.
+    if let Some(id) = receipt {
+        meta.extra.insert("lastAutoBatch".into(), id.into());
+    }
+    save_sidecar_locked(path, meta.clone(), true)?;
+    Ok(meta)
+}
+
 pub fn save_editor_snapshots(
     sidecar_path: &Path,
     snapshots: serde_json::Value,
@@ -174,8 +214,23 @@ fn save_sidecar_locked(
     }
 
     if sidecar_path.is_file() {
+        // On Unix, atomic replacement can succeed even when the file itself is read-only.
+        if fs::metadata(sidecar_path)
+            .map_err(|e| e.to_string())?
+            .permissions()
+            .readonly()
+        {
+            return Err(format!("Read-only sidecar: {}", sidecar_path.display()));
+        }
         match read_sidecar_document(sidecar_path) {
             Ok((current_metadata, _)) => {
+                // Ordinary saves made after a crash must not reopen the same job.
+                if let Some(id) = current_metadata.extra.get("lastAutoBatch") {
+                    metadata
+                        .extra
+                        .entry("lastAutoBatch".to_owned())
+                        .or_insert_with(|| id.clone());
+                }
                 if preserve_snapshots {
                     match current_metadata.extra.get("editorSnapshots") {
                         Some(snapshots) => {
@@ -231,7 +286,7 @@ pub fn truncate_large_exif(value: &str) -> String {
 }
 
 pub fn load_sidecar_checked(sidecar_path: &Path) -> Result<ImageMetadata, String> {
-    if !sidecar_path.exists() {
+    if !sidecar_path.try_exists().map_err(|e| e.to_string())? {
         return Ok(ImageMetadata::default());
     }
 

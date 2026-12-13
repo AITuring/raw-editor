@@ -128,7 +128,7 @@ mod adjustment_parsing;
 pub(crate) use adjustment_parsing::MAX_PROCESS_VERSION;
 pub use adjustment_parsing::get_all_adjustments_from_json;
 pub(crate) use adjustment_parsing::{
-    DEFAULT_PROCESS_VERSION, pin_process_version, process_version, sensor_version,
+    DEFAULT_PROCESS_VERSION, WARM_SCALE, pin_process_version, process_version, sensor_version,
 };
 
 mod raw_enhance;
@@ -142,7 +142,7 @@ pub use scopes::{calculate_histogram_from_image, calculate_waveform_from_image};
 
 mod auto_adjust;
 
-pub use auto_adjust::{auto_results_to_json, perform_auto_analysis};
+pub(crate) use auto_adjust::{auto_tone, white_balance_for_sample};
 #[cfg(test)]
 use auto_adjust::{estimate_auto_white_balance, white_balance_multipliers};
 
@@ -153,6 +153,7 @@ mod raw_enhancement_tests;
 pub async fn calculate_auto_adjustments(
     path: String,
     white_balance: Option<bool>,
+    process_version: Option<u32>,
     state: tauri::State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     let (original_image, is_raw) = {
@@ -165,10 +166,11 @@ pub async fn calculate_auto_adjustments(
     };
 
     tokio::task::spawn_blocking(move || {
+        let version = process_version.unwrap_or(DEFAULT_PROCESS_VERSION);
         if white_balance.unwrap_or(false) {
-            auto_adjust::auto_white_balance_for_image(&original_image)
+            auto_adjust::auto_white_balance_for_image(&original_image, is_raw, version)
         } else {
-            auto_results_to_json(&perform_auto_analysis(&original_image, is_raw))
+            auto_tone(&original_image, is_raw, version)
         }
     })
     .await

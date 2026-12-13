@@ -437,3 +437,52 @@ fn wide_gamut_primaries_survive_development_and_icc_round_trip() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires a desktop GPU and Tauri event loop"]
+fn v21_exposure_and_temperature_reach_the_desktop_renderer() {
+    let temp = tempfile::tempdir().unwrap();
+    let input = temp.path().join("gray.png");
+    let output = temp.path().join("gray.tiff");
+    RgbImage::from_pixel(64, 64, Rgb([55, 55, 55]))
+        .save(&input)
+        .unwrap();
+    let sample = |settings| {
+        let result = export_in_space(
+            temp.path(),
+            &input,
+            &output,
+            settings,
+            OutputColorSpace::Srgb,
+        );
+        assert!(result.status.success(), "{result:?}");
+        image::open(&output)
+            .unwrap()
+            .into_rgb16()
+            .get_pixel(32, 32)
+            .0
+    };
+    let linear = |value: u16| ((value as f64 / 65535.0 + 0.055) / 1.055).powf(2.4);
+    let mut previous = None::<f64>;
+    for ev in -2..=2 {
+        let pixel = sample(json!({"processVersion":21,"exposure":ev}));
+        let gray = linear(pixel[1]);
+        if let Some(prev) = previous {
+            assert!((gray / prev - 2.0).abs() < 0.01, "EV {ev}: {gray} / {prev}");
+        }
+        previous = Some(gray);
+        if ev == 1 {
+            assert_eq!(pixel, sample(json!({"processVersion":19,"exposure":0.8})));
+        }
+    }
+    let mut ratio = 0.0;
+    for temperature in [0, 52, 75, 100] {
+        let [r, _, b] = sample(json!({"processVersion":21,"temperature":temperature}));
+        let warmer = linear(r) / linear(b);
+        assert!(
+            warmer > ratio,
+            "temperature {temperature}: {warmer} vs {ratio}"
+        );
+        ratio = warmer;
+    }
+}

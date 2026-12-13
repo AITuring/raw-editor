@@ -73,15 +73,17 @@ fn check_profile_stages(version: u32) {
         .unwrap()
     };
     assert_eq!(raw(14).1, None, "legacy DCP must retain its old decode");
-    let (mut sensor, output) = raw(version);
+    let sensor_version =
+        crate::image_processing::sensor_version(&json!({"processVersion":version}));
+    let (mut sensor, output) = raw(sensor_version);
     let output = output.unwrap();
     assert_eq!(output.iso, 5000);
-    assert_eq!(output.enhancement_version, version);
+    assert_eq!(output.enhancement_version, sensor_version);
     let rgb = sensor.as_mut_rgb32f().unwrap();
     let sample_pixels =
         |rgb: &image::Rgb32FImage| rgb.pixels().step_by(509).map(|p| p.0).collect::<Vec<_>>();
     let before = sample_pixels(rgb);
-    crate::image_processing::enhance_sensor_rgb(rgb, 0.5, 0.35, output.iso, version);
+    crate::image_processing::enhance_sensor_rgb(rgb, 0.5, 0.35, output.iso, sensor_version);
     let calibrated = sample_pixels(rgb);
     assert_ne!(before, calibrated);
     drop(sensor);
@@ -114,4 +116,36 @@ fn check_profile_stages(version: u32) {
     assert_ne!(with_look, calibrated);
     assert_eq!(with_look, styled(&calibrated));
     assert_eq!(render("full", true), styled(&render("calibration", true)));
+}
+
+#[test]
+fn v21_missing_profile_preview_is_distinct_from_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.dcp");
+    let settings = AppSettings {
+        dcp_profile_path: Some(path.display().to_string()),
+        ..Default::default()
+    };
+    for exists in [false, true] {
+        if exists {
+            fs::write(&path, b"not a profile").unwrap();
+        }
+        let requested = RawDecode::for_cache(true, &json!({"processVersion":21}), &settings);
+        let (actual, warning) = requested.preview_decode(&settings);
+        assert!(warning.unwrap().contains("test.dcp"));
+        assert_ne!(actual.cache_key("raw"), requested.cache_key("raw"));
+        assert!(source_decode::selected_dcp(&settings).is_err());
+        let builtin = RawDecode::for_cache(
+            true,
+            &json!({"processVersion":21,"dcpProfilePath":""}),
+            &settings,
+        );
+        assert_eq!(builtin.preview_decode(&settings), (builtin, None));
+    }
+}
+
+#[test]
+#[ignore = "requires RAW_EDITOR_FOUR_CAMERA_DIR"]
+fn v21_dcp_shares_the_sensor_and_enhancement_stages() {
+    check_profile_stages(21);
 }

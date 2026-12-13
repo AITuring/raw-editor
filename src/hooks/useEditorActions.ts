@@ -19,6 +19,7 @@ import {
 import { calculateCenteredCrop, cropForTransfer, fitTransferredCrop, rotateCropQuarterTurn } from '../utils/cropUtils';
 import { Invokes } from '../components/ui/AppProperties';
 import { globalImageCache } from '../utils/ImageLRUCache';
+import { convertProcessUnits, exposureInEV, exposureFromEV } from '../utils/processUnits';
 import { getExifExposureValue } from '../utils/exifFormatting';
 import { cameraRawTintToRelative, inferAsShotKelvin, kelvinToRelativeTemperature } from '../utils/whiteBalance';
 import { LEGACY_DEFAULT_IMAGE_STATE, legacyStateToAdjustments } from '../basic/legacyAdjustmentAdapter';
@@ -57,14 +58,25 @@ export const debouncedSave = debounce((path: string, adjustmentsToSave: Adjustme
 
 let pendingBatchEdit = Promise.resolve();
 
-export function applyEditsToPaths(paths: string[], adjustments: Partial<Adjustments>): Promise<void> {
+export function queueBatchEdit<T>(task: () => Promise<T>): Promise<T> {
+  const applied = pendingBatchEdit.then(task);
+  pendingBatchEdit = applied.then(
+    () => {},
+    () => {},
+  );
+  return applied;
+}
+
+export function applyEditsToPaths(
+  paths: string[],
+  adjustments: Partial<Adjustments>,
+  sourceProcessVersion?: number,
+): Promise<void> {
   // Repeated syncs must reach disk in the order in which the edits were made.
   // A crop transfer may wait for the target RAW to be decoded.
-  const applied = pendingBatchEdit.then(() =>
-    invoke<void>(Invokes.ApplyAdjustmentsToPaths, { paths, adjustments }),
+  return queueBatchEdit(() =>
+    invoke<void>(Invokes.ApplyAdjustmentsToPaths, { paths, adjustments, sourceProcessVersion }),
   );
-  pendingBatchEdit = applied.catch(() => {});
-  return applied;
 }
 
 export function useEditorActions() {
@@ -137,10 +149,9 @@ export function useEditorActions() {
       return editor.selectedImage?.path === selectedImage.path && editor.imageLoadRevision === imageLoadRevision;
     };
     try {
-      const autoAdjustments = await invoke<Pick<Adjustments, 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks'>>(
-        Invokes.CalculateAutoAdjustments,
-        { path: selectedImage.path },
-      );
+      const autoAdjustments = await invoke<
+        Pick<Adjustments, 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks'>
+      >(Invokes.CalculateAutoAdjustments, { path: selectedImage.path, processVersion: adjustments.processVersion });
       const current = useEditorStore.getState();
       if (!isCurrentImage() || current.adjustments !== adjustments || current.cropEditBase) return;
       const light = {
@@ -334,7 +345,11 @@ export function useEditorActions() {
       pathsToUpdate.forEach((p) => globalImageCache.delete(p));
 
       if (selectedImage?.isReady && pathsToUpdate.includes(selectedImage.path)) {
-        const next = { ...adjustments, ...adjustmentsToApply };
+        const version = adjustmentsToApply.processVersion ?? adjustments.processVersion ?? 2;
+        const next = {
+          ...convertProcessUnits(adjustments, adjustments.processVersion ?? 2, version),
+          ...convertProcessUnits(adjustmentsToApply, copiedAdjustments.processVersion ?? 2, version),
+        };
         if (adjustmentsToApply.crop?.unit === '%') {
           next.crop = fitTransferredCrop(
             adjustmentsToApply.crop,
@@ -347,7 +362,7 @@ export function useEditorActions() {
         setAdjustments(next);
       }
 
-      applyEditsToPaths(pathsToUpdate, adjustmentsToApply)
+      applyEditsToPaths(pathsToUpdate, adjustmentsToApply, copiedAdjustments.processVersion)
         .then(() => {
           if (selectedImage && pathsToUpdate.includes(selectedImage.path)) {
             invoke('load_metadata', { path: selectedImage.path }).then((meta: any) => {
@@ -421,7 +436,7 @@ export function useEditorActions() {
         );
       }
       targetPaths.forEach((p) => globalImageCache.delete(p));
-      await applyEditsToPaths(targetPaths, adjustmentsToApply);
+      await applyEditsToPaths(targetPaths, adjustmentsToApply, adjustments.processVersion);
       setProcess({ isPasted: true });
       message.success(i18n.t('ui.bottomBar.syncSuccess', { total: targetPaths.length }));
     } catch (err) {
@@ -464,14 +479,17 @@ export function useEditorActions() {
           skipped += 1;
           continue;
         }
-        const exposure = Math.max(-5, Math.min(5, Number(((adjustments.exposure ?? 0) + targetEv - refEv).toFixed(2))));
+        const exposure = exposureFromEV(
+          Number((exposureInEV(adjustments.exposure ?? 0, adjustments.processVersion) + targetEv - refEv).toFixed(2)),
+          21,
+        );
         const group = pathsByExposure.get(exposure) ?? [];
         group.push(path);
         pathsByExposure.set(exposure, group);
       }
       for (const [exposure, group] of pathsByExposure) {
         group.forEach((path) => globalImageCache.delete(path));
-        await applyEditsToPaths(group, { exposure });
+        await applyEditsToPaths(group, { exposure }, 21);
       }
       const total = targetPaths.length - skipped;
       if (skipped > 0) {
@@ -501,13 +519,19 @@ export function useEditorActions() {
       }>(Invokes.ReadCameraRawSidecar, { filePath });
       if (useEditorStore.getState().selectedImage?.path !== selectedImage.path) return;
 
+      const version = useEditorStore.getState().adjustments.processVersion ?? 2;
       const next = { ...imported.adjustments };
+      if (typeof next.exposure === 'number') next.exposure = exposureFromEV(next.exposure, version);
       if (imported.asShotWhiteBalance) {
         Object.assign(next, { whiteBalanceMode: 'asShot', temperature: 0, tint: 0 });
       } else if (imported.kelvin !== null || imported.tint !== null) {
         next.whiteBalanceMode = 'custom';
         if (imported.kelvin !== null) {
-          next.temperature = kelvinToRelativeTemperature(imported.kelvin, inferAsShotKelvin(selectedImage.exif));
+          next.temperature = kelvinToRelativeTemperature(
+            imported.kelvin,
+            inferAsShotKelvin(selectedImage.exif),
+            version,
+          );
         }
         if (imported.tint !== null) next.tint = cameraRawTintToRelative(imported.tint);
       }
@@ -521,8 +545,14 @@ export function useEditorActions() {
       setAdjustments((previous) => ({
         ...previous,
         ...next,
-        pointCurves: next.pointCurves ? { ...(previous.pointCurves ?? previous.curves), ...next.pointCurves } : previous.pointCurves,
-        ...(crop && !previous.orientationSteps && !previous.rotation && !previous.flipHorizontal && !previous.flipVertical
+        pointCurves: next.pointCurves
+          ? { ...(previous.pointCurves ?? previous.curves), ...next.pointCurves }
+          : previous.pointCurves,
+        ...(crop &&
+        !previous.orientationSteps &&
+        !previous.rotation &&
+        !previous.flipHorizontal &&
+        !previous.flipVertical
           ? { crop, aspectRatio: null }
           : {}),
       }));

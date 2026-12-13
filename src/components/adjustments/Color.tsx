@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { convertProcessUnits } from '../../utils/processUnits';
 import { invoke } from '@tauri-apps/api/core';
 import { Crosshair, Loader2, Pipette, Sliders } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -70,11 +71,12 @@ function matchesWhiteBalanceSource(source: string): boolean {
 function getWhiteBalancePreset(
   mode: Exclude<WhiteBalanceMode, 'auto' | 'custom'>,
   asShotKelvin: number,
+  version: number,
 ): WhiteBalanceValues {
   if (mode === 'asShot') return { temperature: 0, tint: 0 };
   const preset = WHITE_BALANCE_PRESETS[mode];
   return {
-    temperature: kelvinToRelativeTemperature(preset.kelvin, asShotKelvin),
+    temperature: kelvinToRelativeTemperature(preset.kelvin, asShotKelvin, version),
     tint: cameraRawTintToRelative(preset.tint),
   };
 }
@@ -409,14 +411,15 @@ export default function ColorPanel({
     }));
   };
 
+  const version = useEditorStore((s) => s.adjustments.processVersion ?? 2);
   const asShotKelvin = useMemo(() => inferAsShotKelvin(selectedImage?.exif), [selectedImage?.exif]);
   const temperatureToKelvin = useCallback(
-    (temperature: number) => relativeTemperatureToKelvin(temperature, asShotKelvin),
-    [asShotKelvin],
+    (temperature: number) => relativeTemperatureToKelvin(temperature, asShotKelvin, version),
+    [asShotKelvin, version],
   );
   const kelvinToTemperature = useCallback(
-    (kelvin: number) => kelvinToRelativeTemperature(kelvin, asShotKelvin),
-    [asShotKelvin],
+    (kelvin: number) => kelvinToRelativeTemperature(kelvin, asShotKelvin, version),
+    [asShotKelvin, version],
   );
   const whiteBalanceMode = (adjustments.whiteBalanceMode ||
     (adjustments.temperature !== 0 || adjustments.tint !== 0 ? 'custom' : 'asShot')) as WhiteBalanceMode;
@@ -457,22 +460,30 @@ export default function ColorPanel({
 
   useEffect(() => clearWhiteBalancePreview, [clearWhiteBalancePreview, whiteBalanceSource]);
 
-  const calculateWhiteBalance = useCallback((source: string, path: string) => {
-    const cached = autoWhiteBalance.current;
-    if (cached?.source === source) return cached.promise;
+  const calculateWhiteBalance = useCallback(
+    (source: string, path: string) => {
+      const cached = autoWhiteBalance.current;
+      const key = JSON.stringify([source, version]);
+      if (cached?.source === key) return cached.promise;
 
-    const promise = invoke<WhiteBalanceValues>(Invokes.CalculateAutoAdjustments, { path, whiteBalance: true })
-      .then(({ temperature, tint }) => ({
-        temperature: Number(temperature) || 0,
-        tint: Number(tint) || 0,
-      }))
-      .catch((error: unknown) => {
-        if (autoWhiteBalance.current?.promise === promise) autoWhiteBalance.current = null;
-        throw error;
-      });
-    autoWhiteBalance.current = { source, promise };
-    return promise;
-  }, []);
+      const promise = invoke<WhiteBalanceValues>(Invokes.CalculateAutoAdjustments, {
+        path,
+        whiteBalance: true,
+        processVersion: version,
+      })
+        .then(({ temperature, tint }) => ({
+          temperature: Number(temperature) || 0,
+          tint: Number(tint) || 0,
+        }))
+        .catch((error: unknown) => {
+          if (autoWhiteBalance.current?.promise === promise) autoWhiteBalance.current = null;
+          throw error;
+        });
+      autoWhiteBalance.current = { source: key, promise };
+      return promise;
+    },
+    [version],
+  );
 
   const handleWhiteBalanceHover = useCallback(
     (mode: WhiteBalanceMode | null) => {
@@ -492,6 +503,7 @@ export default function ColorPanel({
       const showPreview = (values: WhiteBalanceValues) => {
         if (sequence !== previewSequence.current || !matchesWhiteBalanceSource(whiteBalanceSource)) return;
         const editor = useEditorStore.getState();
+        if ((editor.adjustments.processVersion ?? 2) !== version) return;
         const preview = { ...editor.adjustments, ...values, whiteBalanceMode: mode };
         whiteBalancePreview.current = preview;
         editor.setEditor({ previewOverride: preview });
@@ -502,17 +514,25 @@ export default function ColorPanel({
           .then(showPreview)
           .catch(() => {});
       } else {
-        showPreview(getWhiteBalancePreset(mode, asShotKelvin));
+        showPreview(getWhiteBalancePreset(mode, asShotKelvin, version));
       }
     },
-    [asShotKelvin, calculateWhiteBalance, clearWhiteBalancePreview, isForMask, selectedImage?.path, whiteBalanceSource],
+    [
+      asShotKelvin,
+      version,
+      calculateWhiteBalance,
+      clearWhiteBalancePreview,
+      isForMask,
+      selectedImage?.path,
+      whiteBalanceSource,
+    ],
   );
 
   const handleWhiteBalanceModeChange = async (mode: WhiteBalanceMode) => {
     clearWhiteBalancePreview();
     if (!isForMask && (!whiteBalanceSource || !matchesWhiteBalanceSource(whiteBalanceSource))) return;
     if (mode !== 'auto') {
-      const values = mode === 'custom' ? {} : getWhiteBalancePreset(mode, asShotKelvin);
+      const values = mode === 'custom' ? {} : getWhiteBalancePreset(mode, asShotKelvin, version);
       setAdjustments((previous) => ({ ...previous, ...values, whiteBalanceMode: mode }));
       return;
     }
@@ -521,6 +541,7 @@ export default function ColorPanel({
     const original = useEditorStore.getState().adjustments;
     const canApply = (current: Adjustments) =>
       matchesWhiteBalanceSource(whiteBalanceSource) &&
+      current.processVersion === original.processVersion &&
       current.temperature === original.temperature &&
       current.tint === original.tint &&
       current.whiteBalanceMode === original.whiteBalanceMode;
@@ -813,14 +834,16 @@ export default function ColorPanel({
             <select
               aria-label={t('adjustments.color.processVersion')}
               className="camera-raw-select ui-native-select"
-              onChange={(event) =>
+              onChange={(event) => {
+                const next = Number(event.target.value) as NonNullable<Adjustments['processVersion']>;
                 setAdjustments((prev: Partial<Adjustments>) => ({
-                  ...prev,
-                  processVersion: Number(event.target.value) as Adjustments['processVersion'],
-                }))
-              }
+                  ...convertProcessUnits(prev, prev.processVersion ?? 2, next),
+                  processVersion: next,
+                }));
+              }}
               value={adjustments.processVersion ?? 2}
             >
+              <option value={21}>{t('adjustments.color.processVersionV21')}</option>
               <option value={20}>{t('adjustments.color.processVersionV20')}</option>
               <option value={19}>{t('adjustments.color.processVersionV19')}</option>
               <option value={18}>{t('adjustments.color.processVersionV18')}</option>

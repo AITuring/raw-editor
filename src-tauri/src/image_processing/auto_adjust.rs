@@ -22,9 +22,22 @@ pub struct AutoAdjustmentResults {
 
 const ANALYSIS_MAX_DIM: u32 = 1024;
 
-pub(super) fn auto_white_balance_for_image(image: &DynamicImage) -> serde_json::Value {
+pub(super) fn auto_white_balance_for_image(
+    image: &DynamicImage,
+    is_raw: bool,
+    version: u32,
+) -> serde_json::Value {
     let preview = downscale_f32_image(image, ANALYSIS_MAX_DIM, ANALYSIS_MAX_DIM);
-    let (temperature, tint) = estimate_auto_white_balance(&preview.to_rgb8());
+    let linear = if version >= 21 && !is_raw {
+        let mut rgb = preview.to_rgb32f();
+        rgb.as_mut()
+            .iter_mut()
+            .for_each(|v| *v = crate::color_management::srgb_to_linear_channel(*v));
+        DynamicImage::ImageRgb32F(rgb)
+    } else {
+        preview
+    };
+    let (temperature, tint) = estimate_for_version(&linear.to_rgb8(), version);
     json!({ "temperature": temperature, "tint": tint })
 }
 
@@ -159,6 +172,59 @@ pub fn perform_auto_analysis(image: &DynamicImage, is_raw: bool) -> AutoAdjustme
     }
 }
 
+// Invert the shader's daylight chromaticity and Bradford white adaptation.
+// The sampled chromaticity is the source white that the shader maps to D65.
+pub(crate) fn white_balance_for_sample([r, g, b]: [f64; 3], version: u32) -> Option<[f64; 2]> {
+    let x = 0.4124564 * r + 0.3575761 * g + 0.1804375 * b;
+    let y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
+    let z = 0.0193339 * r + 0.1191920 * g + 0.9503041 * b;
+    let total = x + y + z;
+    if !total.is_finite() || y < 0.002 || total <= 0.0 || r <= 0.0 || g <= 0.0 || b <= 0.0 {
+        return None;
+    }
+    if (r.max(g).max(b) - r.min(g).min(b)) / r.max(g).max(b) < 0.001 {
+        return Some([0.0, 0.0]);
+    }
+    let daylight_x = |mired: f64| {
+        let inv_t = mired / 1.0e6;
+        if mired >= 1.0e6 / 7000.0 {
+            -4.6070e9 * inv_t.powi(3) + 2.9678e6 * inv_t.powi(2) + 99.11 * inv_t + 0.244063
+        } else {
+            -2.0064e9 * inv_t.powi(3) + 1.9018e6 * inv_t.powi(2) + 247.48 * inv_t + 0.237040
+        }
+    };
+    let (mut low, mut high) = (40.0, 373.75154);
+    for _ in 0..24 {
+        let middle = (low + high) / 2.0;
+        if daylight_x(middle) < x / total {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    let mired = (low + high) / 2.0;
+    let white_x = daylight_x(mired);
+    let white_y = -3.0 * white_x * white_x + 2.870 * white_x - 0.275;
+    let warm = if version >= 21 && mired < 153.75154 {
+        super::adjustment_parsing::WARM_SCALE
+    } else {
+        1.
+    };
+    Some([
+        ((153.75154 - mired) / 55.0 * 25.0 / warm).clamp(-100.0, 100.0),
+        ((y / total - white_y) / 0.11 * 100.0).clamp(-100.0, 100.0),
+    ])
+}
+
+pub(crate) fn auto_tone(image: &DynamicImage, is_raw: bool, version: u32) -> serde_json::Value {
+    let mut tone = perform_auto_analysis(image, is_raw);
+    // Preserve the historical auto target, now expressed in real stops.
+    if version >= 21 {
+        tone.exposure = (tone.exposure / 0.8 * 100.).round() / 100.;
+    }
+    auto_results_to_json(&tone)
+}
+
 pub fn auto_results_to_json(results: &AutoAdjustmentResults) -> serde_json::Value {
     json!(results)
 }
@@ -183,7 +249,7 @@ fn auto_tone_writes_only_the_six_visible_tone_controls() {
         assert!(fields[name].is_number(), "{name}");
     }
     assert_ne!(fields["exposure"], json!(0.0));
-    let wb_payload = auto_white_balance_for_image(&image);
+    let wb_payload = auto_white_balance_for_image(&image, false, 19);
     assert_eq!(wb_payload.as_object().unwrap().len(), 2);
     assert!(wb_payload["temperature"].is_number());
     assert!(wb_payload["tint"].is_number());
@@ -231,7 +297,12 @@ pub(super) fn white_balance_multipliers(temperature: f64, tint: f64) -> (f64, f6
     )
 }
 
+#[cfg(test)]
 pub(super) fn estimate_auto_white_balance(image: &RgbImage) -> (f64, f64) {
+    estimate_for_version(image, 19)
+}
+
+fn estimate_for_version(image: &RgbImage, version: u32) -> (f64, f64) {
     const SATURATION_BINS: usize = 256;
     const MIN_LUMA: f64 = 0.08;
     const MAX_CHANNEL: f64 = 0.98;
@@ -307,6 +378,15 @@ pub(super) fn estimate_auto_white_balance(image: &RgbImage) -> (f64, f64) {
 
     let target_red_log = (red_ratio_log / total_weight).clamp(-1.0, 1.0);
     let target_blue_log = (blue_ratio_log / total_weight).clamp(-1.0, 1.0);
+    if version >= 21 {
+        // The ratios describe the sampled illuminant in linear sRGB.
+        let [t, tint] = white_balance_for_sample(
+            [(-target_red_log).exp(), 1., (-target_blue_log).exp()],
+            version,
+        )
+        .unwrap_or_default();
+        return (t, tint);
+    }
     let mut best_temperature = 0.0f64;
     let mut best_tint = 0.0f64;
     let mut best_score = f64::INFINITY;
@@ -327,4 +407,22 @@ pub(super) fn estimate_auto_white_balance(image: &RgbImage) -> (f64, f64) {
     }
 
     (best_temperature, best_tint)
+}
+
+#[test]
+fn v21_auto_and_picker_use_the_same_linear_white() {
+    for rgb in [[89u8, 100, 151], [135, 117, 104], [109, 117, 116]] {
+        let input = DynamicImage::ImageRgb8(RgbImage::from_pixel(32, 32, image::Rgb(rgb)));
+        let auto = auto_white_balance_for_image(&input, true, 21);
+        let [temp, tint] = white_balance_for_sample(rgb.map(|x| x as f64 / 255.), 21).unwrap();
+        assert!((auto["temperature"].as_f64().unwrap() - temp).abs() < 0.001);
+        assert!((auto["tint"].as_f64().unwrap() - tint).abs() < 0.001);
+        let legacy = auto_tone(&input, true, 19);
+        let current = auto_tone(&input, true, 21);
+        assert!(
+            (legacy["exposure"].as_f64().unwrap() / 0.8 - current["exposure"].as_f64().unwrap())
+                .abs()
+                <= 0.00501
+        );
+    }
 }

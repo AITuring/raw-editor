@@ -17,6 +17,7 @@
       "dcpLook": "加入色彩风格",
       "dcpRendering": "DCP 显影",
       "dcpStyle": "完整风格与曲线",
+      "dcpWarning": "预览已使用内置配置。请修复或取消所选 DCP 后再导出。 {{error}}",
       "evShift": "EV 偏移",
       "exposure": "曝光度",
       "highlights": "高光",
@@ -103,6 +104,7 @@
       "processVersionV19": "版本 19（颗粒控制与边缘保护）",
       "processVersionV2": "版本 2（2026 Bradford / Rec.2020）",
       "processVersionV20": "版本 20（高感 AI 降噪，实验）",
+      "processVersionV21": "版本 21（曝光与白平衡）",
       "processVersionV3": "版本 3（RAW 高光平滑过渡）",
       "processVersionV4": "版本 4（RAW 基准曝光与影调）",
       "processVersionV5": "版本 5（RAW 高光重建、机型曝光与色彩降噪）",
@@ -457,6 +459,9 @@
       "virtualCopy": "虚拟副本"
     },
     "toasts": {
+      "autoBatchPending": "有 {{total}} 张照片的自动调整结果待确认，继续时会跳过已保存的照片。",
+      "autoBatchProgress": "自动调整 · 已保存 {{saved}}/{{total}} · 失败 {{failed}} · 待处理 {{remaining}}",
+      "autoBatchStopping": "完成当前照片后停止",
       "couldNotShowExplorer": "无法在文件资源管理器中显示文件：{{err}}",
       "couldNotShowFolder": "无法显示文件夹：{{err}}",
       "failedAddToAlbum": "添加到相册失败：{{err}}",

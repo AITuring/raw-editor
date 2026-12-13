@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import i18n from '../i18n';
 import { invoke } from '@tauri-apps/api/core';
 import { useUIStore } from '../store/useUIStore';
 import { message } from '../components/ui/messageApi';
@@ -140,6 +141,8 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
           if (!isCurrentLoad()) return;
 
           pendingProfileReload.current = null;
+          if (loadImageResult.dcp_warning)
+            message.warning(i18n.t('adjustments.basic.dcpWarning', { error: loadImageResult.dcp_warning }), 10);
           const { width, height } = loadImageResult;
           if (!isProfileReload) {
             const loaded = normalizeCropToSourcePixels(

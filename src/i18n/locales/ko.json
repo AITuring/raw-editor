@@ -17,6 +17,7 @@
       "dcpLook": "색상 스타일 추가",
       "dcpRendering": "DCP 렌더링",
       "dcpStyle": "스타일 및 톤 곡선",
+      "dcpWarning": "내장 프로필로 미리 봅니다. 내보내기 전에 DCP를 수정하거나 선택 해제하세요. {{error}}",
       "evShift": "EV 시프트",
       "exposure": "노출",
       "highlights": "하이라이트",
@@ -103,6 +104,7 @@
       "processVersionV19": "버전 19 (입자감 조절 및 가장자리 보호)",
       "processVersionV2": "버전 2 (2026 Bradford / Rec.2020)",
       "processVersionV20": "버전 20 (고감도 AI 노이즈 제거, 실험용)",
+      "processVersionV21": "버전 21 (노출 및 화이트 밸런스)",
       "processVersionV3": "버전 3 (RAW 하이라이트 완만하게 압축)",
       "processVersionV4": "버전 4 (RAW 기본 노출 및 톤 곡선)",
       "processVersionV5": "버전 5 (RAW 하이라이트 복원, 기종별 노출 및 색상 노이즈 감소)",
@@ -457,6 +459,9 @@
       "virtualCopy": "가상 복사본"
     },
     "toasts": {
+      "autoBatchPending": "사진 {{total}}장의 자동 조정 결과를 확인해야 합니다. 저장된 사진은 건너뜁니다.",
+      "autoBatchProgress": "자동 조정 · 저장 {{saved}}/{{total}} · 실패 {{failed}} · 대기 {{remaining}}",
+      "autoBatchStopping": "현재 사진 처리 후 중지합니다",
       "couldNotShowExplorer": "탐색기에서 파일을 표시할 수 없습니다: {{err}}",
       "couldNotShowFolder": "폴더를 표시할 수 없습니다: {{err}}",
       "failedAddToAlbum": "앨범에 추가하지 못했습니다: {{err}}",

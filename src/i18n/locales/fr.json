@@ -17,6 +17,7 @@
       "dcpLook": "Ajouter le rendu couleur",
       "dcpRendering": "Rendu DCP",
       "dcpStyle": "Rendu et courbe tonale",
+      "dcpWarning": "Aperçu avec le profil intégré. Corrigez ou désélectionnez le DCP avant l’exportation. {{error}}",
       "evShift": "Décalage EV",
       "exposure": "Exposition",
       "highlights": "Hautes lumières",
@@ -103,6 +104,7 @@
       "processVersionV19": "Version 19 (contrôle du grain et préservation des contours)",
       "processVersionV2": "Version 2 (2026 Bradford / Rec.2020)",
       "processVersionV20": "Version 20 (débruitage par IA à haute sensibilité ISO, expérimental)",
+      "processVersionV21": "Version 21 (exposition et balance des blancs)",
       "processVersionV3": "Version 3 (transition douce des hautes lumières RAW)",
       "processVersionV4": "Version 4 (exposition de base et courbe des tons RAW)",
       "processVersionV5": "Version 5 (hautes lumières RAW, exposition par appareil et bruit de couleur)",
@@ -473,6 +475,9 @@
       "virtualCopy": "Copie virtuelle"
     },
     "toasts": {
+      "autoBatchPending": "Réglage auto à vérifier pour {{total}} photos. Les photos enregistrées seront ignorées.",
+      "autoBatchProgress": "Réglage auto · Enregistrés {{saved}}/{{total}} · Échecs {{failed}} · En attente {{remaining}}",
+      "autoBatchStopping": "Arrêt après cette photo",
       "couldNotShowExplorer": "Impossible d'afficher le fichier dans l'explorateur : {{err}}",
       "couldNotShowFolder": "Impossible d'afficher le dossier : {{err}}",
       "failedAddToAlbum": "Échec de l'ajout à l'album : {{err}}",

@@ -140,7 +140,7 @@ fn nondefault_sensor_decode_counts_as_an_edit_even_with_agx_override() {
         assert!(!is_image_edited(&edits, false, None));
     }
     assert!(!is_image_edited(
-        &serde_json::json!({"processVersion":19}),
+        &serde_json::json!({"processVersion":21}),
         true,
         Some(1)
     ));

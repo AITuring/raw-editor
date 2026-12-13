@@ -17,6 +17,7 @@
       "dcpLook": "カラールックを追加",
       "dcpRendering": "DCP 現像",
       "dcpStyle": "ルックとトーンカーブ",
+      "dcpWarning": "内蔵プロファイルでプレビューしています。書き出す前に DCP を修復するか選択を解除してください。 {{error}}",
       "evShift": "露出補正",
       "exposure": "露光量",
       "highlights": "ハイライト",
@@ -103,6 +104,7 @@
       "processVersionV19": "バージョン 19（粒状感の調整とエッジの保護）",
       "processVersionV2": "バージョン 2 (2026 Bradford / Rec.2020)",
       "processVersionV20": "バージョン 20（高感度 AI ノイズ除去・試験版）",
+      "processVersionV21": "バージョン 21（露出とホワイトバランス）",
       "processVersionV3": "バージョン 3（RAW ハイライトの滑らかな圧縮）",
       "processVersionV4": "バージョン 4（RAW 基準露光量とトーンカーブ）",
       "processVersionV5": "バージョン 5（RAW ハイライト復元、機種別露光とカラーノイズ低減）",
@@ -457,6 +459,9 @@
       "virtualCopy": "仮想コピー"
     },
     "toasts": {
+      "autoBatchPending": "{{total}} 枚の自動補正結果を確認します。保存済みの写真はスキップします。",
+      "autoBatchProgress": "自動補正 · 保存済み {{saved}}/{{total}} · 失敗 {{failed}} · 未処理 {{remaining}}",
+      "autoBatchStopping": "現在の写真の処理後に停止します",
       "couldNotShowExplorer": "エクスプローラーでファイルを表示できませんでした: {{err}}",
       "couldNotShowFolder": "フォルダを表示できませんでした: {{err}}",
       "failedAddToAlbum": "アルバムへの追加に失敗しました: {{err}}",

@@ -17,6 +17,7 @@
       "dcpLook": "Farblook hinzufügen",
       "dcpRendering": "DCP-Wiedergabe",
       "dcpStyle": "Look und Tonkurve",
+      "dcpWarning": "Vorschau mit integriertem Profil. DCP vor dem Export reparieren oder abwählen. {{error}}",
       "evShift": "EV-Korrektur",
       "exposure": "Belichtung",
       "highlights": "Lichter",
@@ -103,6 +104,7 @@
       "processVersionV19": "Version 19 (Kornreduzierung und Kantenschutz)",
       "processVersionV2": "Version 2 (2026 Bradford / Rec.2020)",
       "processVersionV20": "Version 20 (KI-Rauschreduzierung bei hohen ISO-Werten, experimentell)",
+      "processVersionV21": "Version 21 (Belichtung und Weißabgleich)",
       "processVersionV3": "Version 3 (RAW-Lichter mit weichem Übergang)",
       "processVersionV4": "Version 4 (RAW-Basisbelichtung und Tonwertkurve)",
       "processVersionV5": "Version 5 (RAW-Lichter, Kamerabelichtung und Farbrauschreduzierung)",
@@ -457,6 +459,9 @@
       "virtualCopy": "Virtuelle Kopie"
     },
     "toasts": {
+      "autoBatchPending": "Auto-Korrektur für {{total}} Fotos prüfen. Gespeicherte Fotos werden übersprungen.",
+      "autoBatchProgress": "Auto-Korrektur · Gespeichert {{saved}}/{{total}} · Fehler {{failed}} · Offen {{remaining}}",
+      "autoBatchStopping": "Stopp nach diesem Foto",
       "couldNotShowExplorer": "Datei konnte nicht im Explorer angezeigt werden: {{err}}",
       "couldNotShowFolder": "Ordner konnte nicht angezeigt werden: {{err}}",
       "failedAddToAlbum": "Fehler beim Hinzufügen zum Album: {{err}}",

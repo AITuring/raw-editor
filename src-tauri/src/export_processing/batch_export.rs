@@ -248,10 +248,11 @@ pub(super) async fn export_images_impl(
                             if let Some(adj) = active_adjustments {
                                 adj.clone()
                             } else {
-                                crate::exif_processing::load_sidecar(&sidecar_path).adjustments
+                                crate::exif_processing::load_sidecar_checked(&sidecar_path)?
+                                    .adjustments
                             }
                         } else {
-                            crate::exif_processing::load_sidecar(&sidecar_path).adjustments
+                            crate::exif_processing::load_sidecar_checked(&sidecar_path)?.adjustments
                         }
                     }
                     ExportAdjustmentsMode::GlobalOverride(adj) => adj.clone(),

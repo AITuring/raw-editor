@@ -17,6 +17,7 @@
       "dcpLook": "Add color look",
       "dcpRendering": "DCP rendering",
       "dcpStyle": "Full look and tone curve",
+      "dcpWarning": "Preview uses the built-in profile. Fix or deselect the DCP before exporting. {{error}}",
       "evShift": "EV Shift",
       "exposure": "Exposure",
       "highlights": "Highlights",
@@ -103,6 +104,7 @@
       "processVersionV19": "Version 19 (grain control and edge preservation)",
       "processVersionV2": "Version 2 (2026 Bradford / Rec.2020)",
       "processVersionV20": "Version 20 (high ISO AI denoising, experimental)",
+      "processVersionV21": "Version 21 (exposure and white balance)",
       "processVersionV3": "Version 3 (RAW highlight roll-off)",
       "processVersionV4": "Version 4 (RAW base exposure and tone curve)",
       "processVersionV5": "Version 5 (RAW highlight recovery, camera exposure and color NR)",
@@ -457,6 +459,9 @@
       "virtualCopy": "Virtual Copy"
     },
     "toasts": {
+      "autoBatchPending": "Check auto adjustment for {{total}} photos. Saved photos will be skipped.",
+      "autoBatchProgress": "Auto adjust · Saved {{saved}}/{{total}} · Failed {{failed}} · Pending {{remaining}}",
+      "autoBatchStopping": "Stopping after this photo",
       "couldNotShowExplorer": "Could not show file in explorer: {{err}}",
       "couldNotShowFolder": "Could not show folder: {{err}}",
       "failedAddToAlbum": "Failed to add to album: {{err}}",

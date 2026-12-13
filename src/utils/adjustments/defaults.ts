@@ -230,7 +230,7 @@ export const INITIAL_ADJUSTMENTS: Adjustments = {
   toneMapper: 'basic',
   blackAndWhite: false,
   // Keep in sync with the native DEFAULT_PROCESS_VERSION. V20 is opt-in.
-  processVersion: 19,
+  processVersion: 21,
   dcpStyle: 'calibration',
   hdrMode: false,
   hdrSdrPreview: false,

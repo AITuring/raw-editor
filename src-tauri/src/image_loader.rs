@@ -22,6 +22,7 @@ pub struct LoadImageResult {
     pub exif: HashMap<String, String>,
     pub is_raw: bool,
     pub dcp_profile_path: Option<String>,
+    pub dcp_warning: Option<String>,
     pub sensor_processing: u32,
     pub dcp_style: DcpStyle,
     pub raw_defaults: Option<RawDefaults>,
@@ -125,6 +126,21 @@ impl RawDecode {
         decode
     }
 
+    fn preview_decode(&self, settings: &AppSettings) -> (Self, Option<String>) {
+        if self.defaults.is_some() {
+            let selected =
+                source_decode::settings_with_raw_profile(settings, self.profile.as_deref());
+            if let Err(err) = source_decode::selected_dcp(&selected) {
+                // Never cache fallback pixels under the requested profile or reuse them in exports.
+                let mut fallback = self.clone();
+                fallback.profile = Some(String::new());
+                fallback.profile_revision = None;
+                return (fallback, Some(err.to_string()));
+            }
+        }
+        (self.clone(), None)
+    }
+
     fn cache_key(&self, source: &str) -> String {
         let mut key = decoded_cache_key(source, self.profile.as_deref());
         if self.version != 0 {
@@ -223,7 +239,8 @@ pub async fn load_image(
     let decode_edits = raw_profile_override
         .as_ref()
         .unwrap_or(&metadata.adjustments);
-    let decode = RawDecode::for_cache(is_raw, decode_edits, &app_settings);
+    let requested = RawDecode::for_cache(is_raw, decode_edits, &app_settings);
+    let (decode, dcp_warning) = requested.preview_decode(&app_settings);
     let cache_key = decode.cache_key(&source_path_str);
 
     let path_clone = source_path_str.clone();
@@ -335,7 +352,8 @@ pub async fn load_image(
         metadata,
         exif: exif_data,
         is_raw,
-        dcp_profile_path: decode.profile,
+        dcp_profile_path: requested.profile,
+        dcp_warning,
         sensor_processing: decode.version,
         dcp_style: decode.style,
         raw_defaults: decode.defaults,
@@ -484,7 +502,8 @@ pub fn prefetch_neighbor_images(
         return;
     }
 
-    tokio::task::spawn_blocking(move || {
+    // A synchronous IPC command can run on the WebView thread, outside Tokio.
+    tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;
 
         for (source_path_str, sidecar_path) in unique_sources {
@@ -599,11 +618,13 @@ mod raw_profile_tests {
 
     #[test]
     fn raw_cache_separates_sensor_and_legacy_decodes() {
+        assert_eq!(
+            RawDecode::from_edits(true, &json!({"processVersion":21})),
+            RawDecode::from_edits(true, &json!({"processVersion":19}))
+        );
         let mut keys = std::collections::HashSet::new();
         for profile in [None, Some(""), Some("camera.dcp")] {
-            for version in
-                std::iter::once(2).chain(5..=crate::image_processing::MAX_PROCESS_VERSION)
-            {
+            for version in std::iter::once(2).chain(5..=20) {
                 let edits = json!({"processVersion": version, "dcpProfilePath": profile});
                 let decode = RawDecode::from_edits(true, &edits);
                 assert!(keys.insert(decode.cache_key("sample.NEF")));

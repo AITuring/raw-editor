@@ -19,6 +19,9 @@ reports = runpy.run_path(str(HERE / 'four-camera-report.py'))
 color = runpy.run_path(str(HERE / 'color-difference.py'))
 # Pin archived empty recipes to their build. Explicit process versions take precedence.
 ARCHIVED_DEFAULTS = {
+    'fc496413406a2b1aa89d6ffb6cce99c3791514e58606909332d9884c2615615f': 19,
+    '79629b5641b26cf5aedc680a0fdba9120be9af15e8a0d218a287d005622f05f2': 19,
+    'fac20da44a4743372f9d051b129ebf16f8e767add0aa3ef63685edcec142636e': 19,
     'c5939f22c368ef4639990278a40f2b06aaeb359e40164fe9d494f19ad4afc675': 19,
     'c9a82533ba59f36b30077d1c12b94293e264954931997ed798236acea17b2691': 18,
     '699ec1539505534372a1e360935eb0893943453c189ab4dc6633b0951dd79d87': 17,
@@ -605,15 +608,15 @@ def process_versions(versions):
     for folder in versions:
         run = json.loads((folder / 'run.json').read_text())
         opts = run['settings']
-        # V20 is opt-in. A new binary still uses V19 for an empty recipe.
-        process.append(opts.get('processVersion', ARCHIVED_DEFAULTS.get(run['binarySha256'], 19)))
+        # V21 updates editing units and retains the V19 sensor pipeline.
+        process.append(opts.get('processVersion', ARCHIVED_DEFAULTS.get(run['binarySha256'], 21)))
         if (run['depth'] != 16 or run['space'] != 'srgb'
                 or opts.get('toneMapper', 'basic') != 'basic' or opts.get('cameraProfile', 'standard') != 'standard'
                 or set(opts) - {'processVersion', 'toneMapper', 'cameraProfile'}):
             raise ValueError('Expected a default sRGB Basic run: ' + str(folder))
     if (len(process) != 2 or not all(type(v) is int for v in process)
-            or process[0] not in range(5, 20) or process[1] != process[0]+1):
-        raise ValueError(f'Expected sequential process versions between V5 and V20 runs, got {process}')
+            or process[0] not in range(5, 21) or process[1] != process[0]+1):
+        raise ValueError(f'Expected sequential process versions between V5 and V21 runs, got {process}')
     return process
 
 
