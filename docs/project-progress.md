@@ -1,6 +1,8 @@
 # RAW Editor 项目进度与任务总览（`v1` 主线）
 
-更新日期 2026-12-13。当前工作区的四机型显影可测试，开发版新照片默认使用 [V26 多尺度方向自适应降噪](../tests/acceptance/four-camera-v26.md)，校准面板可切回 [V21](../tests/acceptance/four-camera-v21.md)。V21 构建的图库自动调整通过 50 张 RAW 桌面取消与重启恢复测试。[批处理实测](../tests/acceptance/batch-delivery.md)中，已有图库全选 50 张，底栏同步用时 357 毫秒，50 张 JPEG 全部解码通过。[全分辨率导出](../tests/acceptance/export-recovery.md)已验证强制退出恢复、取消和两张失败照片分别重试。[高感 RAW 与异常恢复](../tests/acceptance/high-iso-export.md)已在独立测试卷验证空间耗尽暂停、重挂及备用计划恢复。按原先 18 项显影需求复核，13 项已有实现，5 项仍有缺口。桌面端 4 条端到端流程尚无完整通过记录。详见[完成度、证据与接下来的验收计划](raw-development-plan.md)。
+更新日期 2026-12-13。当前工作区的四机型显影可测试，开发版新照片默认使用 [V26 多尺度方向自适应降噪](../tests/acceptance/four-camera-v26.md)，校准面板可切回 [V21](../tests/acceptance/four-camera-v21.md)。[V27 第七轮](../tests/acceptance/four-camera-v27-projection.md)已合入 `v1`，高感粗尺度纹理仍未达标，保留为实验选项。按原先 18 项显影需求复核，13 项已有实现，5 项仍有缺口。桌面端 4 条端到端流程尚无完整通过记录。详见[完成度、证据与接下来的验收计划](raw-development-plan.md)。
+
+[V26 全分辨率导出](../tests/acceptance/metal-detail.md)在 32 GiB Apple Silicon 上连续三轮各导出 50 张 JPEG，每轮 61.955–68.395 秒，峰值 RSS 低于 4 GiB，输出哈希均与基线一致。V21 构建已验证 50 张图库自动调整、取消与重启恢复。[底栏同步与交付](../tests/acceptance/batch-delivery.md)、[强制退出恢复](../tests/acceptance/export-recovery.md)和[测试卷写满与重挂](../tests/acceptance/high-iso-export.md)已有实测记录。带蒙版与小内存机器仍待复测。
 
 **本文件只做三件事：记录各模块当前真实状态、指明每类任务的唯一维护文件、守住跨阶段验收红线。** 书画多机位翻拍堆栈已在独立分支并行推进。
 
