@@ -226,6 +226,34 @@ where
     )
 }
 
+// mozjpeg translates all writer errors to JERR_FILE_WRITE, which can
+// unwind through the GPU locks. Keep the native cause and return it from
+// the very next Rust scanline callback (or finish for the final buffer).
+// A failed temporary is never published.
+struct JpegDestination<'a> {
+    file: &'a mut fs::File,
+    failure: &'a std::cell::OnceCell<String>,
+}
+
+impl Write for JpegDestination<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.failure.get().is_none()
+            && let Err(e) = self.file.write_all(bytes)
+        {
+            let _ = self.failure.set(format!("Cannot write JPEG: {e}"));
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        if self.failure.get().is_none()
+            && let Err(e) = self.file.flush()
+        {
+            let _ = self.failure.set(format!("Cannot flush JPEG: {e}"));
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn encode_streaming_jpeg_with_icc<F>(
     output: &mut fs::File,
     width: u32,
@@ -243,74 +271,89 @@ where
             "JPEG dimensions {width}x{height} exceed the format limit of 65535 pixels per axis"
         ));
     }
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
-        let mut compressor = MozjpegCompressor::new(MozjpegColorSpace::JCS_EXT_RGBA);
-        compressor.set_fastest_defaults();
-        compressor.set_size(width as usize, height as usize);
-        compressor.set_quality(f32::from(jpeg_quality.clamp(1, 100)));
-        compressor.set_chroma_sampling_pixel_sizes((1, 1), (1, 1));
-        compressor.set_optimize_coding(false);
+    let failure = std::cell::OnceCell::new();
+    let result =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
+            let mut compressor = MozjpegCompressor::new(MozjpegColorSpace::JCS_EXT_RGBA);
+            compressor.set_fastest_defaults();
+            compressor.set_size(width as usize, height as usize);
+            compressor.set_quality(f32::from(jpeg_quality.clamp(1, 100)));
+            compressor.set_chroma_sampling_pixel_sizes((1, 1), (1, 1));
+            compressor.set_optimize_coding(false);
 
-        let mut encoder = compressor
-            .start_compress(output)
-            .map_err(|error| format!("Failed to configure streaming JPEG encoder: {error}"))?;
-        const ICC_MARKER_OVERHEAD: usize = 14;
-        const MAX_MARKER_PAYLOAD: usize = 65_533;
-        if let Some(icc_profile) = icc_profile {
-            // mozjpeg 0.10.13 numbers helper-generated ICC chunks from zero, while
-            // the JPEG ICC convention and image decoders require one-based indices.
-            let icc_chunk_size = MAX_MARKER_PAYLOAD - ICC_MARKER_OVERHEAD;
-            let icc_chunk_count = icc_profile.len().div_ceil(icc_chunk_size);
-            let icc_chunk_count = u8::try_from(icc_chunk_count)
-                .map_err(|_| "Bundled ICC profile requires too many JPEG markers".to_string())?;
-            for (chunk_index, chunk) in icc_profile.chunks(icc_chunk_size).enumerate() {
-                let mut marker = Vec::with_capacity(ICC_MARKER_OVERHEAD + chunk.len());
-                marker.extend_from_slice(b"ICC_PROFILE\0");
-                marker.push(
-                    u8::try_from(chunk_index + 1)
-                        .map_err(|_| "Bundled ICC profile chunk index overflow".to_string())?,
-                );
-                marker.push(icc_chunk_count);
-                marker.extend_from_slice(chunk);
-                encoder.write_marker(MozjpegMarker::APP(2), &marker);
+            let mut encoder = compressor
+                .start_compress(JpegDestination {
+                    file: output,
+                    failure: &failure,
+                })
+                .map_err(|error| format!("Failed to configure streaming JPEG encoder: {error}"))?;
+            const ICC_MARKER_OVERHEAD: usize = 14;
+            const MAX_MARKER_PAYLOAD: usize = 65_533;
+            if let Some(icc_profile) = icc_profile {
+                // mozjpeg 0.10.13 numbers helper-generated ICC chunks from zero, while
+                // the JPEG ICC convention and image decoders require one-based indices.
+                let icc_chunk_size = MAX_MARKER_PAYLOAD - ICC_MARKER_OVERHEAD;
+                let icc_chunk_count = icc_profile.len().div_ceil(icc_chunk_size);
+                let icc_chunk_count = u8::try_from(icc_chunk_count).map_err(|_| {
+                    "Bundled ICC profile requires too many JPEG markers".to_string()
+                })?;
+                for (chunk_index, chunk) in icc_profile.chunks(icc_chunk_size).enumerate() {
+                    let mut marker = Vec::with_capacity(ICC_MARKER_OVERHEAD + chunk.len());
+                    marker.extend_from_slice(b"ICC_PROFILE\0");
+                    marker.push(
+                        u8::try_from(chunk_index + 1)
+                            .map_err(|_| "Bundled ICC profile chunk index overflow".to_string())?,
+                    );
+                    marker.push(icc_chunk_count);
+                    marker.extend_from_slice(chunk);
+                    encoder.write_marker(MozjpegMarker::APP(2), &marker);
+                }
             }
-        }
-        if let Some(tiff_payload) = export_exif {
-            const EXIF_HEADER: &[u8] = b"Exif\0\0";
-            if tiff_payload.len() > MAX_MARKER_PAYLOAD - EXIF_HEADER.len() {
+            if let Some(tiff_payload) = export_exif {
+                const EXIF_HEADER: &[u8] = b"Exif\0\0";
+                if tiff_payload.len() > MAX_MARKER_PAYLOAD - EXIF_HEADER.len() {
+                    return Err(format!(
+                        "Encoded EXIF metadata exceeds the JPEG APP1 limit ({} bytes)",
+                        tiff_payload.len()
+                    ));
+                }
+                let mut marker = Vec::with_capacity(EXIF_HEADER.len() + tiff_payload.len());
+                marker.extend_from_slice(EXIF_HEADER);
+                marker.extend_from_slice(tiff_payload);
+                encoder.write_marker(MozjpegMarker::APP(1), &marker);
+            }
+            let mut written_rows = 0_u32;
+            {
+                let mut sink = |rgba_row: &[u8]| -> Result<(), String> {
+                    validate_streamed_rgba_row(rgba_row, width, height, written_rows)?;
+                    encoder.write_scanlines(rgba_row).map_err(|error| {
+                        format!("Failed to stream JPEG row {written_rows}: {error}")
+                    })?;
+                    if let Some(error) = failure.get() {
+                        return Err(error.clone());
+                    }
+                    written_rows += 1;
+                    Ok(())
+                };
+                render_rows(&mut sink)?;
+            }
+            if written_rows != height {
                 return Err(format!(
-                    "Encoded EXIF metadata exceeds the JPEG APP1 limit ({} bytes)",
-                    tiff_payload.len()
+                    "Streaming JPEG received {written_rows} rows; expected {height}"
                 ));
             }
-            let mut marker = Vec::with_capacity(EXIF_HEADER.len() + tiff_payload.len());
-            marker.extend_from_slice(EXIF_HEADER);
-            marker.extend_from_slice(tiff_payload);
-            encoder.write_marker(MozjpegMarker::APP(1), &marker);
-        }
-        let mut written_rows = 0_u32;
-        {
-            let mut sink = |rgba_row: &[u8]| -> Result<(), String> {
-                validate_streamed_rgba_row(rgba_row, width, height, written_rows)?;
-                encoder.write_scanlines(rgba_row).map_err(|error| {
-                    format!("Failed to stream JPEG row {written_rows}: {error}")
-                })?;
-                written_rows += 1;
-                Ok(())
-            };
-            render_rows(&mut sink)?;
-        }
-        if written_rows != height {
-            return Err(format!(
-                "Streaming JPEG received {written_rows} rows; expected {height}"
-            ));
-        }
-        encoder
-            .finish()
-            .map(|_| ())
-            .map_err(|error| format!("Failed to finish streaming JPEG: {error}"))
-    }))
-    .map_err(|_| "Streaming JPEG encoder aborted while processing the image".to_string())?
+            encoder
+                .finish()
+                .map(|_| ())
+                .map_err(|error| format!("Failed to finish streaming JPEG: {error}"))
+        }))
+        .unwrap_or_else(|_| {
+            Err("Streaming JPEG encoder aborted while processing the image".to_string())
+        });
+    match failure.into_inner() {
+        Some(error) => Err(error),
+        None => result,
+    }
 }
 
 pub(super) fn encode_streaming_png<F>(

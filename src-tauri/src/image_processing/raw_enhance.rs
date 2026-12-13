@@ -7,6 +7,7 @@ use image::Rgb32FImage;
 use rayon::prelude::*;
 
 mod adaptive;
+mod bands;
 mod fringe;
 mod grain;
 mod multiscale;
@@ -82,63 +83,24 @@ fn enhance_buffer(
         return;
     }
 
-    if sensor_iso.is_some_and(|iso| iso <= 400) {
-        enhance_low_iso(buffer, color_nr_inv_sigma, sharpening_amount, version);
+    if let Some(iso) = sensor_iso {
+        if iso <= 400 {
+            enhance_low_iso(buffer, color_nr_inv_sigma, sharpening_amount, version);
+        } else {
+            bands::enhance(
+                buffer,
+                color_nr_inv_sigma,
+                sharpening_amount,
+                iso,
+                version,
+                128,
+            );
+        }
         return;
     }
     let mut ycbcr_buffer = vec![0.0f32; w * h * 3];
     fill_guide(&mut ycbcr_buffer, buffer.as_raw());
-
-    if let Some(iso) = sensor_iso {
-        if color_nr_inv_sigma > 0.0 {
-            let noise = ((iso.max(400) as f32 / 400.0).log2() / 4.0).clamp(0.0, 1.0);
-            let strength = (color_nr_inv_sigma * 2.0).min(1.0);
-            let sigma = (0.009 + 0.027 * noise) * (0.5 + color_nr_inv_sigma);
-            filter_sensor_chroma::<true>(
-                buffer.as_mut(),
-                w,
-                0,
-                &ycbcr_buffer,
-                strength,
-                sigma,
-                1,
-                version >= 14,
-            );
-            // At high ISO, demosaicing spreads chroma noise over several
-            // pixels. Filter this residual on a wider grid, reusing the
-            // original luma and the same allocation for the second pass.
-            if noise > 0.0 {
-                ycbcr_buffer
-                    .par_chunks_mut(3)
-                    .zip(buffer.as_raw().par_chunks(3))
-                    .for_each(|(dst, p)| {
-                        let (_, cb, cr) = rgb_to_yc_only(p[0], p[1], p[2]);
-                        dst[1] = cb;
-                        dst[2] = cr;
-                    });
-                filter_sensor_chroma::<true>(
-                    buffer.as_mut(),
-                    w,
-                    0,
-                    &ycbcr_buffer,
-                    strength * noise.sqrt(),
-                    sigma * 0.8,
-                    3,
-                    false,
-                );
-                if version >= 7 {
-                    // Widen only the coarse chroma affinity at high ISO.
-                    // Keep the two fine passes and the user's strength intact.
-                    let coarse_sigma = if version >= 13 && iso > 1600 {
-                        sigma * (1. + 0.09 * (noise * 4. - 2.).min(1.))
-                    } else {
-                        sigma
-                    };
-                    multiscale::reduce_color_noise(buffer, strength, noise, coarse_sigma);
-                }
-            }
-        }
-    } else if color_nr_inv_sigma > 0.0 {
+    if color_nr_inv_sigma > 0.0 {
         let base_inv_sigma = color_nr_inv_sigma;
         const OFFSETS: [isize; 3] = [-5, -1, 3];
         const OFFSET_SQUARES: [f32; 3] = [25.0, 1.0, 9.0];
@@ -222,24 +184,14 @@ fn enhance_buffer(
             });
     }
 
-    if version >= 6
-        && let Some(iso) = sensor_iso.filter(|&iso| iso > 400)
-    {
-        filter_sensor_luma(buffer, &mut ycbcr_buffer, sharpening_amount, iso, version);
-        if version >= 19 && iso > 1600 {
-            spatial::refine(buffer, &mut ycbcr_buffer, iso, sharpening_amount, version);
-            if version >= 23 {
-                adaptive::chroma(buffer, &mut ycbcr_buffer, iso, color_nr_inv_sigma);
-            }
-        }
-    } else if sharpening_amount > 0.0 {
+    if sharpening_amount > 0.0 {
         apply_gentle_detail_enhance(
             buffer.as_mut(),
             w,
             0,
             &ycbcr_buffer,
             sharpening_amount,
-            sensor_iso.is_some(),
+            false,
         );
     }
 }
@@ -261,43 +213,29 @@ fn enhance_low_iso(buffer: &mut Rgb32FImage, nr: f32, sharp: f32, version: u32) 
     if nr <= 0. && sharp <= 0. {
         return;
     }
-    const BAND: usize = 128;
-    const HALO: usize = 3;
-    let (w, h) = (buffer.width() as usize, buffer.height() as usize);
-    let row = w * 3;
-    let mut guide = vec![0.; row * h.min(BAND + 2 * HALO)];
-    let mut filled = 0;
-    for first in (0..h).step_by(BAND) {
-        let last = (first + BAND).min(h);
-        let start = first.saturating_sub(HALO);
-        let end = (last + HALO).min(h);
-        let guide = &mut guide[..(end - start) * row];
-        // The final strip may be smaller than the previous strip.
-        fill_guide(
-            &mut guide[(filled - start) * row..],
-            &buffer.as_raw()[filled * row..end * row],
-        );
-        let rows = &mut buffer.as_mut()[first * row..last * row];
-        if nr > 0. {
-            filter_sensor_chroma::<true>(
-                rows,
-                w,
-                first - start,
-                guide,
-                (nr * 2.).min(1.),
-                0.009 * (0.5 + nr),
-                1,
-                version >= 14,
-            );
-        }
-        if sharp > 0. {
-            apply_gentle_detail_enhance(rows, w, first - start, guide, sharp, true);
-        }
-        filled = end;
-        if last < h {
-            guide.copy_within((last - HALO - start) * row.., 0);
-        }
-    }
+    let w = buffer.width() as usize;
+    bands::Guide::new(buffer, 128).visit(
+        buffer,
+        3,
+        |dst, rgb, _| fill_guide(dst, rgb),
+        |rows, first, guide| {
+            if nr > 0. {
+                filter_sensor_chroma::<true>(
+                    rows,
+                    w,
+                    first,
+                    guide,
+                    (nr * 2.).min(1.),
+                    0.009 * (0.5 + nr),
+                    1,
+                    version >= 14,
+                );
+            }
+            if sharp > 0. {
+                apply_gentle_detail_enhance(rows, w, first, guide, sharp, true);
+            }
+        },
+    );
 }
 
 fn apply_gentle_detail_enhance(
@@ -429,14 +367,15 @@ fn supported_texture(src: &[f32], i: usize, row: usize, noise: f32, detail: f32)
 // A single detail gain replaces sharpening: attenuate residuals consistent
 // with noise, restore the original sharpener only on real structure.
 fn filter_sensor_luma(
-    buffer: &mut Rgb32FImage,
+    buffer: &mut [f32],
+    w: usize,
+    first: usize,
     src: &mut [f32],
     sharpening: f32,
     iso: u32,
     version: u32,
 ) {
-    let w = buffer.width() as usize;
-    let h = buffer.height() as usize;
+    let h = src.len() / (w * 3);
     let stops = (iso as f32 / 400.).log2();
     let strength = (stops / 3.).min(1.);
     let variance_scale = (iso as f32 / 6400.).min(2.);
@@ -474,6 +413,7 @@ fn filter_sensor_luma(
         .par_chunks_mut(3 * w)
         .enumerate()
         .for_each(|(y, row)| {
+            let y = first + y;
             for (x, p) in row.chunks_exact_mut(3).enumerate() {
                 let mut sum = 0.;
                 let mut squares = 0.;

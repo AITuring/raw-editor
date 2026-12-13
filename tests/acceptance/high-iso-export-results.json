@@ -1,0 +1,128 @@
+{
+  "highIso": {
+    "verified": 4,
+    "combinedSha256": "fb95e980545278971a14ef10b6db10390d45aec8d285afd2a84dc368f036e1bb",
+    "runs": [
+      {
+        "ms": 23944,
+        "maxRssBytes": 2907373568,
+        "cpu": 95.281,
+        "completionIntervalMs": {
+          "p50": 4530,
+          "p95": 9120,
+          "max": 9120
+        },
+        "version": "baseline"
+      },
+      {
+        "ms": 24247,
+        "maxRssBytes": 2660368384,
+        "cpu": 96.355,
+        "completionIntervalMs": {
+          "p50": 4680,
+          "p95": 9120,
+          "max": 9120
+        },
+        "workerCounts": {
+          "0": 4
+        },
+        "decodeAndPrepareMs": {
+          "p50": 3992,
+          "p95": 7757,
+          "max": 7757
+        },
+        "renderAndWriteMs": {
+          "p50": 692,
+          "p95": 1266,
+          "max": 1266
+        },
+        "perImageMs": {
+          "p50": 4684,
+          "p95": 9023,
+          "max": 9023
+        },
+        "version": "candidate"
+      }
+    ]
+  },
+  "fullBatch": {
+    "verified": 50,
+    "combinedSha256": "bc9b95564a560b33e6296cc70c6248de884c1ffec2f60a67697723d3d87db7c6",
+    "runs": [
+      {
+        "ms": 382541,
+        "maxRssBytes": 3612835840,
+        "cpu": 1179.639,
+        "completionIntervalMs": {
+          "p50": 6850,
+          "p95": 15810,
+          "max": 15980
+        },
+        "version": "baseline"
+      },
+      {
+        "ms": 163692,
+        "maxRssBytes": 3760832512,
+        "cpu": 574.742,
+        "completionIntervalMs": {
+          "p50": 2930,
+          "p95": 6770,
+          "max": 8810
+        },
+        "workerCounts": {
+          "0": 50
+        },
+        "decodeAndPrepareMs": {
+          "p50": 1890,
+          "p95": 5829,
+          "max": 7627
+        },
+        "renderAndWriteMs": {
+          "p50": 707,
+          "p95": 1174,
+          "max": 1284
+        },
+        "perImageMs": {
+          "p50": 2929,
+          "p95": 6650,
+          "max": 8801
+        },
+        "version": "candidate"
+      },
+      {
+        "ms": 256065,
+        "maxRssBytes": 3328180224,
+        "cpu": 779.903,
+        "completionIntervalMs": {
+          "p50": 4430,
+          "p95": 11060,
+          "max": 12860
+        },
+        "workerCounts": {
+          "0": 50
+        },
+        "decodeAndPrepareMs": {
+          "p50": 3636,
+          "p95": 10354,
+          "max": 12088
+        },
+        "renderAndWriteMs": {
+          "p50": 830,
+          "p95": 1553,
+          "max": 2624
+        },
+        "perImageMs": {
+          "p50": 4433,
+          "p95": 11058,
+          "max": 12852
+        },
+        "version": "candidate"
+      }
+    ]
+  },
+  "batchRunOrder": [
+    "candidate-1",
+    "baseline",
+    "candidate-2"
+  ]
+}

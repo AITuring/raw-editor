@@ -14,13 +14,13 @@ impl Profile {
     // Diagonal differences reject affine ramps; two-pixel offsets reduce
     // correlation introduced by interpolation. Reject texture-dominated bins.
     pub(super) fn estimate(src: &[f32], w: usize, scale: f32) -> Self {
-        let h = src.len() / (3 * w);
+        let h = src.len() / w;
         let step = w.max(h).div_ceil(384).max(3);
         let mut bands: [Vec<f32>; BANDS] = Default::default();
         for y in (0..h.saturating_sub(2)).step_by(step) {
             for x in (0..w.saturating_sub(2)).step_by(step) {
-                let i = 3 * (y * w + x);
-                let [a, b, c, d] = [i, i + 6, i + 6 * w, i + 6 * w + 6].map(|j| src[j]);
+                let i = y * w + x;
+                let [a, b, c, d] = [i, i + 2, i + 2 * w, i + 2 * w + 2].map(|j| src[j]);
                 let m = (a + b + c + d) * 0.25;
                 if !(0.002..0.256).contains(&m) || a.min(b).min(c).min(d) <= 0. {
                     continue;
@@ -61,7 +61,12 @@ impl Profile {
     }
 }
 
-pub(super) fn chroma(buffer: &mut Rgb32FImage, src: &mut [f32], iso: u32, amount: f32) {
+pub(super) fn chroma(
+    buffer: &mut Rgb32FImage,
+    guide: &mut super::bands::Guide,
+    iso: u32,
+    amount: f32,
+) {
     let w = buffer.width() as usize;
     let h = buffer.height() as usize;
     if amount <= 0. || iso <= 1600 || w < 13 || h < 13 {
@@ -69,13 +74,26 @@ pub(super) fn chroma(buffer: &mut Rgb32FImage, src: &mut [f32], iso: u32, amount
     }
     // Save the final luma guide and two difference channels. The chroma
     // estimate cannot feed back into detail detection or sharpening.
-    src.par_chunks_exact_mut(3)
-        .zip(buffer.as_raw().par_chunks_exact(3))
-        .for_each(|(d, p)| {
-            d[0] = rgb_to_yc_only(p[0], p[1], p[2]).0;
-            d[1] = p[0] - p[1];
-            d[2] = p[2] - p[1];
-        });
+    guide.visit(
+        buffer,
+        9,
+        |src, rgb, _| {
+            src.par_chunks_exact_mut(3 * w)
+                .zip(rgb.par_chunks_exact(3 * w))
+                .for_each(|(row, line)| {
+                    for (d, p) in row.chunks_exact_mut(3).zip(line.chunks_exact(3)) {
+                        d[0] = rgb_to_yc_only(p[0], p[1], p[2]).0;
+                        d[1] = p[0] - p[1];
+                        d[2] = p[2] - p[1];
+                    }
+                });
+        },
+        |rows, first, src| chroma_band(rows, first, src, w, iso, amount),
+    );
+}
+
+fn chroma_band(buffer: &mut [f32], first: usize, src: &[f32], w: usize, iso: u32, amount: f32) {
+    let h = src.len() / (3 * w);
     let scale = (iso as f32 / 6400.).min(2.);
     let strength = amount * (iso as f32 / 1600.).log2().min(1.);
     let row = 3 * w;
@@ -83,6 +101,7 @@ pub(super) fn chroma(buffer: &mut Rgb32FImage, src: &mut [f32], iso: u32, amount
         .par_chunks_exact_mut(row)
         .enumerate()
         .for_each(|(y, line)| {
+            let y = first + y;
             if y < 6 || y + 6 >= h {
                 return;
             }
@@ -161,6 +180,7 @@ mod tests {
                 .sum();
             p[0] = m + z * (power * 0.2_f32 * (0.000004 + m * 0.00085)).sqrt();
         }
+        let mut src: Vec<_> = src.chunks_exact(3).map(|p| p[0]).collect();
         let profile = Profile::estimate(&src, w, 0.2);
         let dark = profile.relative(0.012);
         let bright = profile.relative(0.048);
@@ -177,7 +197,7 @@ mod tests {
 
     fn filtered(input: &Rgb32FImage, iso: u32, amount: f32) -> Rgb32FImage {
         let mut copy = input.clone();
-        let mut scratch = vec![f32::NAN; input.as_raw().len()];
+        let mut scratch = super::super::bands::Guide::new(input, 32);
         chroma(&mut copy, &mut scratch, iso, amount);
         copy
     }

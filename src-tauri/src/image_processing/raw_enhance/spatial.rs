@@ -96,7 +96,8 @@ fn stroke_correction(
 
 pub(super) fn refine(
     buffer: &mut Rgb32FImage,
-    src: &mut [f32],
+    bands: &mut super::bands::Guide,
+    original: &[f32],
     iso: u32,
     sharpening: f32,
     version: u32,
@@ -105,33 +106,72 @@ pub(super) fn refine(
     if w <= 2 * RADIUS || h <= 2 * RADIUS || iso <= 1600 {
         return;
     }
-    let row = 3 * w;
     let weight = (iso as f32 / 1600.).log2().min(1.);
-    // Same post-network variance estimate as filter_sensor_luma.
+    // Estimate once for the whole frame, never separately for each strip.
     let variance_scale = (iso as f32 / 6400.).min(2.) * (1. - 0.24 * weight);
     let profile =
-        (version >= 23).then(|| super::adaptive::Profile::estimate(src, w, variance_scale));
+        (version >= 23).then(|| super::adaptive::Profile::estimate(original, w, variance_scale));
+    let row = 3 * w;
+    // Include the three extra rows needed for the border taper.
+    bands.visit(
+        buffer,
+        RADIUS + 3,
+        |src, rgb, offset| {
+            src.par_chunks_exact_mut(row)
+                .zip(rgb.par_chunks_exact(row))
+                .enumerate()
+                .for_each(|(y, (dst, line))| {
+                    for (x, (d, p)) in dst
+                        .chunks_exact_mut(3)
+                        .zip(line.chunks_exact(3))
+                        .enumerate()
+                    {
+                        d[0] = original[offset + y * w + x];
+                        d[1] = rgb_to_yc_only(p[0], p[1], p[2]).0;
+                    }
+                    for x in 1..w - 1 {
+                        let i = x * 3;
+                        dst[i + 2] = (dst[i - 2] + dst[i + 1] + dst[i + 4]) / 9.;
+                    }
+                });
+        },
+        |rows, first, src| {
+            refine_band(
+                rows,
+                w,
+                first,
+                src,
+                iso,
+                sharpening,
+                version,
+                profile.as_ref(),
+            )
+        },
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn refine_band(
+    buffer: &mut [f32],
+    w: usize,
+    first: usize,
+    src: &[f32],
+    iso: u32,
+    sharpening: f32,
+    version: u32,
+    profile: Option<&super::adaptive::Profile>,
+) {
+    let row = 3 * w;
+    let h = src.len() / row;
+    let weight = (iso as f32 / 1600.).log2().min(1.);
+    let variance_scale = (iso as f32 / 6400.).min(2.) * (1. - 0.24 * weight);
     let faint_weight = (iso as f32 / 3200.).log2().clamp(0., 1.);
     let gain = (sharpening / 0.35).clamp(0., 1.);
-
-    // Reuse the original Y and the two now disposable moment planes.
-    // The second pass sees a complete, immutable snapshot of the first.
-    src.par_chunks_exact_mut(row)
-        .zip(buffer.as_raw().par_chunks_exact(row))
-        .for_each(|(dst, line)| {
-            for (d, p) in dst.chunks_exact_mut(3).zip(line.chunks_exact(3)) {
-                d[1] = rgb_to_yc_only(p[0], p[1], p[2]).0;
-            }
-            for x in 1..w - 1 {
-                let i = x * 3;
-                dst[i + 2] = (dst[i - 3 + 1] + dst[i + 1] + dst[i + 3 + 1]) / 9.;
-            }
-        });
-
     buffer
         .par_chunks_exact_mut(row)
         .enumerate()
         .for_each(|(y, line)| {
+            let y = first + y;
             if y < RADIUS || y + RADIUS >= h {
                 return;
             }
@@ -243,7 +283,7 @@ pub(super) fn refine(
                     // already suppressed above isn't subtracted twice.
                     change -= 0.13 * flat * fine_gate * (fine + 0.35 * (mid + change));
                 }
-                if let Some(profile) = &profile {
+                if let Some(profile) = profile {
                     // Both the outer ring and surrounding gradients must carry
                     // signal. A noisy center alone must never trigger a boost.
                     let noise_ratio = profile.relative(mean);
@@ -497,14 +537,13 @@ mod tests {
         version: u32,
     ) -> Rgb32FImage {
         let mut output = input.clone();
-        let mut src = original.as_raw().clone();
-        for p in src.chunks_exact_mut(3) {
-            p[0] = rgb_to_yc_only(p[0], p[1], p[2]).0;
-            // The previous stage's two moments must never be read.
-            p[1] = f32::NAN;
-            p[2] = f32::NAN;
-        }
-        refine(&mut output, &mut src, iso, sharp, version);
+        let src: Vec<_> = original
+            .as_raw()
+            .chunks_exact(3)
+            .map(|p| rgb_to_yc_only(p[0], p[1], p[2]).0)
+            .collect();
+        let mut guide = super::super::bands::Guide::new(input, 32);
+        refine(&mut output, &mut guide, &src, iso, sharp, version);
         output
     }
 

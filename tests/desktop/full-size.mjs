@@ -4,13 +4,36 @@ import { listen } from '@tauri-apps/api/event';
 export async function testFullSize({ paths, fullSize, phase }, { report, waitFor, sleep }) {
   await listen('batch-export-progress', ({ payload }) => {
     if (phase === 'cancel' && payload.path && payload.current === 1) void invoke('cancel_export');
-    if (payload.path) void report('progress', { current: payload.current, total: payload.total });
+    if (payload.path)
+      void report('progress', {
+        current: payload.current,
+        total: payload.total,
+        worker: payload.worker,
+        decodeMs: payload.decodeMs,
+        elapsedMs: payload.elapsedMs,
+      });
   });
-  if (phase === 'resume') {
+  if (phase === 'offline') {
+    const [job] = await invoke('list_export_jobs');
+    const error = await invoke('resume_export_job', { id: job.id, index: null }).catch(String);
+    if (!error?.includes('Export directory was replaced')) throw Error('Wrong target accepted: ' + error);
+    await report('blocked', { error });
+    return;
+  }
+  if (phase === 'resume' || phase === 'restored') {
     const jobs = () => invoke('list_export_jobs');
     const click = async (selector) =>
       (await waitFor(() => document.querySelector(selector + ':not(:disabled)'))).click();
     const [job] = await jobs();
+    if (phase === 'restored') {
+      await report('restored', { completed: job.completed, failed: job.failed.length });
+      await click('[data-export-recovery]');
+      await click('[data-export-resume]');
+      await waitFor(() => !document.querySelector('[data-export-recovery]'), 240000);
+      if ((await jobs()).length) throw Error('job still listed');
+      await report('done', { ms: null });
+      return;
+    }
     if (job.completed !== 1 || job.total !== 4) throw Error(JSON.stringify(job));
     await report('offered', { completed: job.completed });
     await click('[data-export-recovery]');
@@ -60,6 +83,20 @@ export async function testFullSize({ paths, fullSize, phase }, { report, waitFor
       filenameTemplate: '{sequence}-{original_filename}',
     },
   });
+  if (phase === 'full-disk') {
+    const outcome = await exportTask.catch(String);
+    const [job] = await invoke('list_export_jobs');
+    if (
+      !outcome?.includes('Export paused') ||
+      job.completed !== 0 ||
+      !job.failed.length ||
+      job.failed.length > 2 ||
+      !job.failed.every((f) => f.error.includes('os error 28'))
+    )
+      throw Error(JSON.stringify({ outcome, job }));
+    await report('paused', { error: outcome, failed: job.failed.length });
+    return;
+  }
   if (phase === 'cancel') {
     const outcome = await exportTask.catch(String);
     if (outcome !== 'Export cancelled') throw Error(String(outcome));

@@ -14,6 +14,66 @@ use tauri::{AppHandle, Manager};
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
+// Do not recreate a mount point on the system drive after an external
+// volume disappears. Check the selected directory, not its mutable mtime.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub(super) struct Destination {
+    folder: PathBuf,
+    resolved: PathBuf,
+    created: Option<SystemTime>,
+    #[cfg(unix)]
+    inode: u64,
+}
+
+impl Destination {
+    pub fn capture(path: &Path) -> Result<Self, String> {
+        let unavailable =
+            |e: io::Error| format!("Export directory unavailable: {} ({e})", path.display());
+        let meta = fs::metadata(path).map_err(unavailable)?;
+        if !meta.is_dir() {
+            return Err(format!("Not an export directory: {}", path.display()));
+        }
+        Ok(Self {
+            folder: path.to_owned(),
+            resolved: path.canonicalize().map_err(unavailable)?,
+            created: meta.created().ok(),
+            #[cfg(unix)]
+            inode: std::os::unix::fs::MetadataExt::ino(&meta),
+        })
+    }
+    fn check(&self) -> Result<(), String> {
+        if Self::capture(&self.folder)? != *self {
+            return Err(format!(
+                "Export directory was replaced. Reconnect the original destination: {}",
+                self.folder.display()
+            ));
+        }
+        Ok(())
+    }
+}
+
+// Encoders return formatted errors across the streaming boundary. Recognise
+// the native error code even when the OS message itself is localised.
+pub(super) fn storage_exhausted(message: &str) -> bool {
+    #[cfg(unix)]
+    let codes = [libc::ENOSPC, libc::EDQUOT, libc::EFBIG];
+    #[cfg(windows)]
+    let codes = [39, 112, 1295];
+    #[cfg(not(any(unix, windows)))]
+    let codes: [i32; 0] = [];
+    codes
+        .iter()
+        .any(|code| message.contains(&format!("(os error {code})")))
+        || [
+            "no space left on device",
+            "disk quota exceeded",
+            "disk is full",
+            "file too large",
+        ]
+        .iter()
+        .any(|text| message.to_ascii_lowercase().contains(text))
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 struct Stamp {
     len: u64,
@@ -87,6 +147,8 @@ fn check_target(path: &Path, original: &Option<Stamp>) -> Result<(), String> {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Plan {
+    #[serde(default)]
+    pub destination: Option<Destination>,
     pub folder: String,
     pub settings: ExportSettings,
     pub format: String,
@@ -153,13 +215,22 @@ enum Receipt {
 }
 
 pub(super) struct Ticket {
+    destination: Option<Destination>,
     receipt: PathBuf,
     prefix: String,
     original: Option<Stamp>,
 }
 
 impl Ticket {
+    pub fn check_destination(&self) -> Result<(), String> {
+        if let Some(root) = &self.destination {
+            root.check()?;
+        }
+        Ok(())
+    }
+
     pub fn temporary(&self, output: &Path) -> Result<NamedTempFile, String> {
+        self.check_destination()?;
         let file = tempfile::Builder::new()
             .prefix(&self.prefix)
             .tempfile_in(output.parent().unwrap_or(Path::new(".")))
@@ -172,7 +243,8 @@ impl Ticket {
     }
 
     fn clear_interrupted_temp(&self, output: &Path) {
-        if let Some(parent) = output.parent()
+        if self.check_destination().is_ok()
+            && let Some(parent) = output.parent()
             && let Ok(data) = fs::read(self.receipt.with_extension("temp"))
             && let Ok(leaf) = serde_json::from_slice::<String>(&data)
             && let Some(suffix) = leaf.strip_prefix(&self.prefix)
@@ -184,8 +256,13 @@ impl Ticket {
     }
 
     pub fn publish(&self, temp: NamedTempFile, output: &Path) -> Result<(), String> {
+        self.check_destination()?;
+        temp.as_file()
+            .sync_data()
+            .map_err(|e| format!("Cannot flush {}: {e}", output.display()))?;
         let hash = digest(temp.path()).map_err(|e| e.to_string())?;
         save(&self.receipt, &Receipt::Ready(hash))?;
+        self.check_destination()?;
         check_target(output, &self.original)?;
         let result = if self.original.is_some() && output.exists() {
             temp.persist(output)
@@ -249,6 +326,7 @@ pub struct Summary {
 
 #[derive(Clone)]
 pub(super) struct Job {
+    destination: Option<Destination>,
     root: PathBuf,
     id: Uuid,
 }
@@ -264,6 +342,7 @@ fn jobs_dir(app: &AppHandle) -> Result<PathBuf, String> {
 impl Job {
     fn at(dir: PathBuf, id: Uuid) -> Self {
         Self {
+            destination: None,
             root: dir.join(id.to_string()),
             id,
         }
@@ -272,17 +351,39 @@ impl Job {
         self.root.join("plan.json")
     }
     pub fn create(app: &AppHandle, plan: &Plan) -> Result<Self, String> {
-        let job = Self::at(jobs_dir(app)?, Uuid::new_v4());
+        let mut job = Self::at(jobs_dir(app)?, Uuid::new_v4());
+        job.destination = plan.destination.clone();
         fs::create_dir_all(&job.root).map_err(|e| e.to_string())?;
-        save(&job.plan_path(), plan)?;
+        if let Err(e) = job.save_plan(plan) {
+            let _ = job.remove();
+            return Err(e);
+        }
         Ok(job)
     }
+    fn backup(&self) -> PathBuf {
+        self.root.join("plan.backup.json")
+    }
+    fn save_plan(&self, plan: &Plan) -> Result<(), String> {
+        // The immutable backup never shares a file with the primary.
+        save(&self.backup(), plan)?;
+        save(&self.plan_path(), plan)
+    }
     fn load(&self) -> Result<Plan, String> {
-        let file = fs::File::open(self.plan_path()).map_err(|e| e.to_string())?;
-        serde_json::from_reader(io::BufReader::new(file)).map_err(|e| e.to_string())
+        let read = |path: PathBuf| -> Result<Plan, String> {
+            let file = fs::File::open(path).map_err(|e| e.to_string())?;
+            serde_json::from_reader(io::BufReader::new(file)).map_err(|e| e.to_string())
+        };
+        read(self.plan_path()).or_else(|error| {
+            log::warn!(
+                "Cannot read export plan {}: {error}. Trying backup.",
+                self.id
+            );
+            read(self.backup()).map_err(|_| error)
+        })
     }
     pub fn ticket(&self, index: usize, item: &Item) -> Ticket {
         Ticket {
+            destination: self.destination.clone(),
             receipt: self.root.join(format!("{index}.json")),
             prefix: format!(".raw-editor-{}-{index}-", self.id),
             original: item.original.clone(),
@@ -314,7 +415,10 @@ impl Job {
         items: Vec<Item>,
         only: Option<usize>,
     ) -> Result<Vec<(usize, Item)>, String> {
-        if !self.plan_path().is_file() {
+        if let Some(root) = &self.destination {
+            root.check()?;
+        }
+        if !self.plan_path().is_file() && !self.backup().is_file() {
             return Err("Export record no longer exists".into());
         }
         let mut result = vec![];
@@ -368,7 +472,15 @@ pub async fn list_export_jobs(app: AppHandle) -> Result<Vec<Summary>, String> {
             let job = Job::at(dir.clone(), id);
             match job.load() {
                 Ok(plan) => {
-                    let summary = job.summary(&plan);
+                    let mut summary = job.summary(&plan);
+                    if plan
+                        .destination
+                        .as_ref()
+                        .is_some_and(|d| d.check().is_err())
+                    {
+                        // A different disk can contain identical file names.
+                        summary.completed = 0;
+                    }
                     if summary.completed < summary.total {
                         result.push(summary);
                     }
@@ -395,7 +507,9 @@ pub async fn discard_export_job(
         if active.is_some() {
             return Err("An export is already in progress".into());
         }
+        let mut job = job;
         let plan = job.load()?;
+        job.destination = plan.destination.clone();
         for (index, item) in plan.items.iter().enumerate() {
             job.ticket(index, item).clear_interrupted_temp(&item.output);
         }
@@ -413,9 +527,10 @@ pub async fn resume_export_job(
     index: Option<usize>,
 ) -> Result<(), String> {
     let job = Job::at(jobs_dir(&app)?, id);
-    let (job, plan) = tokio::task::spawn_blocking(move || job.load().map(|plan| (job, plan)))
+    let (mut job, plan) = tokio::task::spawn_blocking(move || job.load().map(|plan| (job, plan)))
         .await
         .map_err(|e| e.to_string())??;
+    job.destination = plan.destination.clone();
     let paths = plan.items.iter().map(|i| i.path.clone()).collect();
     let (tx, rx) = tokio::sync::oneshot::channel();
     export_images_impl(
@@ -510,5 +625,64 @@ mod tests {
         assert!(t.publish(temp, &item.output).is_err());
         assert_eq!(fs::read(&item.output).unwrap(), b"other");
         assert!(job.remaining(items, Some(1)).is_err());
+    }
+    #[test]
+    fn missing_or_replaced_directory_pauses_until_restored() {
+        let (dir, mut job, items) = fixture();
+        let folder = dir.path().join("volume");
+        let offline = dir.path().join("offline");
+        fs::create_dir(&folder).unwrap();
+        job.destination = Some(Destination::capture(&folder).unwrap());
+        let ticket = job.ticket(0, &items[0]);
+        fs::rename(&folder, &offline).unwrap();
+        assert!(ticket.check_destination().is_err());
+        fs::create_dir(&folder).unwrap();
+        assert!(ticket.check_destination().is_err());
+        fs::remove_dir(&folder).unwrap();
+        fs::rename(&offline, &folder).unwrap();
+        assert!(ticket.check_destination().is_ok());
+        assert_eq!(job.remaining(items, None).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn unreadable_primary_keeps_immutable_plan_and_completed_receipts() {
+        let (dir, job, items) = fixture();
+        let plan = Plan {
+            folder: dir.path().to_string_lossy().into_owned(),
+            destination: Some(Destination::capture(dir.path()).unwrap()),
+            items,
+            format: "jpg".into(),
+            decode: Decode::capture(&AppSettings::default()),
+            settings: serde_json::from_value(
+                serde_json::json!({"jpegQuality":91,"keepMetadata":true,"stripGps":true}),
+            )
+            .unwrap(),
+        };
+        job.save_plan(&plan).unwrap();
+        let t = job.ticket(1, &plan.items[1]);
+        let output = &plan.items[1].output;
+        let mut temp = t.temporary(output).unwrap();
+        temp.write_all(b"ok").unwrap();
+        t.publish(temp, output).unwrap();
+        fs::write(job.plan_path(), "{").unwrap();
+        assert_eq!(job.summary(&job.load().unwrap()).completed, 1);
+        fs::remove_file(job.plan_path()).unwrap();
+        assert_eq!(
+            job.remaining(job.load().unwrap().items, None)
+                .unwrap()
+                .len(),
+            3
+        );
+    }
+
+    #[test]
+    fn recognise_storage_exhaustion_without_treating_conflicts_as_full_disks() {
+        #[cfg(unix)]
+        assert!(storage_exhausted(&format!(
+            "encoder: {}",
+            io::Error::from_raw_os_error(libc::ENOSPC)
+        )));
+        assert!(storage_exhausted("flush failed: Disk quota exceeded"));
+        assert!(!storage_exhausted("Destination changed: file.jpg"));
     }
 }

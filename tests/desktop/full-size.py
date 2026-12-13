@@ -1,5 +1,7 @@
 """Run on macOS with the isolated desktop binary and test bundle from batch-delivery.md."""
 import argparse
+from contextlib import nullcontext
+from export_volume import ExportVolume
 import hashlib
 import json
 import os
@@ -21,14 +23,18 @@ def snapshot(out):
             for p in out.glob('*.jpg') if p.is_file()}
 
 
-def run(root, ui, options):
+def run(root, ui, options, disk):
     home = root / 'profile'
     home.mkdir()
-    out = root / '成片'
+    out = (disk.mount if disk else root) / '成片'
     out.mkdir()
+    if options.disk_full:
+        disk.fill()
     paths = []
     inputs = list(support['fixtures']())
     indices = [4, 9, 40, 42] if options.low_iso else [2, 3, 4, 10]
+    if options.high_iso:
+        indices = [8, 6, 10, 32]
     for index in (range(50) if options.all else indices):
         src = inputs[index]
         dest = root / f'RAW-{index}{src.suffix}'
@@ -47,7 +53,16 @@ def run(root, ui, options):
     blockers = [out / '3-RAW-4.jpg', out / '4-RAW-10.jpg']
     with ThreadingHTTPServer(('127.0.0.1',support['PORT']),handler) as server:
         threading.Thread(target=server.serve_forever,daemon=True).start()
-        for phase in (['interrupt','resume'] if options.recovery else ['cancel' if options.cancel else 'full-size']):
+        phases = ['full-size']
+        if options.recovery:
+            phases = ['interrupt','resume']
+        elif options.cancel:
+            phases = ['cancel']
+        elif options.disk_full:
+            phases = ['full-disk','restored']
+        elif options.disconnect:
+            phases = ['interrupt','offline','restored']
+        for phase in phases:
             case['phase'] = phase
             with subprocess.Popen([options.exe],env=env,cwd=support['ROOT']/'src-tauri') as app:
                 try:
@@ -65,6 +80,15 @@ def run(root, ui, options):
                             app.wait(timeout=20)
                             previous = snapshot(out)
                             assert list(previous) == ['1-RAW-2.jpg'], previous
+                            if options.disconnect:
+                                # Exercise the backup plan and put a different directory
+                                # at the exact same path while the real volume is offline.
+                                plans = list(home.rglob('export-jobs-v1/*/plan.json'))
+                                assert len(plans) == 1 and plans[0].with_name('plan.backup.json').exists()
+                                plans[0].write_text('{')
+                                disk.detach()
+                                out.mkdir()
+                                break
                             for path in blockers:
                                 path.mkdir()
                             # Later edits must not alter the ongoing export recipe.
@@ -73,6 +97,20 @@ def run(root, ui, options):
                                 obj['adjustments']['exposure'] = -3
                                 path.write_text(json.dumps(obj))
                             break
+                        if action == 'blocked':
+                            assert options.disconnect and not any(out.iterdir())
+                            app.terminate()
+                            app.wait(timeout=20)
+                            out.rmdir()
+                            disk.attach()
+                            assert snapshot(out) == previous
+                            break
+                        if action == 'paused':
+                            assert options.disk_full and not any(out.iterdir())
+                            disk.filler.unlink()
+                            break
+                        if action == 'restored':
+                            assert data['completed'] == len(previous)
                         if action in ('fix','retried','done'):
                             current = snapshot(out)
                             assert previous.items() <= current.items(), 'Completed image changed'
@@ -98,7 +136,7 @@ def run(root, ui, options):
     from PIL import Image
     files = sorted(out.iterdir())
     assert len(files)==(1 if options.cancel else len(paths)), files
-    assert not list(home.rglob('export-jobs-v1/*/plan.json'))
+    assert not list(home.rglob('export-jobs-v1/*/plan*.json'))
     for path in files:
         with Image.open(path) as im:
             im.load()
@@ -112,10 +150,14 @@ if __name__=='__main__':
     parser.add_argument('--exe', type=Path, default=support['EXE'])
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--recovery',action='store_true')
+    mode.add_argument('--disk-full',action='store_true')
+    mode.add_argument('--disconnect',action='store_true')
     mode.add_argument('--all',action='store_true')
+    mode.add_argument('--high-iso',action='store_true')
     mode.add_argument('--low-iso',action='store_true')
     mode.add_argument('--cancel',action='store_true')
     args=parser.parse_args()
     args.exe=args.exe.resolve()
     with TemporaryDirectory(prefix='export-full-') as tmp:
-        run(Path(tmp),args.ui,args)
+        with (ExportVolume() if args.disk_full or args.disconnect else nullcontext()) as disk:
+            run(Path(tmp),args.ui,args,disk)

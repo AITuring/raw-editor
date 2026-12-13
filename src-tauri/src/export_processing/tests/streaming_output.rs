@@ -423,3 +423,21 @@ fn workflow_export_embeds_the_selected_color_profile() {
         }
     }
 }
+
+#[test]
+fn jpeg_reports_the_underlying_write_error_even_on_the_last_buffer() {
+    let tmp = tempfile::NamedTempFile::new().unwrap();
+    let mut file = std::fs::File::open(tmp.path()).unwrap();
+    let error = super::super::streaming_encoders::encode_streaming_jpeg(
+        &mut file,
+        1,
+        1,
+        90,
+        false,
+        None,
+        |sink| sink(&[8, 9, 10, 255]),
+    )
+    .unwrap_err();
+    assert!(error.contains("Cannot write JPEG"), "{error}");
+    assert_eq!(file.metadata().unwrap().len(), 0);
+}

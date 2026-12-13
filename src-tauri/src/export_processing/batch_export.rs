@@ -24,8 +24,8 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use tauri::Emitter;
 use tauri::Manager;
 
@@ -327,6 +327,13 @@ pub(super) async fn export_images_impl(
             items.push(Item::new(image_path_str, output_path, &mode, tracked));
         }
         let plan = Plan {
+            destination: if tracked {
+                Some(super::recovery::Destination::capture(Path::new(
+                    &output_folder_or_file,
+                ))?)
+            } else {
+                None
+            },
             folder: output_folder_or_file,
             settings: export_settings,
             format: output_format,
@@ -362,20 +369,16 @@ pub(super) async fn export_images_impl(
     let _export_task = tokio::spawn(async move {
         let _task_guard = task_guard;
         let total_paths = items.len();
-        let semaphore = Arc::new(tokio::sync::Semaphore::new(num_threads));
+        // Keep each worker on one blocking thread for the batch. This
+        // reuses allocator arenas instead of moving large RAW allocations
+        // between unrelated Tokio threads on every photo.
+        let queue = Arc::new(std::sync::Mutex::new(items.into_iter()));
+        let paused = Arc::new(AtomicBool::new(false));
         let mut join_handles = Vec::new();
-        for (index, mut item) in items {
-            let ticket = job.as_ref().map(|j| j.ticket(index, &item));
-            let image_path_str = item.path.clone();
-            let (source_path, sidecar_path) = parse_virtual_path(&image_path_str);
-            let source_str = source_path.to_string_lossy().into_owned();
-            let output_path = item.output.clone();
-            let permit = semaphore.clone().acquire_owned().await.unwrap();
-            if cancellation_token.load(Ordering::SeqCst) {
-                drop(permit);
-                break;
-            }
-
+        for worker in 0..num_threads.min(total_paths) {
+            let queue = Arc::clone(&queue);
+            let paused = Arc::clone(&paused);
+            let job = job.clone();
             let app_handle_clone = app_handle.clone();
             let context_clone = Arc::clone(&context);
             let progress_counter_clone = Arc::clone(&progress_counter);
@@ -385,100 +388,132 @@ pub(super) async fn export_images_impl(
             let cancellation_token_clone = Arc::clone(&cancellation_token);
             let adjustments_mode = adjustments_mode.clone();
             let progress_event = task_events.progress;
-
             let handle = tokio::task::spawn_blocking(move || {
-                ensure_export_not_cancelled(&cancellation_token_clone)?;
-
-                let state = app_handle_clone.state::<AppState>();
-                let result: Result<(), String> = (|| {
-                    if ticket.is_some() {
-                        item.check()?;
+                let mut completed = Vec::new();
+                let mut memory = sysinfo::System::new();
+                while !cancellation_token_clone.load(Ordering::SeqCst)
+                    && !paused.load(Ordering::SeqCst)
+                {
+                    // Under sustained load retire surplus decoders at a file
+                    // boundary. Never restart or evict an in-flight image.
+                    if worker > 0 && contains_raw && !completed.is_empty() {
+                        memory.refresh_memory();
+                        let free_gb = memory.available_memory() as f64 / (1u64 << 30) as f64;
+                        if worker >= export_parallelism(total_paths, available_cores, free_gb, true)
+                        {
+                            log::info!(
+                                "Reducing batch concurrency with {free_gb:.1} GiB available"
+                            );
+                            break;
+                        }
                     }
-                    if export_settings.preserve_folders
-                        && let Some(dir) = output_path.parent()
-                        && !dir.as_os_str().is_empty()
-                    {
-                        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-                    }
-                    let source_path_str = source_str;
+                    let Some((index, mut item)) = queue.lock().unwrap().next() else {
+                        break;
+                    };
+                    let ticket = job.as_ref().map(|j| j.ticket(index, &item));
+                    let image_path_str = item.path.clone();
+                    let (source_path, sidecar_path) = parse_virtual_path(&image_path_str);
+                    let source_str = source_path.to_string_lossy().into_owned();
+                    let output_path = item.output.clone();
+                    let started = std::time::Instant::now();
+                    let mut decoded_ms = 0;
+                    let state = app_handle_clone.state::<AppState>();
+                    let render = || -> Result<(), String> {
+                        ensure_export_not_cancelled(&cancellation_token_clone)?;
+                        if let Some(ticket) = &ticket {
+                            ticket.check_destination()?;
+                            item.check()?;
+                        }
+                        if export_settings.preserve_folders
+                            && let Some(dir) = output_path.parent()
+                            && !dir.as_os_str().is_empty()
+                        {
+                            fs::create_dir_all(dir)
+                                .map_err(|e| format!("{}: {e}", dir.display()))?;
+                        }
+                        let source_path_str = source_str;
 
-                    let is_current_edit = adjustments_mode.is_active_edit(&image_path_str);
+                        let is_current_edit = adjustments_mode.is_active_edit(&image_path_str);
 
-                    let mut js_adjustments = if let Some(edits) = item.edits.take() {
-                        edits
-                    } else {
-                        match &adjustments_mode {
-                            ExportAdjustmentsMode::UseSidecars {
-                                active_adjustments, ..
-                            } => {
-                                if is_current_edit {
-                                    if let Some(adj) = active_adjustments {
-                                        adj.clone()
+                        let mut js_adjustments = if let Some(edits) = item.edits.take() {
+                            edits
+                        } else {
+                            match &adjustments_mode {
+                                ExportAdjustmentsMode::UseSidecars {
+                                    active_adjustments, ..
+                                } => {
+                                    if is_current_edit {
+                                        if let Some(adj) = active_adjustments {
+                                            adj.clone()
+                                        } else {
+                                            crate::exif_processing::load_sidecar_checked(
+                                                &sidecar_path,
+                                            )?
+                                            .adjustments
+                                        }
                                     } else {
                                         crate::exif_processing::load_sidecar_checked(&sidecar_path)?
                                             .adjustments
                                     }
-                                } else {
-                                    crate::exif_processing::load_sidecar_checked(&sidecar_path)?
-                                        .adjustments
                                 }
+                                ExportAdjustmentsMode::GlobalOverride(adj) => adj.clone(),
+                                ExportAdjustmentsMode::PerPathOverrides(overrides) => overrides
+                                    .get(&source_path_str)
+                                    .cloned()
+                                    .unwrap_or_else(|| serde_json::json!({})),
                             }
-                            ExportAdjustmentsMode::GlobalOverride(adj) => adj.clone(),
-                            ExportAdjustmentsMode::PerPathOverrides(overrides) => overrides
-                                .get(&source_path_str)
-                                .cloned()
-                                .unwrap_or_else(|| serde_json::json!({})),
-                        }
-                    };
+                        };
 
-                    hydrate_adjustments(&state, &mut js_adjustments);
-                    let is_raw = is_raw_file(&source_path_str);
-                    let extension = output_format.to_lowercase();
+                        hydrate_adjustments(&state, &mut js_adjustments);
+                        let is_raw = is_raw_file(&source_path_str);
+                        let extension = output_format.to_lowercase();
 
-                    if extension == "cube" {
-                        let cube_bytes = export_adjustments_as_lut(
-                            &js_adjustments,
-                            &source_path_str,
-                            &context_clone,
-                            &state,
-                            &app_handle_clone,
-                            &cancellation_token_clone,
-                        )?;
-                        ensure_export_not_cancelled(&cancellation_token_clone)?;
-                        #[cfg(target_os = "android")]
-                        {
-                            let file_name = output_path
-                                .file_name()
-                                .and_then(|name| name.to_str())
-                                .ok_or_else(|| "Missing Android LUT file name".to_string())?;
-                            crate::android_integration::save_file_bytes_to_android_downloads(
-                                file_name,
-                                "application/octet-stream",
-                                &cube_bytes,
+                        if extension == "cube" {
+                            let cube_bytes = export_adjustments_as_lut(
+                                &js_adjustments,
+                                &source_path_str,
+                                &context_clone,
+                                &state,
+                                &app_handle_clone,
+                                &cancellation_token_clone,
                             )?;
+                            ensure_export_not_cancelled(&cancellation_token_clone)?;
+                            #[cfg(target_os = "android")]
+                            {
+                                let file_name = output_path
+                                    .file_name()
+                                    .and_then(|name| name.to_str())
+                                    .ok_or_else(|| "Missing Android LUT file name".to_string())?;
+                                crate::android_integration::save_file_bytes_to_android_downloads(
+                                    file_name,
+                                    "application/octet-stream",
+                                    &cube_bytes,
+                                )?;
+                            }
+                            #[cfg(not(target_os = "android"))]
+                            fs::write(&output_path, cube_bytes).map_err(|e| e.to_string())?;
+                            ensure_export_not_cancelled(&cancellation_token_clone)?;
+                            return Ok(());
                         }
-                        #[cfg(not(target_os = "android"))]
-                        fs::write(&output_path, cube_bytes).map_err(|e| e.to_string())?;
-                        ensure_export_not_cancelled(&cancellation_token_clone)?;
-                        return Ok(());
-                    }
 
-                    let active_original_arc = if is_current_edit {
-                        let requested = RawDecode::for_cache(is_raw, &js_adjustments, &settings);
-                        state
-                            .original_image
-                            .lock()
-                            .unwrap()
-                            .as_ref()
-                            .filter(|loaded| {
-                                loaded.path == image_path_str && loaded.decode == requested
-                            })
-                            .map(|loaded| Arc::clone(&loaded.image))
-                    } else {
-                        None
-                    };
-                    let base_image: Cow<'_, DynamicImage> =
-                        if let Some(orig_data_arc) = active_original_arc.as_deref() {
+                        let active_original_arc = if is_current_edit {
+                            let requested =
+                                RawDecode::for_cache(is_raw, &js_adjustments, &settings);
+                            state
+                                .original_image
+                                .lock()
+                                .unwrap()
+                                .as_ref()
+                                .filter(|loaded| {
+                                    loaded.path == image_path_str && loaded.decode == requested
+                                })
+                                .map(|loaded| Arc::clone(&loaded.image))
+                        } else {
+                            None
+                        };
+                        let base_image: Cow<'_, DynamicImage> = if let Some(orig_data_arc) =
+                            active_original_arc.as_deref()
+                        {
                             composite_patches_on_image_cow(orig_data_arc, &js_adjustments)
                                 .map_err(|e| format!("Failed to composite AI patches: {}", e))?
                         } else {
@@ -511,110 +546,123 @@ pub(super) async fn export_images_impl(
                                 }
                             }
                         };
-                    ensure_export_not_cancelled(&cancellation_token_clone)?;
-
-                    let mut main_export_adjustments = Cow::Borrowed(&js_adjustments);
-                    if export_settings.export_masks
-                        && let Some(obj) = main_export_adjustments.to_mut().as_object_mut()
-                    {
-                        obj.insert("masks".to_string(), serde_json::json!([]));
-                    }
-
-                    if supports_streaming_export(&extension, &export_settings) {
-                        process_and_save_streaming_export(
-                            &source_path_str,
-                            &base_image,
-                            &main_export_adjustments,
-                            &output_path,
-                            &extension,
-                            &export_settings,
-                            &context_clone,
-                            &state,
-                            is_raw,
-                            &app_handle_clone,
-                            ticket.as_ref(),
-                            &cancellation_token_clone,
-                        )?;
-                    } else {
-                        let (final_image, gain_map) = process_image_for_export(
-                            &source_path_str,
-                            &base_image,
-                            &main_export_adjustments,
-                            &export_settings,
-                            &context_clone,
-                            &state,
-                            is_raw,
-                            &app_handle_clone,
-                            &cancellation_token_clone,
-                        )?;
                         ensure_export_not_cancelled(&cancellation_token_clone)?;
-                        save_image_with_metadata(
-                            &final_image,
-                            gain_map.as_ref(),
-                            &output_path,
-                            &source_path_str,
-                            &export_settings,
-                            ticket.as_ref(),
-                            &cancellation_token_clone,
-                        )?;
-                    }
-                    ensure_export_not_cancelled(&cancellation_token_clone)?;
 
-                    if export_settings.preserve_timestamps {
-                        set_timestamps_from_exif(Path::new(&source_path_str), &output_path);
-                    }
-                    ensure_export_not_cancelled(&cancellation_token_clone)?;
+                        decoded_ms = started.elapsed().as_millis();
+                        let mut main_export_adjustments = Cow::Borrowed(&js_adjustments);
+                        if export_settings.export_masks
+                            && let Some(obj) = main_export_adjustments.to_mut().as_object_mut()
+                        {
+                            obj.insert("masks".to_string(), serde_json::json!([]));
+                        }
 
-                    if export_settings.export_masks {
-                        export_masks_for_image(
-                            &base_image,
-                            &js_adjustments,
-                            &export_settings,
-                            &output_path,
-                            &source_path_str,
-                            &context_clone,
-                            &state,
-                            is_raw,
-                            &app_handle_clone,
-                            &cancellation_token_clone,
-                        )?;
-                    }
+                        if supports_streaming_export(&extension, &export_settings) {
+                            process_and_save_streaming_export(
+                                &source_path_str,
+                                &base_image,
+                                &main_export_adjustments,
+                                &output_path,
+                                &extension,
+                                &export_settings,
+                                &context_clone,
+                                &state,
+                                is_raw,
+                                &app_handle_clone,
+                                ticket.as_ref(),
+                                &cancellation_token_clone,
+                            )?;
+                        } else {
+                            let (final_image, gain_map) = process_image_for_export(
+                                &source_path_str,
+                                &base_image,
+                                &main_export_adjustments,
+                                &export_settings,
+                                &context_clone,
+                                &state,
+                                is_raw,
+                                &app_handle_clone,
+                                &cancellation_token_clone,
+                            )?;
+                            ensure_export_not_cancelled(&cancellation_token_clone)?;
+                            save_image_with_metadata(
+                                &final_image,
+                                gain_map.as_ref(),
+                                &output_path,
+                                &source_path_str,
+                                &export_settings,
+                                ticket.as_ref(),
+                                &cancellation_token_clone,
+                            )?;
+                        }
+                        ensure_export_not_cancelled(&cancellation_token_clone)?;
 
-                    Ok(())
-                })();
+                        if export_settings.preserve_timestamps {
+                            set_timestamps_from_exif(Path::new(&source_path_str), &output_path);
+                        }
+                        ensure_export_not_cancelled(&cancellation_token_clone)?;
 
-                if !cancellation_token_clone.load(Ordering::SeqCst) {
-                    if let (Some(ticket), Err(error)) = (&ticket, &result) {
-                        ticket.failed(error)?;
+                        if export_settings.export_masks {
+                            export_masks_for_image(
+                                &base_image,
+                                &js_adjustments,
+                                &export_settings,
+                                &output_path,
+                                &source_path_str,
+                                &context_clone,
+                                &state,
+                                is_raw,
+                                &app_handle_clone,
+                                &cancellation_token_clone,
+                            )?;
+                        }
+
+                        Ok(())
+                    };
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(render))
+                        .unwrap_or_else(|_| Err("Export worker panicked".into()));
+                    if cancellation_token_clone.load(Ordering::SeqCst) {
+                        break;
                     }
+                    let result = result.map_err(|error| {
+                        if let Some(ticket) = &ticket {
+                            let unavailable = ticket.check_destination().err();
+                            if unavailable.is_some() || super::recovery::storage_exhausted(&error) {
+                                paused.store(true, Ordering::SeqCst);
+                            }
+                            let detail = unavailable.unwrap_or(error);
+                            if let Err(checkpoint) = ticket.failed(&detail) {
+                                paused.store(true, Ordering::SeqCst);
+                                return format!(
+                                    "{}: {detail}. {checkpoint}",
+                                    source_path.display()
+                                );
+                            }
+                            format!("{}: {detail}", source_path.display())
+                        } else {
+                            format!("{}: {error}", source_path.display())
+                        }
+                    });
+                    let elapsed_ms = started.elapsed().as_millis();
                     let current_progress =
                         progress_counter_clone.fetch_add(1, Ordering::SeqCst) + 1;
                     let _ = app_handle_clone.emit(
                         progress_event,
                         serde_json::json!({
-                            "current": current_progress,
-                            "total": total_paths,
-                            "path": &image_path_str
+                            "current":current_progress,"total":total_paths,"path":&image_path_str,
+                            "elapsedMs":elapsed_ms,"decodeMs":decoded_ms,"worker":worker
                         }),
                     );
+                    completed.push(result);
                 }
-
-                drop(permit);
-                if cancellation_token_clone.load(Ordering::SeqCst) {
-                    Err("Export cancelled".to_string())
-                } else {
-                    result.map_err(|error| format!("{}: {error}", source_path.display()))
-                }
+                completed
             });
-
             join_handles.push(handle);
         }
-
         let mut results = Vec::new();
         for handle in join_handles {
             match handle.await {
-                Ok(res) => results.push(res),
-                Err(e) => results.push(Err(format!("Thread crashed: {}", e))),
+                Ok(res) => results.extend(res),
+                Err(e) => results.push(Err(format!("Thread crashed: {e}"))),
             }
         }
 
@@ -623,11 +671,18 @@ pub(super) async fn export_images_impl(
 
         let summary = summarize_batch_export_results(results);
         debug_assert!(
-            summary.completed == total_paths || cancellation_token.load(Ordering::SeqCst)
+            summary.completed == total_paths
+                || cancellation_token.load(Ordering::SeqCst)
+                || !summary.errors.is_empty()
         );
         let errors = summary.errors;
         let failure = errors.first().map(|first| {
-            if total_paths == 1 {
+            if paused.load(Ordering::SeqCst) {
+                format!(
+                    "Export paused. {} photos not started. {first}",
+                    total_paths.saturating_sub(summary.completed)
+                )
+            } else if total_paths == 1 {
                 first.clone()
             } else {
                 format!("{} of {total_paths} exports failed. {first}", errors.len())
