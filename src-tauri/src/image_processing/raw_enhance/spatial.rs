@@ -62,6 +62,22 @@ fn isolated_peak(mid: f32, variance: f32) -> f32 {
     mid * (power - 4. * variance).max(0.) / (power + variance)
 }
 
+// A broad spot falls off on every ray, unlike an extended stroke,
+// where at least the tangent stays level. Keep the weakest shared
+// slope and reject a center residual with the opposite polarity.
+fn radial_peak(inner: [f32; 8], outer: [f32; 8], mid: f32, variance: f32) -> f32 {
+    let mut lo = f32::INFINITY;
+    let mut hi = f32::NEG_INFINITY;
+    for (near, far) in inner.into_iter().zip(outer) {
+        let slope = near - far;
+        lo = lo.min(slope);
+        hi = hi.max(slope);
+    }
+    let common = lo.max(0.) + hi.min(0.);
+    let matched = (common * mid).max(0.);
+    common * matched / (matched + 0.10 * variance)
+}
+
 // Compare cross-sections of a stroke on both sides of the current pixel.
 // Along the tangent, sample at one and two strides. Across it, subtract
 // the mean of the flanks so that even a sloping background cancels out.
@@ -459,11 +475,8 @@ fn refine_band(
                                         low(i + 2 * row - 6),
                                         low(i + 2 * row + 6),
                                     ];
-                                    let dir = directional_support(
-                                        inner,
-                                        [l, r, u, d, nw, ne, sw, se],
-                                        variance,
-                                    );
+                                    let outer = [l, r, u, d, nw, ne, sw, se];
+                                    let dir = directional_support(inner, outer, variance);
 
                                     // Only return detail lost across both luma passes.
                                     // A single bright center cannot establish a ridge.
@@ -575,9 +588,33 @@ fn refine_band(
                                         // Leave supported contours close to V26. Still undo
                                         // overshoot from the earlier sharpening pass, even
                                         // where the structure outweighs the noise.
-                                        change += noise_weight
+                                        let delta = noise_weight
                                             * ((1. - texture) * correction + along + bands - peaks)
                                             - 0.06 * (1. - texture) * overshoot;
+                                        // Recover contrast from the inner ring where a line
+                                        // persists at both scales. Keep it off flat patches.
+                                        let axial = dir.ridge * (1. - coherence) * shadow * gain;
+                                        let ridge = 0.025 * (1. - flat) * axial * inner_band;
+                                        let spot = radial_peak(inner, outer, mid, variance);
+                                        // Include the current pass when checking for extra
+                                        // contrast. A softened edge has no positive projection.
+                                        let applied = prior + change + delta;
+                                        let projection = (applied * mid).max(0.);
+                                        let excess =
+                                            gain * coherence * dir.edge * applied * projection
+                                                / (projection + 0.05 * variance);
+                                        let proposed = delta + noise_weight * (ridge - 0.13 * spot)
+                                            - 0.024 * excess;
+                                        // Recover only a loss projected onto the middle band.
+                                        // A narrow line has a consistent normal but opposite
+                                        // flank gradients. Reject steps and crossing texture.
+                                        let applied = prior + change + proposed;
+                                        let lost = (-applied * mid).max(0.);
+                                        let recover = -applied * lost / (lost + 0.04 * variance);
+                                        let reliable =
+                                            coherence * coherence * dir.ridge * (1. - dir.edge);
+                                        let detail = 0.5 * reliable * coherence * coherence;
+                                        change += proposed + gain * detail * recover;
                                     }
                                 }
                                 // Both bands can suppress the same peak
@@ -705,6 +742,25 @@ mod tests {
         assert!(peak > 0. && peak < 3. * sigma);
         assert_eq!(isolated_peak(-3. * sigma, variance), -peak);
         assert_eq!(isolated_peak(3. * sigma, 4. * variance), 0.);
+    }
+
+    #[test]
+    fn v27_radial_peak_requires_falloff_on_every_ray() {
+        let variance = 0.00001;
+        let mid = 0.01;
+        let outer = [0.02; 8];
+        let spot = radial_peak([0.025; 8], outer, mid, variance);
+        assert!(spot > 0. && spot < 0.005);
+        let dip = radial_peak([0.015; 8], outer, -mid, variance);
+        assert!((spot + dip).abs() < 1e-8);
+        assert_eq!(radial_peak([0.025; 8], outer, -mid, variance), 0.);
+        for ray in 0..8 {
+            for value in [0.02, 0.018] {
+                let mut near = [0.025; 8];
+                near[ray] = value;
+                assert_eq!(radial_peak(near, outer, mid, variance), 0.);
+            }
+        }
     }
 
     #[test]
