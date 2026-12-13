@@ -19,6 +19,13 @@ reports = runpy.run_path(str(HERE / 'four-camera-report.py'))
 color = runpy.run_path(str(HERE / 'color-difference.py'))
 # Pin archived empty recipes to their build. Explicit process versions take precedence.
 ARCHIVED_DEFAULTS = {
+    '51028ac7fad39ea099dec925e103c561d5e8e2585325db5c4b3b559b809aed87': 21,
+    '6a920e8649998df981595372d1f06ed18ec9b48f626fe157c744aa8678fb7c5f': 21,
+    '0da27217ef19c75e59bc32527e8b17d99e5fe02a001fc8793a9c0f1438ac51b5': 21,
+    'f5d9e3ad7fe958ef67a2d7cbf883bfdb96c0f868386c5db1cc9f980a6285607f': 21,
+    '2b3fa63e4ab5e2e9c85dcb5935cba879ea0bb3ab46e728069b709f2977fa9338': 21,
+    '340d038efece210392a37c63961aaf9a9ff3f567d716526b25ce5b61c73607a8': 21,
+    'b7321afa1a036b7e52eba89f5d2d7bfec976fcaa4518ef28e8d20807434d506c': 21,
     'fc496413406a2b1aa89d6ffb6cce99c3791514e58606909332d9884c2615615f': 19,
     '79629b5641b26cf5aedc680a0fdba9120be9af15e8a0d218a287d005622f05f2': 19,
     'fac20da44a4743372f9d051b129ebf16f8e767add0aa3ef63685edcec142636e': 19,
@@ -640,8 +647,7 @@ def process_versions(versions):
     for folder in versions:
         run = json.loads((folder / 'run.json').read_text())
         opts = run['settings']
-        # Experimental versions require explicit recipes, even on the same build.
-        process.append(opts.get('processVersion', ARCHIVED_DEFAULTS.get(run['binarySha256'], 21)))
+        process.append(opts.get('processVersion', ARCHIVED_DEFAULTS.get(run['binarySha256'], 26)))
         if (run['depth'] != 16 or run['space'] != 'srgb'
                 or opts.get('toneMapper', 'basic') != 'basic' or opts.get('cameraProfile', 'standard') != 'standard'
                 or set(opts) - {'processVersion', 'toneMapper', 'cameraProfile'}):
@@ -649,8 +655,8 @@ def process_versions(versions):
     # V21 shares the V19 RAW decoder. V20 -> V22 isolates RGB refinement.
     if (len(process) != 2 or not all(type(v) is int for v in process)
             or (process != [20, 22]
-                and (process[0] not in range(5, 25) or process[1] != process[0]+1))):
-        raise ValueError(f'Expected sequential versions from V5 to V25 or V20 vs V22, got {process}')
+                and (process[0] not in range(5, 26) or process[1] != process[0]+1))):
+        raise ValueError(f'Expected sequential versions from V5 to V26 or V20 vs V22, got {process}')
     return process
 
 

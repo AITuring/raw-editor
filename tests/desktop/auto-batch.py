@@ -33,7 +33,7 @@ def committed(home, check_unstarted=False):
         obj = json.loads(data)
         edits = obj.get('adjustments') or {}
         if obj.get('lastAutoBatch'):
-            assert edits['processVersion'] == 21
+            assert edits['processVersion'] == 26
             for key in ('exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'):
                 assert isinstance(edits[key], (float, int))
             rows[path] = (hashlib.sha256(data).hexdigest(), path.stat().st_mtime_ns, edits['exposure'], obj)

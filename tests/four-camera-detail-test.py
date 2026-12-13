@@ -220,10 +220,12 @@ class ColorDifferenceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'sequential'):
                     acr['process_versions']((base, trial))
             run(base, 'new', processVersion=20)
-            for opts in ({}, {'processVersion': 21}):
-                run(trial, 'new', **opts)
-                self.assertEqual(acr['process_versions']((base, trial)), [20, 21])
-            run(base, 'new')
+            v21 = '51028ac7fad39ea099dec925e103c561d5e8e2585325db5c4b3b559b809aed87'
+            run(trial, v21)
+            self.assertEqual(acr['process_versions']((base, trial)), [20, 21])
+            run(trial, 'new', processVersion=21)
+            self.assertEqual(acr['process_versions']((base, trial)), [20, 21])
+            run(base, v21)
             run(trial, 'new', processVersion=22)
             self.assertEqual(acr['process_versions']((base, trial)), [21, 22])
             run(trial, 'new', processVersion=23)
@@ -242,7 +244,12 @@ class ColorDifferenceTests(unittest.TestCase):
             run(base, 'new', processVersion=24)
             self.assertEqual(acr['process_versions']((base, trial)), [24, 25])
             run(base, 'new', processVersion=25)
+            run(trial, 'new')
+            self.assertEqual(acr['process_versions']((base, trial)), [25, 26])
             run(trial, 'new', processVersion=26)
+            self.assertEqual(acr['process_versions']((base, trial)), [25, 26])
+            run(base, 'new', processVersion=26)
+            run(trial, 'new', processVersion=27)
             with self.assertRaisesRegex(ValueError, 'sequential'):
                 acr['process_versions']((base, trial))
             run(trial, 'new', processVersion=22)

@@ -618,13 +618,22 @@ mod raw_profile_tests {
 
     #[test]
     fn raw_cache_separates_sensor_and_legacy_decodes() {
+        let fresh = RawDecode::from_edits(true, &Value::Null);
+        assert_eq!(
+            fresh,
+            RawDecode::from_edits(true, &json!({"processVersion":26}))
+        );
+        assert_ne!(
+            fresh,
+            RawDecode::from_edits(true, &json!({"processVersion":21}))
+        );
         assert_eq!(
             RawDecode::from_edits(true, &json!({"processVersion":21})),
             RawDecode::from_edits(true, &json!({"processVersion":19}))
         );
         let mut keys = std::collections::HashSet::new();
         for profile in [None, Some(""), Some("camera.dcp")] {
-            for version in std::iter::once(2).chain(5..=20).chain(22..=25) {
+            for version in std::iter::once(2).chain(5..=20).chain(22..=26) {
                 let edits = json!({"processVersion": version, "dcpProfilePath": profile});
                 let decode = RawDecode::from_edits(true, &edits);
                 assert!(keys.insert(decode.cache_key("sample.NEF")));

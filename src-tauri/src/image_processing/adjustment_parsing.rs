@@ -168,9 +168,9 @@ pub(super) fn convert_points_to_aligned(frontend_points: Vec<serde_json::Value>)
     aligned_points
 }
 
-pub(crate) const DEFAULT_PROCESS_VERSION: u32 = 21;
+pub(crate) const DEFAULT_PROCESS_VERSION: u32 = 26;
 // New sensor pipelines can be offered explicitly before becoming the default.
-pub(crate) const MAX_PROCESS_VERSION: u32 = 25;
+pub(crate) const MAX_PROCESS_VERSION: u32 = 26;
 
 // Keep in sync with normalizeLoadedAdjustments. A missing sidecar is a new
 // render, but unversioned edits predate the versioned RAW baseline.
@@ -915,7 +915,8 @@ fn new_raw_defaults_and_legacy_adjustments_are_distinct() {
     use serde_json::json;
     for input in [json!(null), json!({}), json!({"showClipping": true})] {
         let global = get_all_adjustments_from_json(&input, true, None).global;
-        assert_eq!(global.process_version, 21);
+        assert_eq!(global.process_version, 26);
+        assert_eq!(sensor_version(&input), 26);
         assert_eq!(global.exposure, 0.0);
         assert_eq!(global.tonemapper_mode, 0);
     }
@@ -928,6 +929,8 @@ fn new_raw_defaults_and_legacy_adjustments_are_distinct() {
         (json!({"processVersion": 18}), 18),
         (json!({"processVersion": 19}), 19),
         (json!({"processVersion": 20}), 20),
+        (json!({"processVersion": 21, "exposure": 1.25}), 21),
+        (json!({"processVersion": 25}), 25),
     ] {
         pin_process_version(&mut input);
         input["contrast"] = json!(12);
@@ -1030,13 +1033,13 @@ mod clipping_warning_tests {
 #[test]
 fn v21_exposure_stops_and_warm_endpoint_apply_to_masks_too() {
     use serde_json::json;
-    for v in [2, 19, 20, 21] {
+    for v in [2, 19, 20, 21, 26] {
         for ev in -2..=2 {
             let values = json!({"exposure":ev,"temperature":80});
             let recipe = json!({"processVersion":v,"exposure":ev,"temperature":80,"masks":[{"id":"local","name":"local","visible":true,"invert":false,"subMasks":[],"adjustments":values}]});
             let parsed = get_all_adjustments_from_json(&recipe, true, None);
             assert_eq!(parsed.mask_count, 1);
-            let stops = if v == 21 { ev as f32 } else { ev as f32 / 0.8 };
+            let stops = if v >= 21 { ev as f32 } else { ev as f32 / 0.8 };
             assert_eq!(parsed.global.exposure, stops);
             assert_eq!(parsed.mask_adjustments[0].exposure, stops);
             assert_eq!(

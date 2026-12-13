@@ -31,6 +31,8 @@ test('version changes preserve exposure and warmth in both global and local edit
   assert.equal(converted.masks[0].adjustments.exposure, -2);
   assert.ok(converted.temperature > 75);
   assert.deepEqual(convertProcessUnits(converted, 21, 19), recipe);
+  assert.deepEqual(convertProcessUnits(converted, 21, 26), converted);
+  assert.deepEqual(convertProcessUnits(converted, 26, 21), converted);
   assert.equal(convertProcessUnits({ exposure: 5, temperature: 90 }, 20, 21).temperature, 100);
   assert.equal(exposureFromEV(exposureInEV(-5, 20), 21), -5);
   assert.equal(exposureFromEV(1, 19), 0.8);

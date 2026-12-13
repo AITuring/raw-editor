@@ -229,8 +229,8 @@ export const INITIAL_ADJUSTMENTS: Adjustments = {
   whiteBalanceMode: 'asShot',
   toneMapper: 'basic',
   blackAndWhite: false,
-  // Keep in sync with the native DEFAULT_PROCESS_VERSION. V20 is opt-in.
-  processVersion: 21,
+  // Keep in sync with the native DEFAULT_PROCESS_VERSION for fresh recipes.
+  processVersion: 26,
   dcpStyle: 'calibration',
   hdrMode: false,
   hdrSdrPreview: false,

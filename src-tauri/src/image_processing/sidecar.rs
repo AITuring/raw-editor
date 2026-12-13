@@ -134,13 +134,13 @@ fn nondefault_sensor_decode_counts_as_an_edit_even_with_agx_override() {
         true,
         None
     ));
-    for version in [17, 18, 20] {
+    for version in [17, 18, 19, 20, 21, 25] {
         let edits = serde_json::json!({"processVersion":version});
         assert!(is_image_edited(&edits, true, Some(1)));
         assert!(!is_image_edited(&edits, false, None));
     }
     assert!(!is_image_edited(
-        &serde_json::json!({"processVersion":21}),
+        &serde_json::json!({"processVersion":26}),
         true,
         Some(1)
     ));

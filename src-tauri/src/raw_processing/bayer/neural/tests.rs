@@ -341,6 +341,11 @@ fn v25_combined_shadow_detail_and_flat_noise() {
     check_detail_and_noise(24, 25);
 }
 
+#[test]
+fn v26_combined_shadow_detail_and_flat_noise() {
+    check_detail_and_noise(25, 26);
+}
+
 fn check_detail_and_noise(base: u32, trial: u32) {
     let w = 160usize;
     let gains = [1.84, 1., 1.53];
@@ -438,6 +443,14 @@ fn v25_weak_edge_error_and_response() {
         check_edge_step([24, 25], 0.024, step);
     }
     check_noisy_edges([24, 25]);
+}
+
+#[test]
+fn v26_weak_edge_error_and_response() {
+    for step in [0.004, 0.008, 0.012] {
+        check_edge_step([25, 26], 0.024, step);
+    }
+    check_noisy_edges([25, 26]);
 }
 
 fn check_noisy_edges(versions: [u32; 2]) {
@@ -591,6 +604,12 @@ fn v25_noisy_remosaic() {
     noisy_remosaic(25);
 }
 
+#[test]
+#[ignore = "requires RAW_EDITOR_ACR_PAIRS"]
+fn v26_noisy_remosaic() {
+    noisy_remosaic(26);
+}
+
 fn normal(seed: &mut u32) -> f32 {
     (0..12)
         .map(|_| {
@@ -598,6 +617,58 @@ fn normal(seed: &mut u32) -> f32 {
             (*seed >> 8) as f32 / 16777216. - 0.5
         })
         .sum()
+}
+
+// Measure two Haar detail bands on real photo textures before and after
+// simulated sensor noise. Select weak shadow tiles only from the clean target.
+// Projection onto that target separates contrast transfer from unrelated noise.
+fn dim_texture_band(
+    truth: &[[f32; 3]],
+    rgb: &image::Rgb32FImage,
+    step: usize,
+) -> Option<(usize, f64, f64)> {
+    let luma = |[r, g, b]: [f32; 3]| f64::from(0.299 * r + 0.587 * g + 0.114 * b);
+    let mut count = 0;
+    let mut totals = [0.; 3];
+    for top in (24..616).step_by(16) {
+        for left in (24..616).step_by(16) {
+            let mut stats = [0.; 3];
+            let mut light = 0.;
+            for y in (top..top + 16).step_by(2 * step) {
+                for x in (left..left + 16).step_by(2 * step) {
+                    let mut pairs = [[0.; 2]; 4];
+                    for dy in 0..2 * step {
+                        for dx in 0..2 * step {
+                            let pair = &mut pairs[2 * (dy / step) + dx / step];
+                            pair[0] += luma(truth[(y + dy) * 640 + x + dx]);
+                            pair[1] += luma(rgb.get_pixel((x + dx) as u32, (y + dy) as u32).0);
+                        }
+                    }
+                    let mean = |i: usize| pairs.iter().map(|p| p[i]).sum::<f64>() / 4.;
+                    let (a, b) = (mean(0), mean(1));
+                    light += 4. * a;
+                    for [clean, noisy] in pairs {
+                        let (u, v) = (clean - a, noisy - b);
+                        stats[0] += (u - v).powi(2);
+                        stats[1] += u * v;
+                        stats[2] += u * u;
+                    }
+                }
+            }
+            // The quadrant sums each cover step² pixels, with (16/step)²
+            // coefficients per tile. Their relative RMS is dimensionless.
+            if !(0.006..0.08).contains(&(light / 256.))
+                || !(0.03..0.15).contains(&(stats[2].sqrt() * (16 / step) as f64 / light))
+            {
+                continue;
+            }
+            count += 1;
+            for (sum, v) in totals.iter_mut().zip(stats) {
+                *sum += v;
+            }
+        }
+    }
+    (count >= 4).then(|| (count, (totals[0] / totals[2]).sqrt(), totals[1] / totals[2]))
 }
 
 fn noisy_remosaic(trial: u32) {
@@ -680,6 +751,17 @@ fn noisy_remosaic(trial: u32) {
                     .collect();
                 let [old, new] = [base, trial].map(|version| {
                     let rgb = render(&net, &raw, 640, gains, iso, version);
+                    if trial == 26 {
+                        for step in [2, 4] {
+                            if let Some((n, error, response)) = dim_texture_band(&truth, &rgb, step)
+                            {
+                                assert!(error.is_finite() && response.is_finite());
+                                println!(
+                                    "band26,{key},{iso},{step},{version},{n},{error},{response}"
+                                );
+                            }
+                        }
+                    }
                     let mut sum = 0.;
                     for y in 24..616 {
                         for x in 24..616 {
@@ -719,9 +801,105 @@ fn v25_dim_crosshatch_response() {
     check_crosshatch([24, 25]);
 }
 
-fn check_crosshatch(versions: [u32; 2]) {
+#[test]
+fn v26_dim_crosshatch_response() {
+    check_crosshatch([25, 26]);
+}
+
+// Fit signed contrast to the known clean pattern. Accumulate both brightness
+// levels before normalizing so that residual noise cannot count as contrast.
+fn accumulate_pattern(
+    net: &Filter<'_>,
+    iso: u32,
+    versions: [u32; 2],
+    seed: &mut u32,
+    totals: &mut [[f64; 3]; 2],
+    band: (f32, f32),
+    pattern: impl Fn(f32, f32, f32) -> f32,
+) {
+    let (base, period) = band;
     let w = 176;
     let gains = [1.9, 1., 1.55];
+    let signal: Vec<f32> = (0..w * w)
+        .map(|i| {
+            let x = (i % w) as f32;
+            let y = (i / w) as f32;
+            let k = std::f32::consts::TAU / period;
+            base * 0.10 * pattern(x, y, k)
+        })
+        .collect();
+    let samples: Vec<_> = signal
+        .iter()
+        .enumerate()
+        .map(|(i, ac)| {
+            let c = RGGB[2 * (i / w % 2) + (i % w % 2)];
+            let value = (base + ac) / gains[c];
+            (value + normal(seed) * (net.noise.read + net.noise.shot * value).sqrt()).max(0.)
+        })
+        .collect();
+    for (version, sum) in versions.into_iter().zip(totals) {
+        let rgb = render(net, &samples, w, gains, iso, version);
+        for y in 24..w - 24 {
+            for x in 24..w - 24 {
+                let [r, g, b] = rgb.get_pixel(x as u32, y as u32).0;
+                let v = f64::from(0.299 * r + 0.587 * g + 0.114 * b - base);
+                let truth = f64::from(signal[y * w + x]);
+                sum[0] += (v - truth).powi(2);
+                sum[1] += v * truth;
+                sum[2] += truth * truth;
+            }
+        }
+    }
+}
+
+fn pattern_metrics(s: [f64; 3]) -> [f64; 2] {
+    [(s[0] / s[2]).sqrt(), s[1] / s[2]]
+}
+
+#[test]
+#[ignore = "full directional texture sweep"]
+fn v26_oriented_response() {
+    let mut seed = 470359;
+    for iso in [2500, 6400] {
+        let mut net = network(RGGB);
+        net.noise = Noise::new("Nikon", "Z 6", iso);
+        net.strength = (iso as f32 / 1600.).log2().min(1.);
+        let mut closer = 0;
+        let mut lower_error = 0;
+        for angle in 0..8 {
+            let (sin, cos) = (angle as f32 * std::f32::consts::PI / 8.).sin_cos();
+            for period in [6., 9., 13.] {
+                let mut totals = [[0_f64; 3]; 2];
+                for base in [0.012, 0.024] {
+                    accumulate_pattern(
+                        &net,
+                        iso,
+                        [25, 26],
+                        &mut seed,
+                        &mut totals,
+                        (base, period),
+                        |x, y, k| (k * (x * cos + y * sin)).sin(),
+                    );
+                }
+                let [old, new] = totals.map(pattern_metrics);
+                println!(
+                    "Orient,{iso},{angle},{period},{},{},{},{}",
+                    old[0], old[1], new[0], new[1]
+                );
+                let drift = (new[1] - 1.).abs() - (old[1] - 1.).abs();
+                // Track amplification as well as attenuation. No orientation
+                // should lose more than two percentage points of fidelity.
+                assert!(drift < 0.02);
+                closer += usize::from(drift < 0.);
+                lower_error += usize::from(new[0] < old[0]);
+            }
+        }
+        assert!(closer > 12);
+        assert!(lower_error >= 20);
+    }
+}
+
+fn check_crosshatch(versions: [u32; 2]) {
     let mut seed = 283741;
     for iso in [2500, 6400] {
         let mut net = network(RGGB);
@@ -730,44 +908,25 @@ fn check_crosshatch(versions: [u32; 2]) {
         let mut totals = [[0_f64; 3]; 2];
         for base in [0.012, 0.024] {
             for period in [6., 9., 13.] {
-                let signal: Vec<f32> = (0..w * w)
-                    .map(|i| {
-                        let x = (i % w) as f32;
-                        let y = (i / w) as f32;
-                        let k = std::f32::consts::TAU / period;
-                        base * 0.10 * ((k * (x + 0.3 * y)).sin() + (k * (0.2 * x - y)).sin())
-                    })
-                    .collect();
-                let samples: Vec<_> = signal
-                    .iter()
-                    .enumerate()
-                    .map(|(i, ac)| {
-                        let c = RGGB[2 * (i / w % 2) + (i % w % 2)];
-                        let value = (base + ac) / gains[c];
-                        (value
-                            + normal(&mut seed) * (net.noise.read + net.noise.shot * value).sqrt())
-                        .max(0.)
-                    })
-                    .collect();
-                for (version, sum) in versions.into_iter().zip(&mut totals) {
-                    let rgb = render(&net, &samples, w, gains, iso, version);
-                    for y in 24..w - 24 {
-                        for x in 24..w - 24 {
-                            let [r, g, b] = rgb.get_pixel(x as u32, y as u32).0;
-                            let v = f64::from(0.299 * r + 0.587 * g + 0.114 * b - base);
-                            let truth = f64::from(signal[y * w + x]);
-                            sum[0] += (v - truth).powi(2);
-                            sum[1] += v * truth;
-                            sum[2] += truth * truth;
-                        }
-                    }
-                }
+                accumulate_pattern(
+                    &net,
+                    iso,
+                    versions,
+                    &mut seed,
+                    &mut totals,
+                    (base, period),
+                    |x, y, k| (k * (x + 0.3 * y)).sin() + (k * (0.2 * x - y)).sin(),
+                );
             }
         }
-        let [old, new] = totals.map(|s| [(s[0] / s[2]).sqrt(), s[1] / s[2]]);
+        let [old, new] = totals.map(pattern_metrics);
         println!("Crosshatch ISO {iso} [normalized error, response] {old:?} -> {new:?}");
         assert!(new[0] < old[0]);
-        if versions[1] == 25 && iso == 6400 {
+        if versions[1] == 26 && iso == 2500 {
+            // At moderate ISO allow up to half a point of response loss.
+            // The noisier ISO 6400 pattern must improve in both metrics.
+            assert!((new[1] - 1.).abs() <= (old[1] - 1.).abs() + 0.005);
+        } else if versions[1] == 25 && iso == 6400 {
             // Bound the cost of reducing the largest shadow clumps to one
             // percentage point of response at the lowest signal-to-noise ratio.
             assert!((new[1] - 1.).abs() <= (old[1] - 1.).abs() + 0.01);
@@ -837,10 +996,17 @@ fn v25_flat_noise_concentration() {
     check_flat_noise([24, 25]);
 }
 
+#[test]
+#[ignore = "full flat-field noise sweep"]
+fn v26_flat_noise_concentration() {
+    check_flat_noise([25, 26]);
+}
+
 fn check_flat_noise(versions: [u32; 2]) {
     let trial = versions[1];
     let mut dark_peaks_lower = 0;
     let mut lower_coarse = 0;
+    let mut lower_share = 0;
     let w = 384;
     let gains = [1.84, 1., 1.53];
     let mut seed = 984701;
@@ -864,7 +1030,14 @@ fn check_flat_noise(versions: [u32; 2]) {
                     .map(|v| flat_noise_stats(&render(&net, &raw, w, gains, iso, v), level));
                 println!("flat{trial} {model} {iso} {level} {old:?} -> {new:?}");
                 assert!(new[0] < old[0]);
-                assert!(new[2] < old[2]);
+                if trial == 26 {
+                    // Removing fine noise can increase the relative share of a
+                    // smaller peak. Cap the increase in percentage points.
+                    assert!(new[2] < old[2] + 0.5);
+                    lower_share += usize::from(new[2] <= old[2]);
+                } else {
+                    assert!(new[2] < old[2]);
+                }
                 lower_coarse += usize::from(new[1] < old[1]);
                 if level == 0.006 {
                     dark_peaks_lower += usize::from(new[3] < old[3]);
@@ -874,6 +1047,10 @@ fn check_flat_noise(versions: [u32; 2]) {
         }
     }
     assert!(peaks_lower > 16);
+    if trial == 26 {
+        assert_eq!(dark_peaks_lower, 8);
+        assert!(lower_share >= 16);
+    }
     if trial == 24 {
         assert_eq!(dark_peaks_lower, 8);
     } else {

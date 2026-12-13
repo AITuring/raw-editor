@@ -876,6 +876,8 @@ fn v21_batch_checks_50_writes_and_preserves_failed_targets() {
         };
         if n % 2 == 0 {
             metadata.adjustments = serde_json::json!({"processVersion":19,"tint":2});
+        } else if n % 4 == 3 {
+            metadata.adjustments = serde_json::json!({"processVersion":21,"tint":2});
         }
         if n == 2 {
             metadata.adjustments["dcpProfilePath"] =
@@ -917,7 +919,11 @@ fn v21_batch_checks_50_writes_and_preserves_failed_targets() {
             assert!(reopened.adjustments["exposure"].is_number());
             assert_eq!(
                 reopened.adjustments["processVersion"],
-                if n % 2 == 0 { 19 } else { 21 }
+                match n % 4 {
+                    0 | 2 => 19,
+                    3 => 21,
+                    _ => 26,
+                }
             );
             if n % 2 == 0 {
                 assert_eq!(reopened.adjustments["tint"], 2);
@@ -979,7 +985,7 @@ fn v21_batch_reopens_50_real_raw_sidecars() {
             let (_, result) = analyze_and_commit(&source, &target, &settings, None).unwrap();
             let reopened = load_sidecar_checked(&target).unwrap().adjustments;
             assert_eq!(result.adjustments, reopened);
-            assert_eq!(reopened["processVersion"], if legacy { 19 } else { 21 });
+            assert_eq!(reopened["processVersion"], if legacy { 19 } else { 26 });
             if legacy {
                 assert_eq!(reopened["tint"], 8);
             }

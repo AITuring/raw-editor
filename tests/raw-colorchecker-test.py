@@ -63,14 +63,14 @@ class ColorCheckerTests(unittest.TestCase):
                            exposure=-.8, grayDeltaL=0., sha256=study['digest'](tiff))
             receipt = dict(**identity, attempts=[attempt], output=attempt['sha256'], selected=0,
                            profile='camera.dcp')
-            for version in range(15, 26):
+            for version in range(15, 27):
                 attempt['exposure'] = -1. if version >= 21 else -.8
                 if version >= 16:
                     receipt['processVersion'] = version
                 (out / 'receipt.json').write_text(json.dumps(receipt))
                 settings = study['recipe']('style', receipt['profile'], -1., version)
                 (out / '0.json').write_text(json.dumps(settings))
-                for test in range(15, 26):
+                for test in range(15, 27):
                     args = (out, dict(**identity, processVersion=test), 'example.ARW', 'style', -1.)
                     if test == version:
                         self.assertEqual(study['verify_case'](*args)[1], attempt)

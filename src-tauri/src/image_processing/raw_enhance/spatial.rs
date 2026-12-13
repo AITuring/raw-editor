@@ -8,6 +8,36 @@ use rayon::prelude::*;
 // Gradient centers at ±4, centered differences at ±2 and a 3x3 box.
 const RADIUS: usize = 7;
 
+// Compare two center-free rings of the low-pass image. Opposite differences
+// respond to steps. Opposite sums cancel a ramp and measure the orientation
+// of lines, including a line whose center gradient vanishes. The diagonal
+// component distinguishes the two oblique directions.
+#[derive(Clone, Copy)]
+struct DirectionalSupport {
+    edge: f32,
+    ridge: f32,
+}
+
+fn directional_support(near: [f32; 8], far: [f32; 8], variance: f32) -> DirectionalSupport {
+    let features = |[l, r, u, d, nw, ne, sw, se]: [f32; 8]| {
+        (
+            [r - l, d - u],
+            [(l + r - u - d) * 0.25, (nw + se - ne - sw) * 0.25],
+        )
+    };
+    let (grad, line) = features(near);
+    let (outer_grad, outer_line) = features(far);
+    // Positive normalized correlation, penalizing both changes of direction
+    // and unequal magnitudes. Smaller ring contrasts need a lower noise floor.
+    let agreement = |[x, y]: [f32; 2], [u, v]: [f32; 2], floor: f32| {
+        2. * (x * u + y * v).max(0.) / (x * x + y * y + u * u + v * v + floor)
+    };
+    DirectionalSupport {
+        edge: agreement(grad, outer_grad, variance),
+        ridge: agreement(line, outer_line, 0.15 * variance),
+    }
+}
+
 pub(super) fn refine(
     buffer: &mut Rgb32FImage,
     src: &mut [f32],
@@ -180,8 +210,9 @@ pub(super) fn refine(
                     // ring's noise floor. Compare two rings without including
                     // the center pixel, tapering for isolated excursions.
                     if faint_weight > 0. || version >= 24 {
-                        let near =
-                            (low(i - 6) + low(i + 6) + low(i - 2 * row) + low(i + 2 * row)) * 0.25;
+                        let [left, right, top, bottom] =
+                            [i - 6, i + 6, i - 2 * row, i + 2 * row].map(low);
+                        let near = (left + right + top + bottom) * 0.25;
                         let inner_band = near - mean;
                         change += 0.38 * flat * weak / (1. + 2. * relative)
                             * gain
@@ -257,6 +288,53 @@ pub(super) fn refine(
                                 change += flat * (balance + faint)
                                     + gain * (contour - 0.06 * edge * halo)
                                     + 0.30 * detail;
+                                if version >= 26 {
+                                    let inner = [
+                                        left,
+                                        right,
+                                        top,
+                                        bottom,
+                                        low(i - 2 * row - 6),
+                                        low(i - 2 * row + 6),
+                                        low(i + 2 * row - 6),
+                                        low(i + 2 * row + 6),
+                                    ];
+                                    let dir = directional_support(
+                                        inner,
+                                        [l, r, u, d, nw, ne, sw, se],
+                                        variance,
+                                    );
+
+                                    // Only return detail lost across both luma passes.
+                                    // A single bright center cannot establish a ridge.
+                                    let applied = prior + change;
+                                    let loss = (-mid * applied).max(0.);
+                                    let restore = -applied * loss / (loss + 0.04 * variance);
+                                    let alignment = coherence
+                                        + 0.30 * (1. - coherence) * (1. - dark) * faint_weight;
+                                    let line = 0.9 * dir.ridge * restore * alignment;
+                                    // Crossing strokes can have a weak dominant axis.
+                                    // Require independent support from the outer gradients.
+                                    let weave = 0.01
+                                        * shadow
+                                        * (1. - coherence)
+                                        * dir.ridge
+                                        * mid
+                                        * strength
+                                        / (strength + 0.3);
+                                    let overshoot = 0.04 * coherence * dir.edge * halo;
+
+                                    // Separate grain from broad excursions. Only shrink
+                                    // the residual after V25, not a second copy of the
+                                    // original excursion. Keep the final polarity guard.
+                                    let unsupported = flat * (1. - dir.ridge) * (1. - dir.edge);
+                                    let residual = mid + fine + change;
+                                    let grain = 0.22 * fine * fine_gate * weak;
+                                    let clump = 0.12 * residual * dark.powi(4)
+                                        + 0.1 * mid * (isolated - gain * weak);
+                                    change += gain * (line + weave - overshoot)
+                                        - unsupported * (grain + clump);
+                                }
                                 // Both bands can suppress the same peak
                                 // in deep shadows. If the signs agree, stay
                                 // on the same side of the surrounding mean.
@@ -339,6 +417,11 @@ mod tests {
         check_low_iso_highlights_and_chroma(25);
     }
 
+    #[test]
+    fn v26_preserves_low_iso_highlights_and_chroma() {
+        check_low_iso_highlights_and_chroma(26);
+    }
+
     fn check_low_iso_highlights_and_chroma(version: u32) {
         let input = Rgb32FImage::from_fn(43, 39, |x, y| {
             if x == 18 && y == 18 {
@@ -356,7 +439,7 @@ mod tests {
                 &input,
                 6400,
                 0.,
-                if version == 22 { 20 } else { 24 }
+                if version == 22 { 20 } else { version - 1 }
             )
         );
         assert_eq!(out.get_pixel(18, 18), input.get_pixel(18, 18));
@@ -491,6 +574,15 @@ mod tests {
 
     #[test]
     fn v25_shadow_clumps_do_not_reverse_polarity() {
+        check_polarity(25);
+    }
+
+    #[test]
+    fn v26_shadow_clumps_do_not_reverse_polarity() {
+        check_polarity(26);
+    }
+
+    fn check_polarity(version: u32) {
         for sign in [-1., 1.] {
             for amplitude in [0.002, 0.004, 0.006] {
                 let image = Rgb32FImage::from_fn(65, 65, |x, y| {
@@ -498,12 +590,45 @@ mod tests {
                     Rgb([0.006 + sign * amplitude * (-d / 5.).exp(); 3])
                 });
                 for sharp in [0., 0.35] {
-                    let out = run_mode(&image, &image, 6400, sharp, 25);
+                    let out = run_mode(&image, &image, 6400, sharp, version);
                     let residual = |x| sign * (out.get_pixel(x, 32)[0] - 0.006);
                     assert!(residual(32) > 0. && residual(32) < 0.8 * amplitude);
                     assert!((33..44).all(|x| residual(x) > -0.1 * amplitude));
                 }
             }
+        }
+    }
+    #[test]
+    fn v26_directional_support_separates_ridges_steps_and_isotropic_spots() {
+        let variance = 0.000005;
+        let spot = directional_support([0.016; 8], [0.012; 8], variance);
+        assert_eq!(spot.edge, 0.);
+        assert_eq!(spot.ridge, 0.);
+        for angle in 0..8 {
+            let (sin, cos) = (angle as f32 * std::f32::consts::PI / 8.).sin_cos();
+            let ring = |radius: f32, diag: f32| {
+                [
+                    (-radius, 0.),
+                    (radius, 0.),
+                    (0., -radius),
+                    (0., radius),
+                    (-diag, -diag),
+                    (diag, -diag),
+                    (-diag, diag),
+                    (diag, diag),
+                ]
+                .map(|(x, y): (f32, f32)| x * cos + y * sin)
+            };
+            let [a, b] = [ring(2., 2.), ring(4., 3.)];
+            let line = |d: f32| 0.012 + 0.006 * (-d * d * 0.5).exp();
+            let ridge = directional_support(a.map(line), b.map(line), variance);
+            assert!(ridge.ridge > 0.4, "angle {angle}: {}", ridge.ridge);
+            assert_eq!(ridge.edge, 0.);
+            let reversed = directional_support(a.map(line), b.map(|d| 0.024 - line(d)), variance);
+            assert_eq!(reversed.ridge, 0.);
+            let ramp = |d: f32| 0.012 + 0.002 * d;
+            let step = directional_support(a.map(ramp), b.map(ramp), variance);
+            assert!(step.edge > 0.7 && step.ridge < 1e-5);
         }
     }
 }

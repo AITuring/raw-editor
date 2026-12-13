@@ -16,7 +16,7 @@ const {
   CAMERA_RAW_ADJUSTMENT_SECTIONS,
 } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`);
 
-test('fresh images start at V21 with no user exposure offset', () => {
+test('fresh images start at V26 with no user exposure offset', () => {
   for (const settings of [
     null,
     {},
@@ -26,18 +26,18 @@ test('fresh images start at V21 with no user exposure offset', () => {
     INITIAL_ADJUSTMENTS,
   ]) {
     const loaded = load(settings);
-    assert.equal(loaded.processVersion, 21);
+    assert.equal(loaded.processVersion, 26);
     assert.equal(loaded.exposure, 0);
     assert.equal(loaded.toneMapper, 'basic');
     assert.equal(loaded.cameraProfile, 'standard');
-    assert.equal(load(JSON.parse(JSON.stringify(loaded))).processVersion, 21);
+    assert.equal(load(JSON.parse(JSON.stringify(loaded))).processVersion, 26);
   }
   assert.ok(CAMERA_RAW_ADJUSTMENT_SECTIONS.calibration.includes('processVersion'));
 });
 
 test('saved edits retain their rendering version and exposure after reopening', () => {
-  const versions = Array.from({ length: 25 }, (_, index) => index + 1);
-  for (const version of [...versions, undefined, null, 0, 19.5, 26, '5', '17', '18', '19', '20']) {
+  const versions = Array.from({ length: 26 }, (_, index) => index + 1);
+  for (const version of [...versions, undefined, null, 0, 19.5, 27, '5', '17', '18', '19', '20']) {
     const input = { processVersion: version, exposure: -0.6 };
     const loaded = load(JSON.parse(JSON.stringify(input)));
     const expected = versions.includes(version) ? version : 2;
@@ -50,7 +50,7 @@ test('saved edits retain their rendering version and exposure after reopening', 
 test('DCP style remains separate from the input calibration and the editor look', () => {
   assert.equal(load({}).dcpStyle, 'calibration');
   assert.equal(load({ processVersion: 15, dcpStyle: 'false' }).dcpStyle, 'calibration');
-  for (const processVersion of [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25])
+  for (const processVersion of [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26])
     for (const dcpProfilePath of [null, '', '/profiles/Test.DCP']) {
       for (const dcpStyle of ['calibration', 'look', 'full']) {
         const value = load({ processVersion, dcpProfilePath, dcpStyle, cameraProfile: 'portrait' });
@@ -63,8 +63,8 @@ test('DCP style remains separate from the input calibration and the editor look'
     }
 });
 
-test('distinct RAW pipelines including V25 require a fresh decode with or without DCP', () => {
-  const versions = [16, 17, 18, 19, 20, 22, 23, 24, 25];
+test('distinct RAW pipelines including V26 require a fresh decode with or without DCP', () => {
+  const versions = [16, 17, 18, 19, 20, 22, 23, 24, 25, 26];
   for (const path of [null, '', '/profiles/Test.dcp']) {
     for (const version of versions) {
       const image = { loadedSensorProcessing: version, loadedDcpProfilePath: path, loadedDcpStyle: 'look' };
@@ -95,6 +95,17 @@ test('effective global RAW changes invalidate only the affected decodes', () => 
     { linearRawMode: 'gamma' },
   ])
     assert.equal(matchesRawDefaults({}, change, 'local.dcp'), false);
+});
+
+test('new V26 photos and V21 rollback never reuse each other’s decoded buffer', () => {
+  const fresh = load({});
+  const rollback = load({ ...fresh, processVersion: 21 });
+  const oldImage = { loadedSensorProcessing: 19, loadedDcpStyle: 'calibration' };
+  const newImage = { ...oldImage, loadedSensorProcessing: 26 };
+  assert.equal(matchesRawRecipe(oldImage, fresh), false);
+  assert.equal(matchesRawRecipe(newImage, fresh), true);
+  assert.equal(matchesRawRecipe(oldImage, rollback), true);
+  assert.equal(matchesRawRecipe(newImage, rollback), false);
 });
 
 test('V21 shares the V19 sensor buffer with the same DCP and style', () => {
