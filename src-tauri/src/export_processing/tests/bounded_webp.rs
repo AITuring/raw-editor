@@ -153,7 +153,12 @@ fn streaming_webp_picture_view_matches_reference_bytes_for_rgb_and_rgba_across_b
             ])
         }));
 
-        for (has_alpha, image) in [(false, &rgb), (true, &rgba)] {
+        // Geometry can request RGBA for an opaque photo. Also cover two
+        // opaque bands around a single translucent row on a band boundary.
+        let mut mixed = rgb.to_rgba8();
+        mixed.get_pixel_mut(0, 64.min(h - 1)).0[3] = 73;
+        let mixed = DynamicImage::ImageRgba8(mixed);
+        for (has_alpha, image) in [(false, &rgb), (true, &rgba), (true, &rgb), (true, &mixed)] {
             for embed_icc in [false, true] {
                 let ref_path = directory
                     .path()

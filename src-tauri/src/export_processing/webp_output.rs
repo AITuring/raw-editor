@@ -195,8 +195,8 @@ fn copy_webp_plane_rows(
         ));
     }
     for row in 0..rows {
-        // SAFETY: both planes were allocated/viewed by libwebp for at least `rows`
-        // scanlines with the validated strides and non-overlapping ownership.
+        // SAFETY: the source plane (libwebp or a packed alpha band) and
+        // destination view have at least `rows` non-overlapping scanlines.
         unsafe {
             std::ptr::copy_nonoverlapping(
                 src.add(row * src_stride),
@@ -315,15 +315,17 @@ fn import_band_into_webp_picture(
         "V",
     )?;
     if has_alpha {
-        copy_webp_plane_rows(
-            band_pic.0.a,
-            band_pic.0.a_stride,
-            view.0.a,
-            view.0.a_stride,
-            w,
-            rows,
-            "A",
-        )?;
+        // WebPPictureImportRGBA may omit the A plane on an entirely opaque
+        // band, even when another band has transparency. Recover the original
+        // samples from this bounded RGBA buffer instead of reading a null plane.
+        let packed_alpha: Vec<u8>;
+        let (alpha, alpha_stride) = if band_pic.0.a.is_null() {
+            packed_alpha = band_pixels.chunks_exact(4).map(|pixel| pixel[3]).collect();
+            (packed_alpha.as_ptr(), band_pic.0.width)
+        } else {
+            (band_pic.0.a.cast_const(), band_pic.0.a_stride)
+        };
+        copy_webp_plane_rows(alpha, alpha_stride, view.0.a, view.0.a_stride, w, rows, "A")?;
     }
     Ok(())
 }
@@ -380,6 +382,7 @@ where
         .and_then(|pixels| pixels.checked_mul(bytes_per_pixel))
         .ok_or_else(|| "WebP band buffer exceeds addressable memory".to_string())?;
     let mut band_buffer = Vec::with_capacity(band_capacity);
+    let mut has_transparency = false;
     let mut band_start_y = 0_u32;
     let mut band_rows = 0_u32;
     let mut written_rows = 0_u32;
@@ -389,6 +392,9 @@ where
             ensure_export_not_cancelled(cancellation_token)?;
             validate_streamed_rgba_row(rgba_row, width, height, written_rows)?;
             if has_alpha {
+                if !has_transparency {
+                    has_transparency = rgba_row.chunks_exact(4).any(|pixel| pixel[3] != 255);
+                }
                 band_buffer.extend_from_slice(rgba_row);
             } else {
                 for pixel in rgba_row.chunks_exact(4) {
@@ -444,7 +450,7 @@ where
             icc_profile,
             width,
             height,
-            has_alpha,
+            has_transparency,
             cancellation_token,
         )?;
         drop(encoded_temporary);

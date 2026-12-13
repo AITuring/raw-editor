@@ -123,6 +123,7 @@ export interface ExportPreset {
   name: string;
   fileFormat: string;
   bitDepth?: ExportBitDepth;
+  colorSpace?: ExportColorSpace;
   jpegQuality: number;
   enableResize: boolean;
   resizeMode: string;

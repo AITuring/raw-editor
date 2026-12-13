@@ -145,6 +145,8 @@ interface DockPopoverProps {
   children(close: () => void): ReactNode;
 }
 
+const dockActions = 'button:not(:disabled), select:not(:disabled)';
+
 function DockPopover({ label, isActive, icon, extraLabel, hasIndicator, children }: DockPopoverProps) {
   const popoverId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -178,7 +180,7 @@ function DockPopover({ label, isActive, icon, extraLabel, hasIndicator, children
   useLayoutEffect(() => {
     if (!hasPosition || !isOpen) return;
     const content = popoverRef.current;
-    (content?.querySelector<HTMLElement>('button:not(:disabled), select:not(:disabled)') ?? content)?.focus();
+    (content?.querySelector<HTMLElement>(dockActions) ?? content)?.focus();
     // Focus is assigned once when the dialog becomes visible.
   }, [isOpen, hasPosition]);
 
@@ -253,6 +255,16 @@ function DockPopover({ label, isActive, icon, extraLabel, hasIndicator, children
             ref={popoverRef}
             role="dialog"
             tabIndex={-1}
+            onKeyDown={(event) => {
+              if (event.key !== 'Tab') return;
+              const actions = event.currentTarget.querySelectorAll(dockActions);
+              const edge = actions[event.shiftKey ? 0 : actions.length - 1];
+              if (edge && event.target !== edge) return;
+
+              // The portal is at the end of the document. Resume tab order at its trigger.
+              if (event.shiftKey) event.preventDefault();
+              close();
+            }}
             style={{
               bottom: `calc(100vh - ${position.spaceAbove}px + var(--ui-filter-popover-trigger-gap))`,
               maxHeight: `min(var(--ui-filter-popover-max-height), calc(${position.spaceAbove}px - var(--ui-floating-viewport-inset) - var(--ui-filter-popover-trigger-gap)))`,
@@ -486,7 +498,13 @@ export default function BottomBar({
   const shouldAnimate = !isInstantTransition && (!isResizing || isCollapsed);
   const isActiveView = isLibraryView ? activeView === 'library' : activeView === 'editor' && !isFullScreen;
   const isCompareDisabled = !selectedImage?.isReady || isLoading || isCanvasToolPanel(activeRightPanel);
-  const syncTargetCount = selectedImage ? multiSelectedPaths.filter((path) => path !== selectedImage.path).length : 0;
+  const syncTargetCount = selectedImage
+    ? [...new Set(multiSelectedPaths)].filter((path) => path !== selectedImage.path).length
+    : 0;
+  const exportLabel =
+    numSelected > 1 && (isLibraryView || (selectedImage && multiSelectedPaths.includes(selectedImage.path)))
+      ? t('ui.bottomBar.tooltips.export') + ' (' + numSelected + ')'
+      : t('ui.bottomBar.tooltips.export');
   const filmstripId = useId();
   const canNavigateFilmstrip = !isLibraryView && showFilmstrip && onNavigatePhoto && selectedImage;
   const previousPhoto = canNavigateFilmstrip
@@ -839,15 +857,15 @@ export default function BottomBar({
               <span className="editor-library-action-label">{t('library.actions.info')}</span>
             </button>
             <button
-              aria-label={t('ui.bottomBar.tooltips.export')}
+              aria-label={exportLabel}
               className="editor-library-action"
-              data-tooltip={t('ui.bottomBar.tooltips.export')}
+              data-tooltip={exportLabel}
               disabled={isExportDisabled}
               onClick={onExportClick}
               type="button"
             >
               <Download aria-hidden="true" size={15} />
-              <span className="editor-library-action-label">{t('ui.bottomBar.tooltips.export')}</span>
+              <span className="editor-library-action-label">{exportLabel}</span>
             </button>
             <span aria-hidden="true" className="mx-1 h-5 w-px bg-surface" />
             <button
@@ -1017,15 +1035,15 @@ export default function BottomBar({
                 )}
               </DockPopover>
               <button
-                aria-label={t('ui.bottomBar.tooltips.export')}
+                aria-label={exportLabel}
                 className="editor-footer-button is-primary editor-dock-labeled-action editor-dock-export"
-                data-tooltip={t('ui.bottomBar.tooltips.export')}
+                data-tooltip={exportLabel}
                 disabled={isExportDisabled}
                 onClick={onExportClick}
                 type="button"
               >
                 <Download aria-hidden="true" size={15} />
-                <span className="editor-dock-action-label">{t('ui.bottomBar.tooltips.export')}</span>
+                <span className="editor-dock-action-label">{exportLabel}</span>
               </button>
             </div>
           </>

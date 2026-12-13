@@ -10,7 +10,19 @@ const PRIMARY_SIDECAR_NAME: &str = "primary.rrdata";
 const SIDECAR_DIRECTORY_NAME: &str = "sidecars-v1";
 
 static SIDECAR_ROOT: OnceLock<PathBuf> = OnceLock::new();
-static MIGRATION_LOCK: Mutex<()> = Mutex::new(());
+// Writes to a photo must serialize with its migrations, recovery, snapshots
+// and auto edits. Independent files can wait for durable storage in parallel.
+// Fixed stripes keep the lock table bounded even for very large libraries.
+pub(crate) fn lock_sidecar(path: &Path) -> std::sync::MutexGuard<'static, ()> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    static LOCKS: [Mutex<()>; 256] = [const { Mutex::new(()) }; 256];
+    let mut key = DefaultHasher::new();
+    path.hash(&mut key);
+    LOCKS[key.finish() as usize % LOCKS.len()]
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+}
+
 static MIGRATED_LEGACY_DIRECTORIES: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
 
 pub fn initialize(app_data_dir: &Path) -> Result<(), String> {
@@ -40,7 +52,7 @@ pub fn is_initialized() -> bool {
     SIDECAR_ROOT.get().is_some()
 }
 
-fn storage_root() -> &'static Path {
+pub(crate) fn storage_root() -> &'static Path {
     SIDECAR_ROOT
         .get()
         .expect("sidecar storage must be initialized during application setup")
@@ -107,10 +119,23 @@ fn migrate_legacy_sidecar(legacy_path: &Path, private_path: &Path) {
         return;
     }
 
-    let _migration_guard = MIGRATION_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _migration_guard = lock_sidecar(private_path);
     if !legacy_path.is_file() {
+        return;
+    }
+
+    // First import on the same macOS volume can move the already-persisted
+    // document atomically. Keep copy-and-publish for cross-volume photos,
+    // links, read-only files and any existing destination. The per-photo
+    // lock also covers private writes that could otherwise race this check.
+    #[cfg(target_os = "macos")]
+    if let Ok(meta) = fs::symlink_metadata(legacy_path)
+        && meta.is_file()
+        && !meta.permissions().readonly()
+        && std::os::unix::fs::MetadataExt::nlink(&meta) == 1
+        && fs::symlink_metadata(private_path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+        && fs::rename(legacy_path, private_path).is_ok()
+    {
         return;
     }
 
@@ -392,7 +417,15 @@ mod tests {
         )
         .expect("create legacy virtual-copy sidecar");
 
+        #[cfg(target_os = "macos")]
+        let original_inode =
+            std::os::unix::fs::MetadataExt::ino(&fs::metadata(&legacy_primary).unwrap());
         let private_primary = primary_sidecar_path(&source_image);
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            original_inode,
+            std::os::unix::fs::MetadataExt::ino(&fs::metadata(&private_primary).unwrap())
+        );
         assert!(private_primary.starts_with(&app_data_directory));
         assert!(!private_primary.starts_with(&photo_directory));
         assert!(private_primary.is_file());

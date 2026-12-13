@@ -243,7 +243,7 @@ pub async fn export_images(
     match completion_rx {
         Some(rx) => match rx.await {
             Ok(Ok(())) => Ok(()),
-            Ok(Err(error_count)) => Err(format!("Export completed with {error_count} error(s).")),
+            Ok(Err(error)) => Err(error),
             Err(_) => Err("Export task ended before reporting completion.".to_string()),
         },
         None => Ok(()),
@@ -553,9 +553,7 @@ pub async fn batch_geometry_correction(
 
     match completion_rx.await {
         Ok(Ok(())) => Ok(result),
-        Ok(Err(error_count)) => Err(format!(
-            "Batch correction completed with {error_count} export error(s)."
-        )),
+        Ok(Err(error)) => Err(error),
         Err(_) => Err("Batch correction stopped before reporting completion.".to_string()),
     }
 }

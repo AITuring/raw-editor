@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use super::{
     clean_ascii_value, extract_metadata, format_exif_exposure_time, format_lens_specification,
-    load_sidecar, read_exif, save_sidecar, truncate_large_exif,
+    load_sidecar, read_exif, sidecar::cache_exif, truncate_large_exif,
 };
 
 pub fn get_primary_sidecar_path(image_path: &Path) -> PathBuf {
@@ -26,11 +26,6 @@ pub fn get_rrexif_path(image_path: &Path) -> PathBuf {
 fn load_primary_metadata(image_path: &Path) -> ImageMetadata {
     let primary = get_primary_sidecar_path(image_path);
     load_sidecar(&primary)
-}
-
-fn save_primary_metadata(image_path: &Path, metadata: &ImageMetadata) -> std::io::Result<()> {
-    let primary = get_primary_sidecar_path(image_path);
-    save_sidecar(&primary, metadata).map_err(std::io::Error::other)
 }
 
 pub fn read_rrexif_sidecar(image_path: &Path) -> Option<HashMap<String, String>> {
@@ -50,12 +45,10 @@ pub fn read_rrexif_sidecar(image_path: &Path) -> Option<HashMap<String, String>>
         && let Ok(content) = fs::read_to_string(&legacy)
         && let Ok(map) = serde_json::from_str::<HashMap<String, String>>(&content)
     {
-        if crate::sidecar_storage::is_initialized() {
-            let mut migrated = load_primary_metadata(image_path);
-            migrated.exif = Some(map.clone());
-            if save_primary_metadata(image_path, &migrated).is_ok() {
-                let _ = fs::remove_file(&legacy);
-            }
+        if crate::sidecar_storage::is_initialized()
+            && cache_exif(&get_primary_sidecar_path(image_path), map.clone()).is_ok()
+        {
+            let _ = fs::remove_file(&legacy);
         }
         return Some(map);
     }
@@ -136,18 +129,14 @@ pub fn read_exif_data(path: &str, file_bytes: &[u8]) -> HashMap<String, String> 
     let source_path = Path::new(path);
     if let Some(mut sidecar_exif) = read_rrexif_sidecar(source_path) {
         if enrich_raw_white_balance(path, file_bytes, &mut sidecar_exif) {
-            let mut metadata = load_primary_metadata(source_path);
-            metadata.exif = Some(sidecar_exif.clone());
-            let _ = save_primary_metadata(source_path, &metadata);
+            let _ = cache_exif(&get_primary_sidecar_path(source_path), sidecar_exif.clone());
         }
         return sidecar_exif;
     }
 
     let exif_map = read_exif_data_from_bytes(path, file_bytes);
     if !exif_map.is_empty() {
-        let mut metadata = load_primary_metadata(source_path);
-        metadata.exif = Some(exif_map.clone());
-        let _ = save_primary_metadata(source_path, &metadata);
+        let _ = cache_exif(&get_primary_sidecar_path(source_path), exif_map.clone());
     }
     exif_map
 }
@@ -165,9 +154,7 @@ pub fn persist_exif_if_missing(source_path: &Path, source_path_str: &str, file_b
         && let Ok(content) = fs::read_to_string(&legacy)
         && let Ok(map) = serde_json::from_str::<HashMap<String, String>>(&content)
     {
-        let mut metadata = load_primary_metadata(source_path);
-        metadata.exif = Some(map);
-        if save_primary_metadata(source_path, &metadata).is_ok() {
+        if cache_exif(&get_primary_sidecar_path(source_path), map).is_ok() {
             let _ = fs::remove_file(&legacy);
         }
         return;
@@ -178,12 +165,7 @@ pub fn persist_exif_if_missing(source_path: &Path, source_path_str: &str, file_b
         return;
     }
 
-    let mut metadata = load_primary_metadata(source_path);
-
-    if metadata.exif.is_none() {
-        metadata.exif = Some(exif_map);
-        let _ = save_primary_metadata(source_path, &metadata);
-    }
+    let _ = cache_exif(&get_primary_sidecar_path(source_path), exif_map);
 }
 
 pub fn write_rrexif_sidecar(source_path_str: &str, target_image_path: &Path) -> Result<(), String> {
@@ -201,8 +183,6 @@ pub fn write_rrexif_sidecar(source_path_str: &str, target_image_path: &Path) -> 
         return Ok(());
     }
 
-    let mut metadata = load_primary_metadata(target_image_path);
-    metadata.exif = Some(exif_data);
-    save_primary_metadata(target_image_path, &metadata)
+    cache_exif(&get_primary_sidecar_path(target_image_path), exif_data)
         .map_err(|e| format!("Failed to write sidecar: {}", e))
 }

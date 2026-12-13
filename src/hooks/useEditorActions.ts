@@ -67,16 +67,40 @@ export function queueBatchEdit<T>(task: () => Promise<T>): Promise<T> {
   return applied;
 }
 
+// Track only writes touching this selection. The serial queue itself recovers
+// after errors and cannot tell an overlapping export that its sync failed.
+const pendingTransfers = new Map<Promise<void>, Set<string>>();
+
+async function waitForSaves(paths: string[]) {
+  const results = await Promise.all(paths.map(getPendingImageSave));
+  if (results.includes(false)) throw new Error(i18n.t('editor.crop.syncTargetSaveFailed'));
+}
+
+export async function waitForExportEdits(paths: string[]) {
+  debouncedSave.flush();
+  const transfers = [...pendingTransfers].filter(([, targets]) => paths.some((path) => targets.has(path)));
+  await Promise.all([waitForSaves(paths), ...transfers.map(([task]) => task)]);
+}
+
 export function applyEditsToPaths(
   paths: string[],
   adjustments: Partial<Adjustments>,
   sourceProcessVersion?: number,
+  referencePath?: string,
 ): Promise<void> {
   // Repeated syncs must reach disk in the order in which the edits were made.
   // A crop transfer may wait for the target RAW to be decoded.
-  return queueBatchEdit(() =>
-    invoke<void>(Invokes.ApplyAdjustmentsToPaths, { paths, adjustments, sourceProcessVersion }),
-  );
+  const targets = new Set(paths);
+  const dependencies = [...targets];
+  if (referencePath) dependencies.push(referencePath);
+  const transfer = queueBatchEdit(async () => {
+    await waitForSaves(dependencies);
+    await invoke<void>(Invokes.ApplyAdjustmentsToPaths, { paths: [...targets], adjustments, sourceProcessVersion });
+  });
+  pendingTransfers.set(transfer, targets);
+  return transfer.finally(() => {
+    pendingTransfers.delete(transfer);
+  });
 }
 
 export function useEditorActions() {
@@ -391,7 +415,7 @@ export function useEditorActions() {
     const { setProcess } = useProcessStore.getState();
 
     if (!selectedImage) return;
-    const targetPaths = multiSelectedPaths.filter((p) => p !== selectedImage.path);
+    const targetPaths = [...new Set(multiSelectedPaths)].filter((p) => p !== selectedImage.path);
     if (targetPaths.length === 0) return;
 
     const copyPaste = appSettings?.copyPasteSettings;
@@ -436,11 +460,15 @@ export function useEditorActions() {
         );
       }
       targetPaths.forEach((p) => globalImageCache.delete(p));
-      await applyEditsToPaths(targetPaths, adjustmentsToApply, adjustments.processVersion);
+      // Flush before queuing the transfer, without committing a temporary crop draft.
+      if (useEditorStore.getState().cropEditBase) throw new Error(i18n.t('editor.crop.syncTargetSaveFailed'));
+      debouncedSave(selectedImage.path, adjustments);
+      debouncedSave.flush();
+      await applyEditsToPaths(targetPaths, adjustmentsToApply, adjustments.processVersion, selectedImage.path);
       setProcess({ isPasted: true });
       message.success(i18n.t('ui.bottomBar.syncSuccess', { total: targetPaths.length }));
     } catch (err) {
-      message.error(`Failed to sync adjustments: ${err}`);
+      message.error(i18n.t('editor.crop.transferFailed', { error: String(err) }));
     }
   }, []);
 

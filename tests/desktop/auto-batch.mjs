@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 // Only injected by the isolated desktop acceptance runner. Exercise the real
 // library menu, toast buttons, persistent storage, IPC and native file writes.
 import { useEditorStore } from '../../src/store/useEditorStore';
@@ -22,7 +23,9 @@ const button = (selector, label) =>
   waitFor(() => [...document.querySelectorAll(selector)].find((el) => el.innerText.trim() === label));
 
 async function test() {
-  const { paths, phase, editor } = await (await fetch('/case.json', { cache: 'no-store' })).json();
+  const { paths, phase, editor, delivery, formatsOnly, syncOnly, cold } = await (
+    await fetch('/case.json', { cache: 'no-store' })
+  ).json();
   const n = paths.length;
   await report('boot', { phase, origin: location.origin });
   await waitFor(() => useSettingsStore.getState().appSettings);
@@ -30,10 +33,22 @@ async function test() {
   const settings = useSettingsStore.getState().appSettings;
   useSettingsStore
     .getState()
-    .setAppSettings({ ...settings, copyPasteSettings: { ...settings.copyPasteSettings, autoSync: true } });
+    .setAppSettings({ ...settings, copyPasteSettings: { ...settings.copyPasteSettings, autoSync: !delivery } });
   const retry = () => button('.app-message button', i18n.t('library.actions.retry'));
   if (phase === 'start') {
     if (queue()) throw new Error('Expected a clean profile');
+    let exif = {};
+    if (delivery && !cold) {
+      const loadStart = performance.now();
+      // Separately measure library entry, including migration and the normal EXIF cache.
+      exif = await invoke('read_exif_for_paths', { paths });
+      for (const [index, path] of paths.entries()) {
+        const meta = await invoke('load_metadata', { path });
+        if (meta.fixtureId !== index || meta.adjustments.exposure != null)
+          throw new Error('Unexpected fixture ' + index + ' ' + JSON.stringify(Object.keys(meta)));
+      }
+      await report('loaded', { exif: Object.keys(exif).length, loadMs: Math.round(performance.now() - loadStart) });
+    }
     useLibraryStore.getState().setLibrary({
       imageList: paths.map((path) => ({
         path,
@@ -42,12 +57,12 @@ async function test() {
         modified: 0,
         rating: 0,
         tags: [],
-        exif: null,
+        exif: exif[path] ?? null,
         is_virtual_copy: false,
         is_cloud_placeholder: false,
         group_id: null,
       })),
-      multiSelectedPaths: paths,
+      multiSelectedPaths: delivery ? [paths[0]] : paths,
       libraryActivePath: paths[0],
       isTreeLoading: false,
       isViewLoading: false,
@@ -61,6 +76,21 @@ async function test() {
       await waitFor(() => useEditorStore.getState().selectedImage?.isNativeReady);
       const active = useEditorStore.getState().selectedImage.path;
       await sleep(700);
+      if (delivery) {
+        const { testDelivery } = await import('./delivery.mjs');
+        return testDelivery({
+          paths,
+          active,
+          delivery,
+          formatsOnly,
+          syncOnly,
+          report,
+          sleep,
+          waitFor,
+          button,
+          message,
+        });
+      }
       const back = await waitFor(() => document.querySelector('[data-bench-id="back-to-library"]'));
       back.click();
       useLibraryStore

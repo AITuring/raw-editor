@@ -133,14 +133,26 @@ def monitor(app, home, events, case, previous):
                 return previous
 
 
-def run(root, ui, editor, quick):
+def run(root, ui, options):
+    editor, quick = options.editor, options.quick
+    sync_only = options.sync_only or options.cold_sync
+    delivery = options.delivery or sync_only or options.formats_only
     events = queue.Queue()
     case = {'phase': 'start', 'paths': [], 'editor': editor}
     inputs = list(fixtures())
     assert len(inputs) == len(set(inputs)) == 50
     # Clone on APFS. The test must never touch user settings or adjacent sidecars.
-    for index, src in enumerate(inputs[:6] if editor or quick else inputs):
+    if delivery:
+        import delivery_check
+        case['delivery'] = delivery_check.prepare(root, options.formats_only)
+        case['formatsOnly'] = options.formats_only
+        case['syncOnly'] = sync_only
+        case['cold'] = options.cold_sync
+        case['editor'] = True
+    for index, src in enumerate(inputs[:6] if quick or (editor and not delivery) else inputs):
         target = root / f'{index:02}-{src.name}'
+        if delivery:
+            target = delivery_check.seed(root, target, index)
         subprocess.run(['/bin/cp', '-c', src, target], check=True)
         case['paths'].append(str(target))
     home = root / 'profile'
@@ -152,10 +164,12 @@ def run(root, ui, editor, quick):
     with ThreadingHTTPServer(('127.0.0.1', PORT), make_handler(ui, case, events)) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         previous = {}
-        for phase in ['start', 'restart']:
+        for phase in (['start'] if delivery else ['start', 'restart']):
             case['phase'] = phase
             with subprocess.Popen([EXE], env=env, cwd=ROOT/'src-tauri') as app:
                 try:
+                    if delivery:
+                        return delivery_check.monitor(app, home, events, case, APP)
                     previous = monitor(app, home, events, case, previous)
                 finally:
                     if app.poll() is None:
@@ -167,7 +181,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ui', type=Path, help='Test-only bundle directory')
     parser.add_argument('--editor', action='store_true', help='Test six files with the first open in Develop')
+    parser.add_argument('--formats-only', action='store_true', help='Run just the six paired format checks after sync')
+    parser.add_argument('--cold-sync', action='store_true', help='Include first-use legacy migration in the sync test')
+    parser.add_argument('--sync-only', action='store_true', help='Verify just the timed settings transfer')
+    parser.add_argument('--delivery', action='store_true', help='Sync settings and export through the editor')
     parser.add_argument('--quick', action='store_true', help='Test the library workflow with six files')
     options = parser.parse_args()
     with TemporaryDirectory(prefix='batch-recovery-') as tmp:
-        run(Path(tmp), options.ui.resolve(), options.editor, options.quick)
+        run(Path(tmp), options.ui.resolve(), options)

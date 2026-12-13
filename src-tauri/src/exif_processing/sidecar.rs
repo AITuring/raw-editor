@@ -5,14 +5,12 @@
 
 use crate::image_processing::ImageMetadata;
 use crate::image_processing::SIDECAR_SCHEMA_VERSION;
+use crate::sidecar_storage::lock_sidecar;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use tempfile::NamedTempFile;
-
-static SIDECAR_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug)]
 pub(super) enum SidecarReadError {
@@ -42,7 +40,56 @@ pub(super) fn sidecar_backup_path(sidecar_path: &Path) -> PathBuf {
     sidecar_path.with_file_name(filename)
 }
 
-fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+// All private sidecars share one storage root. On macOS use ordered
+// barriers for individual writes and one full device flush before acknowledging
+// the group. Other platforms and single saves retain per-file sync_all.
+#[derive(Default)]
+pub(crate) struct SidecarWrites {
+    volume: Option<fs::File>,
+}
+
+impl SidecarWrites {
+    pub(crate) fn batch() -> Result<Self, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let volume = fs::File::open(crate::sidecar_storage::storage_root())
+                .map_err(|e| e.to_string())?;
+            Ok(Self {
+                volume: Some(volume),
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
+        Ok(Self::default())
+    }
+
+    fn sync(&self, file: &fs::File) -> std::io::Result<()> {
+        #[cfg(target_os = "macos")]
+        if self.volume.is_some() {
+            use std::os::fd::AsRawFd;
+            // SAFETY: the borrowed descriptor remains valid for this call.
+            // F_BARRIERFSYNC takes no pointer argument. Unsupported filesystems
+            // fall back to the ordinary full sync.
+            if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_BARRIERFSYNC) } == 0 {
+                return Ok(());
+            }
+        }
+        file.sync_all()
+    }
+
+    pub(crate) fn save(&self, path: &Path, metadata: &ImageMetadata) -> Result<(), String> {
+        let _guard = lock_sidecar(path);
+        save_sidecar_locked(path, metadata.clone(), WriteKind::Edit, self)
+    }
+
+    pub(crate) fn finish(self) -> Result<(), String> {
+        if let Some(volume) = self.volume {
+            volume.sync_all().map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+}
+
+fn atomic_write_bytes(path: &Path, bytes: &[u8], writes: &SidecarWrites) -> std::io::Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| std::io::Error::other("Sidecar path has no parent directory"))?;
@@ -51,11 +98,11 @@ fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut temporary = NamedTempFile::new_in(parent)?;
     temporary.write_all(bytes)?;
     temporary.flush()?;
-    temporary.as_file().sync_all()?;
+    writes.sync(temporary.as_file())?;
     temporary.persist(path).map_err(|error| error.error)?;
 
     #[cfg(unix)]
-    fs::File::open(parent)?.sync_all()?;
+    writes.sync(&fs::File::open(parent)?)?;
     Ok(())
 }
 
@@ -114,17 +161,14 @@ pub(super) fn read_sidecar_document(
 fn write_metadata_without_backup(
     sidecar_path: &Path,
     metadata: &ImageMetadata,
+    writes: &SidecarWrites,
 ) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(metadata).map_err(|error| error.to_string())?;
-    atomic_write_bytes(sidecar_path, &json).map_err(|error| error.to_string())
+    atomic_write_bytes(sidecar_path, &json, writes).map_err(|error| error.to_string())
 }
 
 pub fn save_sidecar(sidecar_path: &Path, metadata: &ImageMetadata) -> Result<(), String> {
-    let _write_guard = SIDECAR_WRITE_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-
-    save_sidecar_locked(sidecar_path, metadata.clone(), true)
+    SidecarWrites::default().save(sidecar_path, metadata)
 }
 
 /// Commit the analysis only if the photo still has the edits we analyzed.
@@ -135,9 +179,7 @@ pub(crate) fn commit_auto_tone(
     tone: serde_json::Value,
     receipt: Option<&str>,
 ) -> Result<ImageMetadata, String> {
-    let _guard = SIDECAR_WRITE_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = lock_sidecar(path);
     let mut meta = match read_sidecar_document(path) {
         Ok((meta, _)) => meta,
         Err(SidecarReadError::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => {
@@ -163,7 +205,12 @@ pub(crate) fn commit_auto_tone(
     if let Some(id) = receipt {
         meta.extra.insert("lastAutoBatch".into(), id.into());
     }
-    save_sidecar_locked(path, meta.clone(), true)?;
+    save_sidecar_locked(
+        path,
+        meta.clone(),
+        WriteKind::Edit,
+        &SidecarWrites::default(),
+    )?;
     Ok(meta)
 }
 
@@ -171,9 +218,7 @@ pub fn save_editor_snapshots(
     sidecar_path: &Path,
     snapshots: serde_json::Value,
 ) -> Result<(), String> {
-    let _write_guard = SIDECAR_WRITE_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _write_guard = lock_sidecar(sidecar_path);
 
     let mut metadata = match read_sidecar_document(sidecar_path) {
         Ok((metadata, _)) => metadata,
@@ -190,7 +235,45 @@ pub fn save_editor_snapshots(
             .map_err(|backup_error| format!("{primary_error}; sidecar backup: {backup_error}"))?,
     };
     metadata.extra.insert("editorSnapshots".into(), snapshots);
-    save_sidecar_locked(sidecar_path, metadata, false)
+    save_sidecar_locked(
+        sidecar_path,
+        metadata,
+        WriteKind::Snapshots,
+        &SidecarWrites::default(),
+    )
+}
+
+#[derive(PartialEq)]
+enum WriteKind {
+    Edit,
+    Snapshots,
+    ExifCache,
+}
+
+// Decoding a thumbnail or export may finish after a sync. Merge just the
+// EXIF cache into the latest document while holding the same per-photo lock.
+pub(super) fn cache_exif(
+    path: &Path,
+    exif: std::collections::HashMap<String, String>,
+) -> Result<(), String> {
+    let _guard = lock_sidecar(path);
+    let mut metadata = match read_sidecar_document(path) {
+        Ok((current, _)) => current,
+        Err(SidecarReadError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            ImageMetadata::default()
+        }
+        Err(e) => return Err(e.to_string()),
+    };
+    if metadata.exif.as_ref() == Some(&exif) {
+        return Ok(());
+    }
+    metadata.exif = Some(exif);
+    save_sidecar_locked(
+        path,
+        metadata,
+        WriteKind::ExifCache,
+        &SidecarWrites::default(),
+    )
 }
 
 // The write lock covers both reading the latest snapshot list and replacing the
@@ -198,7 +281,8 @@ pub fn save_editor_snapshots(
 fn save_sidecar_locked(
     sidecar_path: &Path,
     mut metadata: ImageMetadata,
-    preserve_snapshots: bool,
+    kind: WriteKind,
+    writes: &SidecarWrites,
 ) -> Result<(), String> {
     if metadata.version != SIDECAR_SCHEMA_VERSION {
         return Err(format!(
@@ -231,7 +315,10 @@ fn save_sidecar_locked(
                         .entry("lastAutoBatch".to_owned())
                         .or_insert_with(|| id.clone());
                 }
-                if preserve_snapshots {
+                if metadata.exif.is_none() {
+                    metadata.exif = current_metadata.exif;
+                }
+                if kind != WriteKind::Snapshots {
                     match current_metadata.extra.get("editorSnapshots") {
                         Some(snapshots) => {
                             metadata
@@ -243,9 +330,13 @@ fn save_sidecar_locked(
                         }
                     }
                 }
-                let current = fs::read(sidecar_path).map_err(|error| error.to_string())?;
-                atomic_write_bytes(&sidecar_backup_path(sidecar_path), &current)
-                    .map_err(|error| error.to_string())?;
+                // Cache fills must not rotate away the last user edit.
+                let backup = sidecar_backup_path(sidecar_path);
+                if kind != WriteKind::ExifCache || !backup.is_file() {
+                    let current = fs::read(sidecar_path).map_err(|error| error.to_string())?;
+                    atomic_write_bytes(&backup, &current, writes)
+                        .map_err(|error| error.to_string())?;
+                }
             }
             Err(SidecarReadError::FutureVersion(version)) => {
                 return Err(format!(
@@ -258,7 +349,7 @@ fn save_sidecar_locked(
         }
     }
 
-    write_metadata_without_backup(sidecar_path, &metadata)
+    write_metadata_without_backup(sidecar_path, &metadata, writes)
 }
 
 pub fn truncate_large_exif(value: &str) -> String {
@@ -302,6 +393,13 @@ pub fn load_sidecar_checked(sidecar_path: &Path) -> Result<ImageMetadata, String
             "sidecar schema version {version} is newer than supported version {SIDECAR_SCHEMA_VERSION}"
         )),
         Err(primary_error) => {
+            let _write_guard = lock_sidecar(sidecar_path);
+            // Another writer may already have repaired or upgraded the document.
+            match read_sidecar_document(sidecar_path) {
+                Ok((current, _)) => return Ok(current),
+                Err(error @ SidecarReadError::FutureVersion(_)) => return Err(error.to_string()),
+                Err(_) => {}
+            }
             let backup_path = sidecar_backup_path(sidecar_path);
             let (metadata, _) = read_sidecar_document(&backup_path).map_err(|backup_error| {
                 format!(
@@ -311,10 +409,7 @@ pub fn load_sidecar_checked(sidecar_path: &Path) -> Result<ImageMetadata, String
                 )
             })?;
 
-            let _write_guard = SIDECAR_WRITE_LOCK
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            write_metadata_without_backup(sidecar_path, &metadata)?;
+            write_metadata_without_backup(sidecar_path, &metadata, &SidecarWrites::default())?;
             log::warn!(
                 "Recovered damaged sidecar {} from {}",
                 sidecar_path.display(),
@@ -332,5 +427,45 @@ pub fn load_sidecar(sidecar_path: &Path) -> ImageMetadata {
             log::error!("Failed to load sidecar {}: {error}", sidecar_path.display());
             ImageMetadata::default()
         }
+    }
+}
+
+#[test]
+fn batch_writes_keep_every_previous_revision_recoverable() {
+    use rayon::prelude::*;
+    let directory = tempfile::tempdir().unwrap();
+    let writes = SidecarWrites {
+        volume: Some(
+            fs::File::open(directory.path()).unwrap_or_else(|_| tempfile::tempfile().unwrap()),
+        ),
+    };
+    let paths: Vec<_> = (0..50)
+        .map(|i| directory.path().join(format!("{i}.rrdata")))
+        .collect();
+    paths.par_iter().enumerate().for_each(|(i, path)| {
+        let mut metadata = ImageMetadata {
+            adjustments: serde_json::json!({"processVersion": 21, "exposure": 0}),
+            rating: (i % 6) as u8,
+            ..ImageMetadata::default()
+        };
+        metadata
+            .extra
+            .insert("fixture".into(), serde_json::json!(i));
+        writes.save(path, &metadata).unwrap();
+        metadata.adjustments["exposure"] = serde_json::json!(0.75);
+        writes.save(path, &metadata).unwrap();
+    });
+    writes.finish().unwrap();
+    for (i, path) in paths.iter().enumerate() {
+        cache_exif(path, [("Model".to_string(), "Test".to_string())].into()).unwrap();
+        let current = load_sidecar_checked(path).unwrap();
+        assert_eq!(current.exif.unwrap()["Model"], "Test");
+        assert_eq!(current.adjustments["exposure"], 0.75);
+        assert_eq!(current.extra["fixture"], i);
+        fs::write(path, b"{").unwrap();
+        let recovered = load_sidecar_checked(path).unwrap();
+        assert_eq!(recovered.adjustments["exposure"], 0);
+        assert_eq!(recovered.extra["fixture"], i);
+        assert_eq!(recovered.rating, (i % 6) as u8);
     }
 }

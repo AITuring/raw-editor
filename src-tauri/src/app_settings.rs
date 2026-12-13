@@ -233,6 +233,8 @@ pub struct ExportPreset {
     pub file_format: String,
     #[serde(default)]
     pub bit_depth: Option<u8>,
+    #[serde(default)]
+    pub color_space: Option<String>,
     pub jpeg_quality: u8,
     pub enable_resize: bool,
     pub resize_mode: String,
@@ -262,6 +264,7 @@ pub fn default_export_presets() -> Vec<ExportPreset> {
             name: "High Quality".to_string(),
             file_format: "jpeg".to_string(),
             bit_depth: Some(8),
+            color_space: None,
             jpeg_quality: 95,
             enable_resize: false,
             resize_mode: "longEdge".to_string(),
@@ -285,6 +288,7 @@ pub fn default_export_presets() -> Vec<ExportPreset> {
             name: "Fast (Web)".to_string(),
             file_format: "jpeg".to_string(),
             bit_depth: Some(8),
+            color_space: None,
             jpeg_quality: 80,
             enable_resize: true,
             resize_mode: "width".to_string(),

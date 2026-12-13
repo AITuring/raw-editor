@@ -44,6 +44,7 @@ export function useExportSettings() {
   const handleApplyPreset = useCallback((preset: ExportPreset) => {
     const usesLegacyEmptyWatermark = !preset.watermarkPath;
     setFileFormatState(preset.fileFormat);
+    setColorSpace(preset.colorSpace ?? 'srgb');
     setBitDepth(
       (preset.bitDepth ??
         (preset.fileFormat === FileFormats.Png || preset.fileFormat === FileFormats.Tiff ? 16 : 8)) === 16 &&
@@ -82,6 +83,7 @@ export function useExportSettings() {
     () => ({
       fileFormat,
       bitDepth,
+      colorSpace,
       jpegQuality,
       enableResize,
       resizeMode,
@@ -107,6 +109,7 @@ export function useExportSettings() {
     [
       fileFormat,
       bitDepth,
+      colorSpace,
       jpegQuality,
       enableResize,
       resizeMode,

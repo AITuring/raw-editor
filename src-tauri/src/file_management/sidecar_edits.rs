@@ -366,6 +366,11 @@ pub async fn apply_adjustments_to_paths(
             .clone();
 
         let transfers_crop = adjustments["crop"]["unit"].as_str() == Some("%");
+        let writes = if !transfers_crop && paths.len() > 1 {
+            crate::exif_processing::SidecarWrites::batch()?
+        } else {
+            crate::exif_processing::SidecarWrites::default()
+        };
         let update_path = |path: &String| -> Result<String, String> {
             let (source, sidecar_path) = parse_virtual_path(path);
             let crop_dimensions = transfers_crop
@@ -408,7 +413,8 @@ pub async fn apply_adjustments_to_paths(
             );
 
             existing_metadata.adjustments = new_adjustments;
-            crate::exif_processing::save_sidecar(&sidecar_path, &existing_metadata)
+            writes
+                .save(&sidecar_path, &existing_metadata)
                 .map_err(|error| format!("{path}: {error}"))?;
 
             if enable_xmp_sync {
@@ -418,12 +424,21 @@ pub async fn apply_adjustments_to_paths(
         };
         // RAW dimensions are taken from the decoded, EXIF-oriented source.
         // Bound peak memory by processing one full-resolution source at a time.
-        let outcomes: Vec<_> = if transfers_crop {
+        let outcomes: Vec<_> = if transfers_crop || paths.len() <= 1 {
             paths.iter().map(update_path).collect()
         } else {
-            paths.par_iter().map(update_path).collect()
+            // Keep fsync waits off the global Rayon pool used by RAW decode
+            // and GPU band uploads. Each job only holds sidecar metadata.
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(paths.len().min(12))
+                .thread_name(|i| format!("sidecar-sync-{i}"))
+                .build()
+                .map_err(|e| e.to_string())?;
+            pool.install(|| paths.par_iter().map(update_path).collect())
         };
 
+        // Flush successful photos even if another target failed.
+        writes.finish()?;
         let (mut paths, mut errors) = (Vec::new(), Vec::new());
         for outcome in outcomes {
             match outcome {
@@ -451,7 +466,13 @@ pub async fn apply_adjustments_to_paths(
 
                 let gpu_context = gpu_processing::get_or_init_gpu_context(&state, &app_handle).ok();
 
-                paths.par_iter().for_each(|path_str| {
+                // GPU upload itself needs Rayon. Never block its workers on the GPU lock.
+                for path_str in &paths {
+                    // A batch export already decodes the full RAWs. Yield background
+                    // thumbnail work between photos, without holding any render lock.
+                    while paths.len() > 1 && state.export_task_token.lock().unwrap().is_some() {
+                        thread::sleep(std::time::Duration::from_millis(150));
+                    }
                     let result = generate_single_thumbnail_and_cache(
                         path_str,
                         &thumb_cache_dir,
@@ -473,7 +494,7 @@ pub async fn apply_adjustments_to_paths(
                     }
 
                     increment_thumbnail_progress(&state, &app_handle);
-                });
+                }
             });
         }
 
@@ -532,7 +553,8 @@ pub async fn reset_adjustments_for_paths(
 
         let gpu_context = gpu_processing::get_or_init_gpu_context(&state, &app_handle).ok();
 
-        paths.par_iter().for_each(|path_str| {
+        // GPU upload itself needs Rayon. Never block its workers on the GPU lock.
+        for path_str in &paths {
             let result = generate_single_thumbnail_and_cache(
                 path_str,
                 &thumb_cache_dir,
@@ -548,7 +570,7 @@ pub async fn reset_adjustments_for_paths(
             }
 
             increment_thumbnail_progress(&state, &app_handle);
-        });
+        }
     });
 
     Ok(())

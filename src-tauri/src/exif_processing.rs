@@ -7,7 +7,7 @@ use crate::image_processing::ImageMetadata;
 use crate::image_processing::SIDECAR_SCHEMA_VERSION;
 
 mod sidecar;
-pub(crate) use sidecar::commit_auto_tone;
+pub(crate) use sidecar::{SidecarWrites, commit_auto_tone};
 
 pub use sidecar::{
     load_sidecar, load_sidecar_checked, save_editor_snapshots, save_sidecar, truncate_large_exif,

@@ -19,7 +19,7 @@ use crate::image_processing::get_or_init_gpu_context;
 use crate::load_settings;
 use image::DynamicImage;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
@@ -100,6 +100,62 @@ fn relative_export_dir_for_preserved_folders(
         })
 }
 
+// Resize runs after decoding. Even a small JPEG can need the full Bayer,
+// demosaiced float image, denoise buffers and GPU staging at the same time.
+fn export_parallelism(count: usize, cores: usize, available_gb: f64, raw: bool) -> usize {
+    let (gb_per_job, cap) = if raw { (8., 2) } else { (4., 4) };
+    let jobs = (available_gb / gb_per_job) as usize;
+    jobs.min(count).min(cores).clamp(1, cap)
+}
+
+#[test]
+fn raw_export_limits_simultaneous_full_resolution_decodes() {
+    assert_eq!(export_parallelism(50, 10, 0., true), 1);
+    assert_eq!(export_parallelism(50, 10, 15., true), 1);
+    assert_eq!(export_parallelism(50, 10, 32., true), 2);
+    assert_eq!(export_parallelism(50, 10, 32., false), 4);
+    assert_eq!(export_parallelism(1, 10, 32., false), 1);
+}
+
+// Reserve in selection order, before concurrent encoders can race to persist
+// two equal stems from different folders. Keep explicit single-file saves intact.
+fn reserve_output_path(reserved: &mut HashSet<String>, requested: PathBuf) -> PathBuf {
+    let mut candidate = requested.clone();
+    let mut index = 2;
+    while !reserved.insert(candidate.to_string_lossy().to_lowercase()) {
+        let stem = requested.file_stem().unwrap_or_default().to_string_lossy();
+        let extension = requested.extension().unwrap_or_default().to_string_lossy();
+        candidate = requested.with_file_name(format!("{stem}_{index}.{extension}"));
+        index += 1;
+    }
+    candidate
+}
+
+#[test]
+fn repeated_batch_names_are_distinct_even_on_case_insensitive_volumes() {
+    let mut used = HashSet::new();
+    for (requested, expected) in [
+        ("out/DSC.jpg", "out/DSC.jpg"),
+        ("out/dsc_2.jpg", "out/dsc_2.jpg"),
+        ("out/dsc.jpg", "out/dsc_3.jpg"),
+        ("other/DSC.jpg", "other/DSC.jpg"),
+    ] {
+        assert_eq!(
+            reserve_output_path(&mut used, requested.into()),
+            Path::new(expected)
+        );
+    }
+}
+
+fn cancelled_before_start(
+    completion: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
+) -> Result<(), String> {
+    if let Some(tx) = completion {
+        let _ = tx.send(Err("Export cancelled".into()));
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn export_images_impl(
     paths: Vec<String>,
@@ -111,9 +167,12 @@ pub(super) async fn export_images_impl(
     adjustments_mode: ExportAdjustmentsMode,
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
-    completion_tx: Option<tokio::sync::oneshot::Sender<Result<(), usize>>>,
+    completion_tx: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
     event_scope: ExportTaskEventScope,
 ) -> Result<(), String> {
+    if paths.is_empty() {
+        return Err("No images selected for export".to_owned());
+    }
     if export_settings.hdr_output
         && !matches!(output_format.to_ascii_lowercase().as_str(), "jpg" | "jpeg")
     {
@@ -130,17 +189,19 @@ pub(super) async fn export_images_impl(
     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
 
     if cancellation_token.load(Ordering::SeqCst) {
-        return Ok(());
+        return cancelled_before_start(completion_tx);
     }
 
     let context = match get_or_init_gpu_context(&state, &app_handle) {
         Ok(context) => context,
-        Err(_) if cancellation_token.load(Ordering::SeqCst) => return Ok(()),
+        Err(_) if cancellation_token.load(Ordering::SeqCst) => {
+            return cancelled_before_start(completion_tx);
+        }
         Err(error) => return Err(error),
     };
 
     if cancellation_token.load(Ordering::SeqCst) {
-        return Ok(());
+        return cancelled_before_start(completion_tx);
     }
 
     let context = Arc::new(context);
@@ -154,13 +215,11 @@ pub(super) async fn export_images_impl(
     sys.refresh_memory();
 
     let available_ram_gb = sys.available_memory() as f64 / 1024.0 / 1024.0 / 1024.0;
-    let ram_based_limit = (available_ram_gb / 4.0).floor() as usize;
-
-    let num_threads = if paths.len() == 1 {
-        1
-    } else {
-        available_cores.min(ram_based_limit).clamp(1, 4)
-    };
+    let contains_raw = paths
+        .iter()
+        .any(|path| is_raw_file(path.split('?').next().unwrap_or(path)));
+    let num_threads =
+        export_parallelism(paths.len(), available_cores, available_ram_gb, contains_raw);
 
     log::info!(
         "Batch Export: {} cores, {:.1} GB free RAM -> {} threads",
@@ -176,13 +235,20 @@ pub(super) async fn export_images_impl(
         let settings = load_settings(app_handle.clone()).unwrap_or_default();
 
         let mut base_path_counts: HashMap<String, usize> = HashMap::new();
-        let mut export_items = Vec::with_capacity(total_paths);
+        let mut reserved = HashSet::with_capacity(total_paths);
+        let semaphore = Arc::new(tokio::sync::Semaphore::new(num_threads));
+        let mut join_handles = Vec::new();
 
-        for (i, path_str) in paths.into_iter().enumerate() {
-            let (source_path, _) = parse_virtual_path(&path_str);
+        for (global_index, image_path_str) in paths.into_iter().enumerate() {
+            if cancellation_token.load(Ordering::SeqCst) {
+                break;
+            }
+            let (source_path, sidecar_path) = parse_virtual_path(&image_path_str);
+            let path_str = &image_path_str;
             let source_str = source_path.to_string_lossy().to_string();
             let count = base_path_counts.entry(source_str.clone()).or_insert(0);
             *count += 1;
+            let appearance_count = *count;
 
             let mut explicit_vc = None;
             if let Some(idx) = path_str.rfind("vc=") {
@@ -203,16 +269,56 @@ pub(super) async fn export_images_impl(
                     }
                 }
             }
-            export_items.push((i, path_str, *count, explicit_vc));
-        }
+            let filename_template = export_settings
+                .filename_template
+                .as_deref()
+                .unwrap_or("{original_filename}_edited");
 
-        let semaphore = Arc::new(tokio::sync::Semaphore::new(num_threads));
-        let mut join_handles = Vec::new();
+            // The common original-name template needs no EXIF read.
+            let file_date = if ["{YYYY}", "{MM}", "{DD}", "{hh}", "{mm}"]
+                .iter()
+                .any(|key| filename_template.contains(key))
+            {
+                let path = source_path.clone();
+                tokio::task::spawn_blocking(move || {
+                    exif_processing::get_creation_date_from_path(&path)
+                })
+                .await
+                .unwrap_or_else(|_| chrono::Utc::now())
+            } else {
+                chrono::Utc::now()
+            };
+            let mut new_stem = generate_filename_from_template(
+                filename_template,
+                &source_path,
+                global_index + 1,
+                total_paths,
+                &file_date,
+            );
 
-        for (global_index, image_path_str, appearance_count, explicit_vc) in export_items {
-            if cancellation_token.load(Ordering::SeqCst) {
-                break;
+            if let Some(vc_id) = explicit_vc {
+                new_stem = format!("{}_VC{:02}", new_stem, vc_id);
+            } else if appearance_count > 1 {
+                new_stem = format!("{}_VC{:02}", new_stem, appearance_count - 1);
             }
+
+            let new_filename = format!("{}.{}", new_stem, output_format);
+            let output_path = if is_explicit_file_path && total_paths == 1 {
+                output_folder_path.to_path_buf()
+            } else if export_settings.preserve_folders {
+                if let Some(rel_dir) = relative_export_dir_for_preserved_folders(
+                    source_path.as_path(),
+                    &base_origin_folders,
+                ) {
+                    output_folder_path.join(rel_dir).join(&new_filename)
+                } else {
+                    output_folder_path.join(&new_filename)
+                }
+            } else {
+                output_folder_path.join(&new_filename)
+            };
+
+            let output_path = reserve_output_path(&mut reserved, output_path);
             let permit = semaphore.clone().acquire_owned().await.unwrap();
             if cancellation_token.load(Ordering::SeqCst) {
                 drop(permit);
@@ -222,8 +328,6 @@ pub(super) async fn export_images_impl(
             let app_handle_clone = app_handle.clone();
             let context_clone = Arc::clone(&context);
             let progress_counter_clone = Arc::clone(&progress_counter);
-            let output_folder_path = output_folder_path.to_path_buf();
-            let base_origin_folders = base_origin_folders.clone();
             let export_settings = export_settings.clone();
             let output_format = output_format.clone();
             let settings = settings.clone();
@@ -235,80 +339,44 @@ pub(super) async fn export_images_impl(
                 ensure_export_not_cancelled(&cancellation_token_clone)?;
 
                 let state = app_handle_clone.state::<AppState>();
-                let (source_path, sidecar_path) = parse_virtual_path(&image_path_str);
-                let source_path_str = source_path.to_string_lossy().to_string();
+                let result: Result<(), String> = (|| {
+                    if export_settings.preserve_folders
+                        && let Some(dir) = output_path.parent()
+                        && !dir.as_os_str().is_empty()
+                    {
+                        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+                    }
+                    let source_path_str = source_str;
 
-                let is_current_edit = adjustments_mode.is_active_edit(&image_path_str);
+                    let is_current_edit = adjustments_mode.is_active_edit(&image_path_str);
 
-                let mut js_adjustments = match &adjustments_mode {
-                    ExportAdjustmentsMode::UseSidecars {
-                        active_adjustments, ..
-                    } => {
-                        if is_current_edit {
-                            if let Some(adj) = active_adjustments {
-                                adj.clone()
+                    let mut js_adjustments = match &adjustments_mode {
+                        ExportAdjustmentsMode::UseSidecars {
+                            active_adjustments, ..
+                        } => {
+                            if is_current_edit {
+                                if let Some(adj) = active_adjustments {
+                                    adj.clone()
+                                } else {
+                                    crate::exif_processing::load_sidecar_checked(&sidecar_path)?
+                                        .adjustments
+                                }
                             } else {
                                 crate::exif_processing::load_sidecar_checked(&sidecar_path)?
                                     .adjustments
                             }
-                        } else {
-                            crate::exif_processing::load_sidecar_checked(&sidecar_path)?.adjustments
                         }
-                    }
-                    ExportAdjustmentsMode::GlobalOverride(adj) => adj.clone(),
-                    ExportAdjustmentsMode::PerPathOverrides(overrides) => overrides
-                        .get(&source_path_str)
-                        .cloned()
-                        .unwrap_or_else(|| serde_json::json!({})),
-                };
+                        ExportAdjustmentsMode::GlobalOverride(adj) => adj.clone(),
+                        ExportAdjustmentsMode::PerPathOverrides(overrides) => overrides
+                            .get(&source_path_str)
+                            .cloned()
+                            .unwrap_or_else(|| serde_json::json!({})),
+                    };
 
-                hydrate_adjustments(&state, &mut js_adjustments);
-                let is_raw = is_raw_file(&source_path_str);
-                let original_path = std::path::Path::new(&source_path_str);
-                let file_date = exif_processing::get_creation_date_from_path(original_path);
+                    hydrate_adjustments(&state, &mut js_adjustments);
+                    let is_raw = is_raw_file(&source_path_str);
+                    let extension = output_format.to_lowercase();
 
-                let filename_template = export_settings
-                    .filename_template
-                    .as_deref()
-                    .unwrap_or("{original_filename}_edited");
-
-                let mut new_stem = generate_filename_from_template(
-                    filename_template,
-                    original_path,
-                    global_index + 1,
-                    total_paths,
-                    &file_date,
-                );
-
-                if let Some(vc_id) = explicit_vc {
-                    new_stem = format!("{}_VC{:02}", new_stem, vc_id);
-                } else if appearance_count > 1 {
-                    new_stem = format!("{}_VC{:02}", new_stem, appearance_count - 1);
-                }
-
-                let new_filename = format!("{}.{}", new_stem, output_format);
-                let output_path = if is_explicit_file_path && total_paths == 1 {
-                    output_folder_path
-                } else if export_settings.preserve_folders {
-                    if let Some(rel_dir) = relative_export_dir_for_preserved_folders(
-                        source_path.as_path(),
-                        &base_origin_folders,
-                    ) {
-                        let full_dir = output_folder_path.join(rel_dir);
-                        if let Err(e) = std::fs::create_dir_all(&full_dir) {
-                            log::warn!("Failed to create export subdirectory: {}", e);
-                        }
-                        full_dir.join(&new_filename)
-                    } else {
-                        output_folder_path.join(&new_filename)
-                    }
-                } else {
-                    output_folder_path.join(&new_filename)
-                };
-
-                let extension = output_format.to_lowercase();
-
-                let result: Result<(), String> = (|| {
                     if extension == "cube" {
                         let cube_bytes = export_adjustments_as_lut(
                             &js_adjustments,
@@ -485,7 +553,7 @@ pub(super) async fn export_images_impl(
                 if cancellation_token_clone.load(Ordering::SeqCst) {
                     Err("Export cancelled".to_string())
                 } else {
-                    result
+                    result.map_err(|error| format!("{}: {error}", source_path.display()))
                 }
             });
 
@@ -504,9 +572,17 @@ pub(super) async fn export_images_impl(
         reclaim_gpu_resources_after_export(&context, export_state.inner());
 
         let summary = summarize_batch_export_results(results);
-        debug_assert_eq!(summary.completed, total_paths);
+        debug_assert!(
+            summary.completed == total_paths || cancellation_token.load(Ordering::SeqCst)
+        );
         let errors = summary.errors;
-        let error_count = errors.len();
+        let failure = errors.first().map(|first| {
+            if total_paths == 1 {
+                first.clone()
+            } else {
+                format!("{} of {total_paths} exports failed. {first}", errors.len())
+            }
+        });
         let finalized = finish_export_task(
             &export_state.export_task_token,
             &cancellation_token,
@@ -519,17 +595,10 @@ pub(super) async fn export_images_impl(
 
                 for error in &errors {
                     log::error!("Export error: {}", error);
-                    if total_paths == 1 {
-                        let _ = app_handle.emit(task_events.error, error.clone());
-                    }
                 }
-
-                if error_count > 0 && total_paths > 1 {
-                    let _ = app_handle.emit(
-                        task_events.error,
-                        format!("{error_count} of {total_paths} exports failed"),
-                    );
-                } else if error_count == 0 {
+                if let Some(error) = &failure {
+                    let _ = app_handle.emit(task_events.error, error.clone());
+                } else {
                     let _ = app_handle.emit(
                         task_events.progress,
                         serde_json::json!({ "current": total_paths, "total": total_paths, "path": "" }),
@@ -544,11 +613,12 @@ pub(super) async fn export_images_impl(
         }
 
         if let Some(tx) = completion_tx {
-            if error_count > 0 {
-                let _ = tx.send(Err(error_count));
+            let result = if !finalized || cancellation_token.load(Ordering::SeqCst) {
+                Err("Export cancelled".to_owned())
             } else {
-                let _ = tx.send(Ok(()));
-            }
+                failure.map_or(Ok(()), Err)
+            };
+            let _ = tx.send(result);
         }
     });
 
@@ -659,7 +729,7 @@ pub async fn run_headless_export(
 
     match rx.await {
         Ok(Ok(())) => Ok(()),
-        Ok(Err(errors)) => Err(format!("Export completed with {} errors.", errors)),
+        Ok(Err(error)) => Err(error),
         Err(_) => Err("Export task panicked or was cancelled.".to_string()),
     }
 }

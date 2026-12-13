@@ -24,6 +24,8 @@ import {
 } from '../../ui/ExportImportProperties';
 import { Invokes, SelectedImage, AppSettings, Panel } from '../../ui/AppProperties';
 import ExportPresetsList from '../../ui/ExportPresetsList';
+import { waitForExportEdits } from '../../../hooks/useEditorActions';
+import { normalizeCropToSourcePixels } from '../../../utils/cropUtils';
 import { useExportSettings } from '../../../hooks/useExportSettings';
 import { useOsPlatform } from '../../../hooks/useOsPlatform';
 import Text from '../../ui/Text';
@@ -185,8 +187,9 @@ export default function ExportPanel({
   const isAndroid = osPlatform === 'android';
   const activePanels = useUIStore((state) => state.activePanels);
   const libraryContextPanel = useUIStore((state) => state.libraryContextPanel);
+  const editorDialog = useUIStore((state) => state.isEditorExportDialogOpen);
   const isPanelReallyActive =
-    Object.values(activePanels).includes(Panel.Export) || libraryContextPanel === Panel.Export;
+    editorDialog || Object.values(activePanels).includes(Panel.Export) || libraryContextPanel === Panel.Export;
 
   const { status, progress, errorMessage } = exportState;
   const isExporting = [Status.Exporting, Status.Cancelling].includes(status);
@@ -416,6 +419,7 @@ export default function ExportPanel({
     const lastExportPath = appSettings?.exportPresets?.find((p) => p.id === '__last_used__')?.lastExportPath;
 
     try {
+      await waitForExportEdits(pathsToExport);
       const selectedFormat: any = FILE_FORMATS.find((f) => f.id === fileFormat);
 
       let outputFolderOrFile = '';
@@ -460,6 +464,9 @@ export default function ExportPanel({
           if (dir) saveLastUsedPreset(dir);
         }
 
+        await waitForExportEdits(pathsToExport);
+        const editor = useEditorStore.getState();
+        const active = useUIStore.getState().activeView === 'editor' ? editor.selectedImage : null;
         setExportState({ status: Status.Exporting, progress: { current: 0, total: numImages }, errorMessage: '' });
         await invoke(Invokes.ExportImages, {
           paths: pathsToExport,
@@ -468,13 +475,16 @@ export default function ExportPanel({
           baseOriginFolders: rootPaths,
           exportSettings,
           outputFormat: selectedFormat.extensions[0],
-          currentEditPath: selectedImage?.path || null,
-          currentEditAdjustments: adjustmentsRef.current || null,
+          currentEditPath: active?.path ?? null,
+          currentEditAdjustments: active
+            ? normalizeCropToSourcePixels(editor.adjustments, active.width, active.height)
+            : null,
         });
       }
     } catch (error) {
       setExportState({
-        errorMessage: typeof error === 'string' ? error : t('export.status.failed'),
+        errorMessage:
+          error instanceof Error ? error.message : typeof error === 'string' ? error : t('export.status.failed'),
         progress,
         status: Status.Error,
       });

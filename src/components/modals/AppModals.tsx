@@ -24,6 +24,7 @@ import CollageModal from './CollageModal';
 import ImageStackModal from './ImageStackModal';
 import ExportImageDialog, { type ExportPhaseListener } from '../../features/export/ExportImageDialog';
 import { AppSettings, AlbumItem, AlbumGroup, Invokes } from '../ui/AppProperties';
+import BatchExportDialog from './BatchExportDialog';
 import { Status } from '../ui/ExportImportProperties';
 import { CopyPasteSettings } from '../../utils/adjustments';
 import type { ImageStackAlignmentMode, ImageStackBlendMode } from '../../store/useUIStore';
@@ -146,12 +147,21 @@ export default function AppModals(props: AppModalsProps) {
     })),
   );
 
-  const { imageList, rootPaths } = useLibraryStore(
+  const { imageList, rootPaths, multiSelectedPaths } = useLibraryStore(
     useShallow((state) => ({
       imageList: state.imageList,
       rootPaths: state.rootPaths,
+      multiSelectedPaths: state.multiSelectedPaths,
     })),
   );
+
+  const batchOpen =
+    isEditorExportDialogOpen &&
+    multiSelectedPaths.length > 1 &&
+    !!selectedImage &&
+    multiSelectedPaths.includes(selectedImage.path);
+  const batchState = useProcessStore((state) => (batchOpen ? state.exportState : null));
+  const closeExport = useCallback(() => setUI({ isEditorExportDialogOpen: false }), [setUI]);
 
   const editorExportSource = useMemo<ExportDialogSource | null>(() => {
     if (!selectedImage?.isReady || selectedImage.isNativeReady === false) return null;
@@ -321,13 +331,25 @@ export default function AppModals(props: AppModalsProps) {
 
   return (
     <>
+      {batchState && (
+        <BatchExportDialog
+          exportState={batchState}
+          multiSelectedPaths={multiSelectedPaths}
+          selectedImage={selectedImage}
+          setExportState={setExportState}
+          appSettings={appSettings}
+          onSettingsChange={handleSettingsChange}
+          rootPaths={rootPaths}
+          onClose={closeExport}
+        />
+      )}
       <ExportImageDialog
         advancedOutput
         cropEdges={editorExportCropEdges}
         initialFormat="jpeg"
-        isOpen={isEditorExportDialogOpen}
+        isOpen={isEditorExportDialogOpen && !batchOpen}
         metadata={selectedImage?.exif ?? null}
-        onClose={() => setUI({ isEditorExportDialogOpen: false })}
+        onClose={closeExport}
         onEstimateSize={handleEstimateEditorExportSize}
         onExport={handleEditorExport}
         source={editorExportSource}
