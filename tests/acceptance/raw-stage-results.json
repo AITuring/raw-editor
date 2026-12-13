@@ -1,0 +1,1530 @@
+{
+  "recipe": "V26",
+  "binariesSha256": {
+    "before-stages": "37da1c2925f58e1230736d8a549d52b2757891413531565d217c3282f0028649",
+    "profile": "1649056e7f9d7415cce49525badaa11b699964e38a699e625cfdf392769f12a6",
+    "stress": "8dbf5528c3c14066598851a1507c2d8f1787a59638acbaa6a1b3745b03c0cab0",
+    "test": "87da361d2c427b7c93b466c872e085f2133036d1f95b6973bbd2b33dec4111a5"
+  },
+  "stress": {
+    "verified": 12,
+    "combinedSha256": "d740acfadcaf8af399d75808c24ad5e0437db21e0ccb76e18ca46e0285741035",
+    "runs": [
+      {
+        "ms": 341678,
+        "maxRssBytes": 3271049216,
+        "cpu": 477.041,
+        "completionIntervalMs": {
+          "p50": 17420,
+          "p95": 150200,
+          "max": 150200
+        },
+        "workerCounts": {
+          "1": 3,
+          "0": 9
+        },
+        "decodeAndPrepareMs": {
+          "p50": 18671,
+          "p95": 147947,
+          "max": 147947
+        },
+        "renderAndWriteMs": {
+          "p50": 1392,
+          "p95": 20202,
+          "max": 20202
+        },
+        "perImageMs": {
+          "p50": 19833,
+          "p95": 150196,
+          "max": 150196
+        },
+        "profileMs": {
+          "highIso": {
+            "bayer": {
+              "n": 12,
+              "p50": 656.733,
+              "p95": 54429.03,
+              "max": 54429.03
+            },
+            "bayerDenoise": {
+              "n": 12,
+              "p50": 1695.789,
+              "p95": 57744.202,
+              "max": 57744.202
+            },
+            "chroma": {
+              "n": 12,
+              "p50": 5499.121,
+              "p95": 12796.58,
+              "max": 12796.58
+            },
+            "color": {
+              "n": 12,
+              "p50": 946.719,
+              "p95": 8673.892,
+              "max": 8673.892
+            },
+            "detail": {
+              "n": 12,
+              "p50": 2815.223,
+              "p95": 5860.52,
+              "max": 5860.52
+            },
+            "gpuPrepare": {
+              "n": 12,
+              "p50": 350.441,
+              "p95": 2472.822,
+              "max": 2472.822
+            },
+            "gpuRender": {
+              "n": 12,
+              "p50": 532.221,
+              "p95": 6814.11,
+              "max": 6814.11
+            },
+            "luma": {
+              "n": 12,
+              "p50": 4984.896,
+              "p95": 11737.984,
+              "max": 11737.984
+            },
+            "other": {
+              "n": 12,
+              "p50": 0.923,
+              "p95": 50.062,
+              "max": 50.062
+            },
+            "output": {
+              "n": 12,
+              "p50": 389.587,
+              "p95": 12548.556,
+              "max": 12548.556
+            },
+            "rawRead": {
+              "n": 12,
+              "p50": 227.39,
+              "p95": 7449.867,
+              "max": 7449.867
+            },
+            "rgbDenoise": {
+              "n": 12,
+              "p50": 12.79,
+              "p95": 38.915,
+              "max": 38.915
+            },
+            "sourceOpen": {
+              "n": 12,
+              "p50": 0.074,
+              "p95": 1.429,
+              "max": 1.429
+            },
+            "total": {
+              "n": 12,
+              "p50": 19833,
+              "p95": 150196,
+              "max": 150196
+            },
+            "msPerMP": {
+              "n": 12,
+              "p50": 591.647,
+              "p95": 2494.232,
+              "max": 2494.232
+            }
+          },
+          "neuralBackend": {
+            "metal": 12
+          },
+          "samePhoto": {
+            "RAW-10": {
+              "roundMs": [18086, 46910, 31130],
+              "rangeMs": 28824,
+              "stageRangeMs": {
+                "bayer": 1434.795,
+                "bayerDenoise": 17972.601,
+                "chroma": 1448.304,
+                "color": 548.964,
+                "detail": 2585.341,
+                "gpuPrepare": 837.512,
+                "gpuRender": 240.243,
+                "luma": 8412.233,
+                "other": 7.935,
+                "output": 308.41,
+                "rawRead": 828.664,
+                "rgbDenoise": 26.889,
+                "sourceOpen": 1.376
+              }
+            },
+            "RAW-32": {
+              "roundMs": [18786, 24091, 19833],
+              "rangeMs": 5305,
+              "stageRangeMs": {
+                "bayer": 906.897,
+                "bayerDenoise": 1037.009,
+                "chroma": 3846.511,
+                "color": 274.164,
+                "detail": 2568.697,
+                "gpuPrepare": 605.566,
+                "gpuRender": 62.594,
+                "luma": 3694.601,
+                "other": 49.525,
+                "output": 411.01,
+                "rawRead": 258.941,
+                "rgbDenoise": 19.565,
+                "sourceOpen": 0.074
+              }
+            },
+            "RAW-6": {
+              "roundMs": [7663, 14399, 11644],
+              "rangeMs": 6736,
+              "stageRangeMs": {
+                "bayer": 385.493,
+                "bayerDenoise": 1674.633,
+                "chroma": 2248.54,
+                "color": 675.899,
+                "detail": 1432.198,
+                "gpuPrepare": 148.032,
+                "gpuRender": 73.614,
+                "luma": 1930.187,
+                "other": 4.102,
+                "output": 275.393,
+                "rawRead": 191.497,
+                "rgbDenoise": 5.65,
+                "sourceOpen": 0.052
+              }
+            },
+            "RAW-8": {
+              "roundMs": [24383, 51599, 150196],
+              "rangeMs": 125813,
+              "stageRangeMs": {
+                "bayer": 53842.324,
+                "bayerDenoise": 56202.326,
+                "chroma": 7214.602,
+                "color": 7659.14,
+                "detail": 2463.955,
+                "gpuPrepare": 1983.61,
+                "gpuRender": 5936.591,
+                "luma": 4666.415,
+                "other": 25.924,
+                "output": 11833.558,
+                "rawRead": 7376.248,
+                "rgbDenoise": 19.019,
+                "sourceOpen": 0.067
+              }
+            }
+          }
+        }
+      },
+      {
+        "ms": 91742,
+        "maxRssBytes": 2695135232,
+        "cpu": 365.665,
+        "completionIntervalMs": {
+          "p50": 6460,
+          "p95": 12030,
+          "max": 12030
+        },
+        "workerCounts": {
+          "0": 12
+        },
+        "decodeAndPrepareMs": {
+          "p50": 5900,
+          "p95": 10810,
+          "max": 10810
+        },
+        "renderAndWriteMs": {
+          "p50": 556,
+          "p95": 1221,
+          "max": 1221
+        },
+        "perImageMs": {
+          "p50": 6456,
+          "p95": 12031,
+          "max": 12031
+        },
+        "profileMs": {
+          "highIso": {
+            "bayer": {
+              "n": 12,
+              "p50": 374.307,
+              "p95": 618.827,
+              "max": 618.827
+            },
+            "bayerDenoise": {
+              "n": 12,
+              "p50": 451.538,
+              "p95": 994.194,
+              "max": 994.194
+            },
+            "chroma": {
+              "n": 12,
+              "p50": 1914.908,
+              "p95": 3422.956,
+              "max": 3422.956
+            },
+            "color": {
+              "n": 12,
+              "p50": 252.147,
+              "p95": 662.952,
+              "max": 662.952
+            },
+            "detail": {
+              "n": 12,
+              "p50": 997.623,
+              "p95": 1868.811,
+              "max": 1868.811
+            },
+            "gpuPrepare": {
+              "n": 12,
+              "p50": 61.149,
+              "p95": 133.035,
+              "max": 133.035
+            },
+            "gpuRender": {
+              "n": 12,
+              "p50": 410.443,
+              "p95": 833.769,
+              "max": 833.769
+            },
+            "luma": {
+              "n": 12,
+              "p50": 1864.665,
+              "p95": 3243.84,
+              "max": 3243.84
+            },
+            "other": {
+              "n": 12,
+              "p50": 0.635,
+              "p95": 23.227,
+              "max": 23.227
+            },
+            "output": {
+              "n": 12,
+              "p50": 98.814,
+              "p95": 257.013,
+              "max": 257.013
+            },
+            "rawRead": {
+              "n": 12,
+              "p50": 120.613,
+              "p95": 228.857,
+              "max": 228.857
+            },
+            "rgbDenoise": {
+              "n": 12,
+              "p50": 2.507,
+              "p95": 15.467,
+              "max": 15.467
+            },
+            "sourceOpen": {
+              "n": 12,
+              "p50": 0.067,
+              "p95": 0.092,
+              "max": 0.092
+            },
+            "total": {
+              "n": 12,
+              "p50": 6456,
+              "p95": 12031,
+              "max": 12031
+            },
+            "msPerMP": {
+              "n": 12,
+              "p50": 188.569,
+              "p95": 199.818,
+              "max": 199.818
+            }
+          },
+          "neuralBackend": {
+            "metal": 12
+          },
+          "samePhoto": {
+            "RAW-10": {
+              "roundMs": [7939, 8923, 8500],
+              "rangeMs": 984,
+              "stageRangeMs": {
+                "bayer": 36.785,
+                "bayerDenoise": 27.617,
+                "chroma": 289.261,
+                "color": 37.952,
+                "detail": 238.417,
+                "gpuPrepare": 36.751,
+                "gpuRender": 65.54,
+                "luma": 371.489,
+                "other": 0.064,
+                "output": 17.212,
+                "rawRead": 24.631,
+                "rgbDenoise": 0.588,
+                "sourceOpen": 0.019
+              }
+            },
+            "RAW-32": {
+              "roundMs": [6456, 6174, 5649],
+              "rangeMs": 807,
+              "stageRangeMs": {
+                "bayer": 53.549,
+                "bayerDenoise": 35.698,
+                "chroma": 200.758,
+                "color": 10.579,
+                "detail": 79.952,
+                "gpuPrepare": 16.713,
+                "gpuRender": 39.836,
+                "luma": 396.963,
+                "other": 15.653,
+                "output": 5.137,
+                "rawRead": 25.468,
+                "rgbDenoise": 0.455,
+                "sourceOpen": 0.034
+              }
+            },
+            "RAW-6": {
+              "roundMs": [4166, 4812, 4863],
+              "rangeMs": 697,
+              "stageRangeMs": {
+                "bayer": 32.001,
+                "bayerDenoise": 69.148,
+                "chroma": 187.432,
+                "color": 39.061,
+                "detail": 164.849,
+                "gpuPrepare": 9.859,
+                "gpuRender": 68.365,
+                "luma": 245.01,
+                "other": 0.125,
+                "output": 11.849,
+                "rawRead": 7.898,
+                "rgbDenoise": 2.971,
+                "sourceOpen": 0.015
+              }
+            },
+            "RAW-8": {
+              "roundMs": [10117, 11871, 12031],
+              "rangeMs": 1914,
+              "stageRangeMs": {
+                "bayer": 178.52,
+                "bayerDenoise": 161.184,
+                "chroma": 612.355,
+                "color": 129.488,
+                "detail": 297.216,
+                "gpuPrepare": 33.478,
+                "gpuRender": 78.462,
+                "luma": 473.499,
+                "other": 4.364,
+                "output": 24.311,
+                "rawRead": 115.349,
+                "rgbDenoise": 12.96,
+                "sourceOpen": 0.041
+              }
+            }
+          }
+        }
+      }
+    ],
+    "rayonThreads": 5,
+    "logNames": ["first", "stress"]
+  },
+  "samePhoto": {
+    "verified": 12,
+    "combinedSha256": "d740acfadcaf8af399d75808c24ad5e0437db21e0ccb76e18ca46e0285741035",
+    "runs": [
+      {
+        "ms": 61793,
+        "maxRssBytes": 4782899200,
+        "cpu": 282.086,
+        "completionIntervalMs": {
+          "p50": 5720,
+          "p95": 10670,
+          "max": 10670
+        },
+        "workerCounts": {
+          "1": 6,
+          "0": 6
+        },
+        "decodeAndPrepareMs": {
+          "p50": 8580,
+          "p95": 13787,
+          "max": 13787
+        },
+        "renderAndWriteMs": {
+          "p50": 1176,
+          "p95": 2872,
+          "max": 2872
+        },
+        "perImageMs": {
+          "p50": 9756,
+          "p95": 16181,
+          "max": 16181
+        },
+        "profileMs": {
+          "highIso": {
+            "bayer": {
+              "n": 12,
+              "p50": 355.074,
+              "p95": 602.65,
+              "max": 602.65
+            },
+            "bayerDenoise": {
+              "n": 12,
+              "p50": 852.659,
+              "p95": 1913.207,
+              "max": 1913.207
+            },
+            "chroma": {
+              "n": 12,
+              "p50": 2410.475,
+              "p95": 5880.252,
+              "max": 5880.252
+            },
+            "color": {
+              "n": 12,
+              "p50": 484.787,
+              "p95": 1212.836,
+              "max": 1212.836
+            },
+            "detail": {
+              "n": 12,
+              "p50": 1074.538,
+              "p95": 2709.37,
+              "max": 2709.37
+            },
+            "gpuPrepare": {
+              "n": 12,
+              "p50": 579.09,
+              "p95": 1778.866,
+              "max": 1778.866
+            },
+            "gpuRender": {
+              "n": 12,
+              "p50": 499.118,
+              "p95": 947.822,
+              "max": 947.822
+            },
+            "luma": {
+              "n": 12,
+              "p50": 2234.295,
+              "p95": 3490.577,
+              "max": 3490.577
+            },
+            "other": {
+              "n": 12,
+              "p50": 0.598,
+              "p95": 11.353,
+              "max": 11.353
+            },
+            "output": {
+              "n": 12,
+              "p50": 111.85,
+              "p95": 258.496,
+              "max": 258.496
+            },
+            "rawRead": {
+              "n": 12,
+              "p50": 127.028,
+              "p95": 333.087,
+              "max": 333.087
+            },
+            "rgbDenoise": {
+              "n": 12,
+              "p50": 4.659,
+              "p95": 9.423,
+              "max": 9.423
+            },
+            "sourceOpen": {
+              "n": 12,
+              "p50": 0.054,
+              "p95": 0.101,
+              "max": 0.101
+            },
+            "total": {
+              "n": 12,
+              "p50": 9756,
+              "p95": 16181,
+              "max": 16181
+            },
+            "msPerMP": {
+              "n": 12,
+              "p50": 234.867,
+              "p95": 297.972,
+              "max": 297.972
+            }
+          },
+          "neuralBackend": {
+            "metal": 12
+          },
+          "samePhoto": {
+            "RAW-10": {
+              "roundMs": [11457, 10536, 10631],
+              "rangeMs": 921,
+              "stageRangeMs": {
+                "bayer": 36.173,
+                "bayerDenoise": 939.077,
+                "chroma": 421.357,
+                "color": 599.542,
+                "detail": 1280.437,
+                "gpuPrepare": 1034.66,
+                "gpuRender": 80.758,
+                "luma": 676.247,
+                "other": 0.22,
+                "output": 37.177,
+                "rawRead": 39.462,
+                "rgbDenoise": 6.166,
+                "sourceOpen": 0.007
+              }
+            },
+            "RAW-32": {
+              "roundMs": [7125, 9756, 4684],
+              "rangeMs": 5072,
+              "stageRangeMs": {
+                "bayer": 21.551,
+                "bayerDenoise": 131.953,
+                "chroma": 2078.231,
+                "color": 324.78,
+                "detail": 600.627,
+                "gpuPrepare": 698.491,
+                "gpuRender": 164.747,
+                "luma": 1261.944,
+                "other": 10.802,
+                "output": 21.68,
+                "rawRead": 257.884,
+                "rgbDenoise": 4.24,
+                "sourceOpen": 0.055
+              }
+            },
+            "RAW-6": {
+              "roundMs": [5512, 7023, 5716],
+              "rangeMs": 1511,
+              "stageRangeMs": {
+                "bayer": 388.331,
+                "bayerDenoise": 627.477,
+                "chroma": 937.991,
+                "color": 571.249,
+                "detail": 62.953,
+                "gpuPrepare": 602.821,
+                "gpuRender": 47.002,
+                "luma": 157.452,
+                "other": 0.428,
+                "output": 23.084,
+                "rawRead": 25.141,
+                "rgbDenoise": 3.156,
+                "sourceOpen": 0.02
+              }
+            },
+            "RAW-8": {
+              "roundMs": [16181, 14616, 16010],
+              "rangeMs": 1565,
+              "stageRangeMs": {
+                "bayer": 185.416,
+                "bayerDenoise": 247.841,
+                "chroma": 1549.516,
+                "color": 475.782,
+                "detail": 810.245,
+                "gpuPrepare": 1312.073,
+                "gpuRender": 113.728,
+                "luma": 154.179,
+                "other": 1.603,
+                "output": 33.0,
+                "rawRead": 27.474,
+                "rgbDenoise": 6.288,
+                "sourceOpen": 0.045
+              }
+            }
+          }
+        }
+      },
+      {
+        "ms": 74589,
+        "maxRssBytes": 3135504384,
+        "cpu": 304.63,
+        "completionIntervalMs": {
+          "p50": 4840,
+          "p95": 9430,
+          "max": 9430
+        },
+        "workerCounts": {
+          "0": 12
+        },
+        "decodeAndPrepareMs": {
+          "p50": 4363,
+          "p95": 8215,
+          "max": 8215
+        },
+        "renderAndWriteMs": {
+          "p50": 516,
+          "p95": 1097,
+          "max": 1097
+        },
+        "perImageMs": {
+          "p50": 4837,
+          "p95": 9210,
+          "max": 9210
+        },
+        "profileMs": {
+          "highIso": {
+            "bayer": {
+              "n": 12,
+              "p50": 229.414,
+              "p95": 409.252,
+              "max": 409.252
+            },
+            "bayerDenoise": {
+              "n": 12,
+              "p50": 343.707,
+              "p95": 709.121,
+              "max": 709.121
+            },
+            "chroma": {
+              "n": 12,
+              "p50": 1465.569,
+              "p95": 2639.625,
+              "max": 2639.625
+            },
+            "color": {
+              "n": 12,
+              "p50": 215.481,
+              "p95": 463.682,
+              "max": 463.682
+            },
+            "detail": {
+              "n": 12,
+              "p50": 769.426,
+              "p95": 1477.016,
+              "max": 1477.016
+            },
+            "gpuPrepare": {
+              "n": 12,
+              "p50": 36.633,
+              "p95": 75.784,
+              "max": 75.784
+            },
+            "gpuRender": {
+              "n": 12,
+              "p50": 392.347,
+              "p95": 796.126,
+              "max": 796.126
+            },
+            "luma": {
+              "n": 12,
+              "p50": 1336.607,
+              "p95": 2557.451,
+              "max": 2557.451
+            },
+            "other": {
+              "n": 12,
+              "p50": 0.399,
+              "p95": 1.462,
+              "max": 1.462
+            },
+            "output": {
+              "n": 12,
+              "p50": 92.194,
+              "p95": 235.847,
+              "max": 235.847
+            },
+            "rawRead": {
+              "n": 12,
+              "p50": 75.4,
+              "p95": 200.176,
+              "max": 200.176
+            },
+            "rgbDenoise": {
+              "n": 12,
+              "p50": 3.262,
+              "p95": 5.716,
+              "max": 5.716
+            },
+            "sourceOpen": {
+              "n": 12,
+              "p50": 0.046,
+              "p95": 0.121,
+              "max": 0.121
+            },
+            "total": {
+              "n": 12,
+              "p50": 4837,
+              "p95": 9210,
+              "max": 9210
+            },
+            "msPerMP": {
+              "n": 12,
+              "p50": 152.879,
+              "p95": 157.167,
+              "max": 157.167
+            }
+          },
+          "neuralBackend": {
+            "metal": 12
+          },
+          "samePhoto": {
+            "RAW-10": {
+              "roundMs": [6947, 6949, 7130],
+              "rangeMs": 183,
+              "stageRangeMs": {
+                "bayer": 12.324,
+                "bayerDenoise": 34.394,
+                "chroma": 31.226,
+                "color": 6.825,
+                "detail": 44.511,
+                "gpuPrepare": 3.223,
+                "gpuRender": 9.394,
+                "luma": 79.538,
+                "other": 0.099,
+                "output": 5.827,
+                "rawRead": 26.844,
+                "rgbDenoise": 1.049,
+                "sourceOpen": 0.029
+              }
+            },
+            "RAW-32": {
+              "roundMs": [4799, 4822, 4837],
+              "rangeMs": 38,
+              "stageRangeMs": {
+                "bayer": 6.705,
+                "bayerDenoise": 19.819,
+                "chroma": 50.174,
+                "color": 19.516,
+                "detail": 29.862,
+                "gpuPrepare": 1.637,
+                "gpuRender": 47.704,
+                "luma": 18.851,
+                "other": 0.477,
+                "output": 5.646,
+                "rawRead": 33.594,
+                "rgbDenoise": 0.719,
+                "sourceOpen": 0.016
+              }
+            },
+            "RAW-6": {
+              "roundMs": [3825, 3734, 3792],
+              "rangeMs": 91,
+              "stageRangeMs": {
+                "bayer": 5.015,
+                "bayerDenoise": 5.85,
+                "chroma": 28.277,
+                "color": 1.747,
+                "detail": 4.358,
+                "gpuPrepare": 0.585,
+                "gpuRender": 66.27,
+                "luma": 42.081,
+                "other": 0.126,
+                "output": 5.965,
+                "rawRead": 17.914,
+                "rgbDenoise": 2.174,
+                "sourceOpen": 0.079
+              }
+            },
+            "RAW-8": {
+              "roundMs": [9210, 9196, 9117],
+              "rangeMs": 93,
+              "stageRangeMs": {
+                "bayer": 11.97,
+                "bayerDenoise": 101.476,
+                "chroma": 55.149,
+                "color": 33.776,
+                "detail": 44.753,
+                "gpuPrepare": 6.305,
+                "gpuRender": 106.242,
+                "luma": 71.446,
+                "other": 0.982,
+                "output": 14.223,
+                "rawRead": 19.2,
+                "rgbDenoise": 2.709,
+                "sourceOpen": 0.008
+              }
+            }
+          }
+        }
+      }
+    ],
+    "rayonThreads": 5,
+    "logNames": ["before", "after"]
+  },
+  "batch": {
+    "verified": 50,
+    "combinedSha256": "bc9b95564a560b33e6296cc70c6248de884c1ffec2f60a67697723d3d87db7c6",
+    "runs": [
+      {
+        "ms": 163692,
+        "maxRssBytes": 3760832512,
+        "cpu": 574.742,
+        "completionIntervalMs": {
+          "p50": 2930,
+          "p95": 6770,
+          "max": 8810
+        },
+        "workerCounts": {
+          "0": 50
+        },
+        "decodeAndPrepareMs": {
+          "p50": 1890,
+          "p95": 5829,
+          "max": 7627
+        },
+        "renderAndWriteMs": {
+          "p50": 707,
+          "p95": 1174,
+          "max": 1284
+        },
+        "perImageMs": {
+          "p50": 2929,
+          "p95": 6650,
+          "max": 8801
+        }
+      },
+      {
+        "ms": 256065,
+        "maxRssBytes": 3328180224,
+        "cpu": 779.903,
+        "completionIntervalMs": {
+          "p50": 4430,
+          "p95": 11060,
+          "max": 12860
+        },
+        "workerCounts": {
+          "0": 50
+        },
+        "decodeAndPrepareMs": {
+          "p50": 3636,
+          "p95": 10354,
+          "max": 12088
+        },
+        "renderAndWriteMs": {
+          "p50": 830,
+          "p95": 1553,
+          "max": 2624
+        },
+        "perImageMs": {
+          "p50": 4433,
+          "p95": 11058,
+          "max": 12852
+        }
+      },
+      {
+        "ms": 179273,
+        "maxRssBytes": 3786932224,
+        "cpu": 653.311,
+        "completionIntervalMs": {
+          "p50": 3240,
+          "p95": 6990,
+          "max": 9400
+        },
+        "workerCounts": {
+          "0": 50
+        },
+        "decodeAndPrepareMs": {
+          "p50": 2282,
+          "p95": 6260,
+          "max": 8177
+        },
+        "renderAndWriteMs": {
+          "p50": 672,
+          "p95": 1154,
+          "max": 1233
+        },
+        "perImageMs": {
+          "p50": 3234,
+          "p95": 6986,
+          "max": 9408
+        },
+        "profileMs": {
+          "highIso": {
+            "bayer": {
+              "n": 16,
+              "p50": 171.503,
+              "p95": 416.595,
+              "max": 416.595
+            },
+            "bayerDenoise": {
+              "n": 16,
+              "p50": 266.134,
+              "p95": 661.078,
+              "max": 661.078
+            },
+            "chroma": {
+              "n": 16,
+              "p50": 1086.34,
+              "p95": 2643.355,
+              "max": 2643.355
+            },
+            "color": {
+              "n": 16,
+              "p50": 193.748,
+              "p95": 435.636,
+              "max": 435.636
+            },
+            "detail": {
+              "n": 16,
+              "p50": 593.889,
+              "p95": 1423.029,
+              "max": 1423.029
+            },
+            "gpuPrepare": {
+              "n": 16,
+              "p50": 34.717,
+              "p95": 103.12,
+              "max": 103.12
+            },
+            "gpuRender": {
+              "n": 16,
+              "p50": 297.018,
+              "p95": 927.882,
+              "max": 927.882
+            },
+            "luma": {
+              "n": 16,
+              "p50": 1047.227,
+              "p95": 2507.318,
+              "max": 2507.318
+            },
+            "other": {
+              "n": 16,
+              "p50": 0.425,
+              "p95": 1.11,
+              "max": 1.11
+            },
+            "output": {
+              "n": 16,
+              "p50": 86.627,
+              "p95": 225.34,
+              "max": 225.34
+            },
+            "rawRead": {
+              "n": 16,
+              "p50": 113.849,
+              "p95": 216.475,
+              "max": 216.475
+            },
+            "rgbDenoise": {
+              "n": 16,
+              "p50": 3.171,
+              "p95": 7.461,
+              "max": 7.461
+            },
+            "sourceOpen": {
+              "n": 16,
+              "p50": 0.043,
+              "p95": 0.211,
+              "max": 0.211
+            },
+            "total": {
+              "n": 16,
+              "p50": 3825,
+              "p95": 9408,
+              "max": 9408
+            },
+            "msPerMP": {
+              "n": 16,
+              "p50": 153.738,
+              "p95": 161.892,
+              "max": 161.892
+            }
+          },
+          "otherIso": {
+            "bayer": {
+              "n": 34,
+              "p50": 294.767,
+              "p95": 425.956,
+              "max": 429.352
+            },
+            "color": {
+              "n": 34,
+              "p50": 239.582,
+              "p95": 449.734,
+              "max": 483.721
+            },
+            "gpuPrepare": {
+              "n": 34,
+              "p50": 55.953,
+              "p95": 78.541,
+              "max": 78.879
+            },
+            "gpuRender": {
+              "n": 34,
+              "p50": 542.239,
+              "p95": 848.483,
+              "max": 968.27
+            },
+            "other": {
+              "n": 34,
+              "p50": 0.531,
+              "p95": 3.835,
+              "max": 4.419
+            },
+            "output": {
+              "n": 34,
+              "p50": 153.542,
+              "p95": 226.21,
+              "max": 243.007
+            },
+            "rawRead": {
+              "n": 34,
+              "p50": 96.935,
+              "p95": 212.996,
+              "max": 223.409
+            },
+            "rgbDenoise": {
+              "n": 34,
+              "p50": 966.86,
+              "p95": 1324.323,
+              "max": 1325.084
+            },
+            "sourceOpen": {
+              "n": 34,
+              "p50": 0.046,
+              "p95": 0.107,
+              "max": 0.11
+            },
+            "total": {
+              "n": 34,
+              "p50": 3009,
+              "p95": 4175,
+              "max": 4221
+            },
+            "msPerMP": {
+              "n": 34,
+              "p50": 56.535,
+              "p95": 107.082,
+              "max": 114.259
+            },
+            "bayerDenoise": {
+              "n": 11,
+              "p50": 36.411,
+              "p95": 46.912,
+              "max": 46.912
+            },
+            "chroma": {
+              "n": 12,
+              "p50": 1407.719,
+              "p95": 1744.344,
+              "max": 1744.344
+            },
+            "luma": {
+              "n": 12,
+              "p50": 702.204,
+              "p95": 961.6,
+              "max": 961.6
+            }
+          },
+          "neuralBackend": {
+            "metal": 16,
+            "none": 34
+          }
+        }
+      }
+    ],
+    "rayonThreads": 5,
+    "logNames": ["all", "repeat", "all"]
+  },
+  "systemThreads": {
+    "verified": 12,
+    "combinedSha256": "d740acfadcaf8af399d75808c24ad5e0437db21e0ccb76e18ca46e0285741035",
+    "runs": [
+      {
+        "ms": 48214,
+        "maxRssBytes": 4189470720,
+        "cpu": 359.747,
+        "completionIntervalMs": {
+          "p50": 4070,
+          "p95": 8770,
+          "max": 8770
+        },
+        "workerCounts": {
+          "1": 6,
+          "0": 6
+        },
+        "decodeAndPrepareMs": {
+          "p50": 5969,
+          "p95": 10655,
+          "max": 10655
+        },
+        "renderAndWriteMs": {
+          "p50": 1426,
+          "p95": 2080,
+          "max": 2080
+        },
+        "perImageMs": {
+          "p50": 7409,
+          "p95": 12735,
+          "max": 12735
+        },
+        "profileMs": {
+          "highIso": {
+            "bayer": {
+              "n": 12,
+              "p50": 224.518,
+              "p95": 357.048,
+              "max": 357.048
+            },
+            "bayerDenoise": {
+              "n": 12,
+              "p50": 597.373,
+              "p95": 1374.983,
+              "max": 1374.983
+            },
+            "chroma": {
+              "n": 12,
+              "p50": 1836.202,
+              "p95": 4428.51,
+              "max": 4428.51
+            },
+            "color": {
+              "n": 12,
+              "p50": 616.663,
+              "p95": 1286.481,
+              "max": 1286.481
+            },
+            "detail": {
+              "n": 12,
+              "p50": 739.273,
+              "p95": 2343.921,
+              "max": 2343.921
+            },
+            "gpuPrepare": {
+              "n": 12,
+              "p50": 508.527,
+              "p95": 1030.424,
+              "max": 1030.424
+            },
+            "gpuRender": {
+              "n": 12,
+              "p50": 480.614,
+              "p95": 833.577,
+              "max": 833.577
+            },
+            "luma": {
+              "n": 12,
+              "p50": 1607.355,
+              "p95": 2528.7,
+              "max": 2528.7
+            },
+            "other": {
+              "n": 12,
+              "p50": 0.599,
+              "p95": 8.08,
+              "max": 8.08
+            },
+            "output": {
+              "n": 12,
+              "p50": 159.29,
+              "p95": 399.695,
+              "max": 399.695
+            },
+            "rawRead": {
+              "n": 12,
+              "p50": 106.556,
+              "p95": 278.727,
+              "max": 278.727
+            },
+            "rgbDenoise": {
+              "n": 12,
+              "p50": 4.652,
+              "p95": 8.163,
+              "max": 8.163
+            },
+            "sourceOpen": {
+              "n": 12,
+              "p50": 0.071,
+              "p95": 9.037,
+              "max": 9.037
+            },
+            "total": {
+              "n": 12,
+              "p50": 7409,
+              "p95": 12735,
+              "max": 12735
+            },
+            "msPerMP": {
+              "n": 12,
+              "p50": 187.404,
+              "p95": 244.482,
+              "max": 244.482
+            }
+          },
+          "neuralBackend": {
+            "metal": 12
+          },
+          "samePhoto": {
+            "RAW-10": {
+              "roundMs": [9639, 8121, 8608],
+              "rangeMs": 1518,
+              "stageRangeMs": {
+                "bayer": 20.277,
+                "bayerDenoise": 867.364,
+                "chroma": 455.884,
+                "color": 601.627,
+                "detail": 647.557,
+                "gpuPrepare": 506.362,
+                "gpuRender": 182.254,
+                "luma": 266.409,
+                "other": 0.244,
+                "output": 83.978,
+                "rawRead": 62.031,
+                "rgbDenoise": 0.428,
+                "sourceOpen": 0.02
+              }
+            },
+            "RAW-32": {
+              "roundMs": [4919, 7409, 3906],
+              "rangeMs": 3503,
+              "stageRangeMs": {
+                "bayer": 12.646,
+                "bayerDenoise": 223.719,
+                "chroma": 1813.018,
+                "color": 586.839,
+                "detail": 84.499,
+                "gpuPrepare": 873.3,
+                "gpuRender": 64.864,
+                "luma": 588.298,
+                "other": 7.481,
+                "output": 49.062,
+                "rawRead": 7.956,
+                "rgbDenoise": 2.453,
+                "sourceOpen": 0.035
+              }
+            },
+            "RAW-6": {
+              "roundMs": [3939, 5950, 4072],
+              "rangeMs": 2011,
+              "stageRangeMs": {
+                "bayer": 23.979,
+                "bayerDenoise": 448.243,
+                "chroma": 1049.592,
+                "color": 390.413,
+                "detail": 219.404,
+                "gpuPrepare": 42.128,
+                "gpuRender": 78.026,
+                "luma": 101.213,
+                "other": 0.206,
+                "output": 74.384,
+                "rawRead": 76.696,
+                "rgbDenoise": 4.204,
+                "sourceOpen": 8.991
+              }
+            },
+            "RAW-8": {
+              "roundMs": [12735, 11285, 12356],
+              "rangeMs": 1450,
+              "stageRangeMs": {
+                "bayer": 63.619,
+                "bayerDenoise": 626.617,
+                "chroma": 2749.356,
+                "color": 534.114,
+                "detail": 828.884,
+                "gpuPrepare": 521.897,
+                "gpuRender": 42.87,
+                "luma": 61.659,
+                "other": 0.884,
+                "output": 172.062,
+                "rawRead": 53.5,
+                "rgbDenoise": 6.015,
+                "sourceOpen": 0.028
+              }
+            }
+          }
+        }
+      },
+      {
+        "ms": 58086,
+        "maxRssBytes": 4056809472,
+        "cpu": 389.176,
+        "completionIntervalMs": {
+          "p50": 3710,
+          "p95": 7370,
+          "max": 7370
+        },
+        "workerCounts": {
+          "0": 12
+        },
+        "decodeAndPrepareMs": {
+          "p50": 3233,
+          "p95": 6051,
+          "max": 6051
+        },
+        "renderAndWriteMs": {
+          "p50": 504,
+          "p95": 1182,
+          "max": 1182
+        },
+        "perImageMs": {
+          "p50": 3704,
+          "p95": 7171,
+          "max": 7171
+        },
+        "profileMs": {
+          "highIso": {
+            "bayer": {
+              "n": 12,
+              "p50": 186.726,
+              "p95": 343.642,
+              "max": 343.642
+            },
+            "bayerDenoise": {
+              "n": 12,
+              "p50": 305.86,
+              "p95": 542.541,
+              "max": 542.541
+            },
+            "chroma": {
+              "n": 12,
+              "p50": 1046.852,
+              "p95": 1880.407,
+              "max": 1880.407
+            },
+            "color": {
+              "n": 12,
+              "p50": 149.388,
+              "p95": 393.592,
+              "max": 393.592
+            },
+            "detail": {
+              "n": 12,
+              "p50": 546.853,
+              "p95": 1043.472,
+              "max": 1043.472
+            },
+            "gpuPrepare": {
+              "n": 12,
+              "p50": 38.05,
+              "p95": 81.28,
+              "max": 81.28
+            },
+            "gpuRender": {
+              "n": 12,
+              "p50": 375.357,
+              "p95": 873.681,
+              "max": 873.681
+            },
+            "luma": {
+              "n": 12,
+              "p50": 1031.703,
+              "p95": 1887.178,
+              "max": 1887.178
+            },
+            "other": {
+              "n": 12,
+              "p50": 0.458,
+              "p95": 1.521,
+              "max": 1.521
+            },
+            "output": {
+              "n": 12,
+              "p50": 89.826,
+              "p95": 233.899,
+              "max": 233.899
+            },
+            "rawRead": {
+              "n": 12,
+              "p50": 75.744,
+              "p95": 205.076,
+              "max": 205.076
+            },
+            "rgbDenoise": {
+              "n": 12,
+              "p50": 4.304,
+              "p95": 7.128,
+              "max": 7.128
+            },
+            "sourceOpen": {
+              "n": 12,
+              "p50": 0.047,
+              "p95": 0.129,
+              "max": 0.129
+            },
+            "total": {
+              "n": 12,
+              "p50": 3704,
+              "p95": 7171,
+              "max": 7171
+            },
+            "msPerMP": {
+              "n": 12,
+              "p50": 118.77,
+              "p95": 124.501,
+              "max": 124.501
+            }
+          },
+          "neuralBackend": {
+            "metal": 12
+          },
+          "samePhoto": {
+            "RAW-10": {
+              "roundMs": [5579, 5418, 5601],
+              "rangeMs": 183,
+              "stageRangeMs": {
+                "bayer": 26.953,
+                "bayerDenoise": 19.145,
+                "chroma": 62.484,
+                "color": 15.012,
+                "detail": 83.886,
+                "gpuPrepare": 8.056,
+                "gpuRender": 155.333,
+                "luma": 20.706,
+                "other": 0.181,
+                "output": 2.342,
+                "rawRead": 26.612,
+                "rgbDenoise": 1.234,
+                "sourceOpen": 0.017
+              }
+            },
+            "RAW-32": {
+              "roundMs": [3704, 3673, 3671],
+              "rangeMs": 33,
+              "stageRangeMs": {
+                "bayer": 8.3,
+                "bayerDenoise": 45.502,
+                "chroma": 22.407,
+                "color": 13.091,
+                "detail": 32.723,
+                "gpuPrepare": 2.277,
+                "gpuRender": 29.37,
+                "luma": 71.589,
+                "other": 0.073,
+                "output": 2.445,
+                "rawRead": 26.535,
+                "rgbDenoise": 1.525,
+                "sourceOpen": 0.084
+              }
+            },
+            "RAW-6": {
+              "roundMs": [2890, 3030, 2944],
+              "rangeMs": 140,
+              "stageRangeMs": {
+                "bayer": 10.707,
+                "bayerDenoise": 2.633,
+                "chroma": 31.332,
+                "color": 16.843,
+                "detail": 33.498,
+                "gpuPrepare": 2.892,
+                "gpuRender": 17.221,
+                "luma": 117.076,
+                "other": 0.076,
+                "output": 2.505,
+                "rawRead": 15.025,
+                "rgbDenoise": 0.451,
+                "sourceOpen": 0.015
+              }
+            },
+            "RAW-8": {
+              "roundMs": [7152, 7171, 7025],
+              "rangeMs": 146,
+              "stageRangeMs": {
+                "bayer": 11.166,
+                "bayerDenoise": 44.996,
+                "chroma": 34.62,
+                "color": 24.235,
+                "detail": 57.792,
+                "gpuPrepare": 7.354,
+                "gpuRender": 170.492,
+                "luma": 87.403,
+                "other": 1.0,
+                "output": 10.148,
+                "rawRead": 41.272,
+                "rgbDenoise": 4.91,
+                "sourceOpen": 0.04
+              }
+            }
+          }
+        }
+      }
+    ],
+    "rayonThreads": "system default",
+    "logNames": ["systemBefore", "systemAfter"]
+  }
+}

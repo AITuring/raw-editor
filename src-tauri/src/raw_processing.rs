@@ -111,6 +111,7 @@ impl SensorEnhancement {
         if !self.fast
             && (self.color_nr > 0. || self.sharpening > 0. || (self.version >= 6 && self.iso > 400))
         {
+            let _stage = crate::export_timing::Stage::RgbDenoise.enter();
             crate::image_processing::enhance_sensor_rgb(
                 rgb,
                 self.color_nr,
@@ -129,6 +130,7 @@ impl SensorEnhancement {
             DcpStyle::Full if profile.has_style_v15() => DcpProfile::apply_style_v15,
             _ => return,
         };
+        let _stage = crate::export_timing::Stage::Color.enter();
         rgb.par_chunks_exact_mut(3).for_each(|p| {
             p.copy_from_slice(&apply(profile, [p[0], p[1], p[2]]));
         });
@@ -467,7 +469,7 @@ pub(crate) fn develop_for_render(
     };
 
     check_cancel()?;
-
+    let read = crate::export_timing::Stage::RawRead.enter();
     let source = RawSource::new_from_slice(file_bytes);
     let decoder = rawler::get_decoder(&source)?;
 
@@ -512,6 +514,12 @@ pub(crate) fn develop_for_render(
         .filter(|iso| *iso > 0 && *iso < 65535)
         .or(metadata.exif.iso_speed)
         .unwrap_or_default();
+    drop(read);
+    crate::export_timing::annotate(|p| {
+        p.iso = Some(iso);
+        p.sensor_version = Some(sensor_version);
+    });
+    let _color = crate::export_timing::Stage::Color.enter();
     let estimated_temp_k = raw_image
         .color_matrix
         .get(&Illuminant::D65)
@@ -577,6 +585,7 @@ pub(crate) fn develop_for_render(
     check_cancel()?;
     let denominator = (original_white_level - original_black_level).max(1.0);
     let mut rescale_factor = (u32::MAX as f32 - original_black_level) / denominator;
+    let bayer_time = crate::export_timing::Stage::Bayer.enter();
     let mut developed_intermediate =
         if sensor_version >= 8 && !fast_demosaic && sensor.is_some() && bayer::supports(&raw_image)
         {
@@ -589,6 +598,7 @@ pub(crate) fn develop_for_render(
             developer.develop_intermediate(&raw_image)?
         };
     drop(raw_image);
+    drop(bayer_time);
 
     let safe_highlight_compression = highlight_compression.max(1.01);
 

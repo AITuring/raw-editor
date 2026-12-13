@@ -15,6 +15,59 @@ def distribution(values):
             for name, q in [('p50', 0.50), ('p95', 0.95), ('max', 1)]}
 
 
+# The worker assigns a single exclusive bucket to every microsecond. Missing
+# buckets mean skipped work. Mixed runs report distributions over active photos.
+def stage_stats(events, photos):
+    by_index = {e['index']: e for e in events}
+    if set(by_index) != set(range(len(photos))) or not all(e['success'] for e in events):
+        raise ValueError('Expected a successful profile for every input')
+    groups = {}
+    repeated = {}
+    for name, (width, height, digest) in photos.items():
+        e = by_index[int(name.split('-', 1)[0]) - 1]
+        profile = e['profile']
+        stages = profile['stagesUs']
+        if not stages or not all(isinstance(us, int) and us >= 0 for us in stages.values()):
+            raise ValueError(f'Invalid durations for {name}')
+        # Durations are truncated once per bucket, total time once per image.
+        delta = sum(stages.values()) - e['elapsedMs'] * 1000
+        if not -len(stages) < delta < 1000:
+            raise ValueError(f'Inconsistent timing for {name}')
+        if not profile['cacheHit']:
+            required = {'rawRead', 'bayer', 'color', 'gpuPrepare', 'gpuRender', 'output'}
+            if (profile['iso'] or 0) > 1600:
+                required.update(['bayerDenoise', 'luma', 'detail'])
+            if not required <= stages.keys():
+                raise ValueError(f'Missing stages for {name}: {required - stages.keys()}')
+        label = 'highIso' if (profile['iso'] or 0) > 1600 else 'otherIso'
+        rows = groups.setdefault(label, {})
+        for key, us in stages.items():
+            rows.setdefault(key, []).append(round(us / 1000, 3))
+        rows.setdefault('total', []).append(e['elapsedMs'])
+        rows.setdefault('msPerMP', []).append(round(1e6 * e['elapsedMs'] / (width * height), 3))
+        match = re.fullmatch(r'\d+-(RAW-\d+)-round(\d+)\.jpg', name)
+        if match:
+            repeated.setdefault(match[1], []).append((int(match[2]), digest, e))
+    summary = {name: {k: dict(n=len(v), **distribution(v)) for k, v in rows.items()}
+               for name, rows in groups.items()}
+    summary['neuralBackend'] = dict(Counter(e['profile']['neuralBackend'] or 'none' for e in events))
+    if repeated:
+        spread = {}
+        for name, runs in sorted(repeated.items()):
+            if sorted(r[0] for r in runs) != [1, 2, 3] or len({r[1] for r in runs}) != 1:
+                raise ValueError(f'Incomplete rounds or different pixels for {name}')
+            times = [e['elapsedMs'] for _, _, e in sorted(runs)]
+            stages = [e['profile']['stagesUs'] for _, _, e in runs]
+            ranges = {}
+            for k in sorted(set().union(*stages)):
+                values = [s.get(k, 0) for s in stages]
+                ranges[k] = round((max(values) - min(values)) / 1000, 3)
+            spread[name] = dict(roundMs=times, rangeMs=max(times)-min(times),
+                                stageRangeMs=ranges)
+        summary['samePhoto'] = spread
+    return summary
+
+
 def parse(path):
     stats = None
     photos = {}
@@ -42,6 +95,10 @@ def parse(path):
         stats['decodeAndPrepareMs'] = distribution([e['decodeMs'] for _, e in events])
         stats['renderAndWriteMs'] = distribution([e['elapsedMs'] - e['decodeMs'] for _, e in events])
         stats['perImageMs'] = distribution([e['elapsedMs'] for _, e in events])
+    if any('profile' in e for _, e in events):
+        if not all(isinstance(e.get('profile'), dict) for _, e in events):
+            raise ValueError(f'Incomplete profiles in {path}')
+        stats['profileMs'] = stage_stats([e for _, e in events], photos)
     return stats, photos
 
 

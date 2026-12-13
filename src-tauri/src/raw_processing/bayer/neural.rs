@@ -345,6 +345,13 @@ pub(super) fn prefilter(
     };
     let band = (PIXELS_PER_STRIP / w).clamp(1, 256).min(h - 4);
     filter.apply(mosaic, stride, active, band);
+    crate::export_timing::annotate(|p| {
+        p.neural_backend = Some(match filter.backend {
+            Backend::Cpu => "cpu",
+            #[cfg(target_os = "macos")]
+            Backend::Metal => "metal",
+        })
+    });
     log::info!(
         "Neural RAW denoise: {:?}, ISO {iso}, {w}x{h}, {band} rows per strip",
         filter.backend

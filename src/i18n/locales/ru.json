@@ -1207,6 +1207,15 @@
       "estimatedTotalSize": "Оценочный общий размер: ~{{size}}",
       "estimatingSize": "Оценка размера...",
       "exporting": "Экспорт…",
+      "timing": {
+        "last": "Последний RAW",
+        "read": "Чтение и декодирование RAW",
+        "denoise": "Шумоподавление и детали",
+        "prepare": "Подготовка GPU",
+        "render": "Рендеринг GPU",
+        "output": "Вывод",
+        "other": "Цвет и прочее"
+      },
       "exportingProgress": "Экспортировано… ({{current}}/{{total}})",
       "exportMultiple": "Экспорт {{count}} {{label}}",
       "exportMultiple_one": "Экспорт {{count}} {{label}}",

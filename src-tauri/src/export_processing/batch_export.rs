@@ -104,7 +104,14 @@ fn relative_export_dir_for_preserved_folders(
 // Resize runs after decoding. Even a small JPEG can need the full Bayer,
 // demosaiced float image, denoise buffers and GPU staging at the same time.
 fn export_parallelism(count: usize, cores: usize, available_gb: f64, raw: bool) -> usize {
-    let (gb_per_job, cap) = if raw { (8., 2) } else { (4., 4) };
+    // RAW decoders already use the full Rayon pool internally. Avoid
+    // interleaving two large frames on small pools or when the two inputs,
+    // scratch and GPU uploads would leave little room for the editor.
+    let (gb_per_job, cap) = if raw {
+        (12., (cores / 4).clamp(1, 2))
+    } else {
+        (4., 4)
+    };
     let jobs = (available_gb / gb_per_job) as usize;
     jobs.min(count).min(cores).clamp(1, cap)
 }
@@ -112,7 +119,10 @@ fn export_parallelism(count: usize, cores: usize, available_gb: f64, raw: bool) 
 #[test]
 fn raw_export_limits_simultaneous_full_resolution_decodes() {
     assert_eq!(export_parallelism(50, 10, 0., true), 1);
-    assert_eq!(export_parallelism(50, 10, 15., true), 1);
+    assert_eq!(export_parallelism(50, 10, 23., true), 1);
+    assert_eq!(export_parallelism(50, 5, 32., true), 1);
+    assert_eq!(export_parallelism(50, 8, 24., true), 2);
+    assert_eq!(export_parallelism(50, 1, 32., true), 1);
     assert_eq!(export_parallelism(50, 10, 32., true), 2);
     assert_eq!(export_parallelism(50, 10, 32., false), 4);
     assert_eq!(export_parallelism(1, 10, 32., false), 1);
@@ -220,6 +230,11 @@ pub(super) async fn export_images_impl(
     let contains_raw = paths
         .iter()
         .any(|path| is_raw_file(path.split('?').next().unwrap_or(path)));
+    let available_cores = if contains_raw {
+        available_cores.min(rayon::current_num_threads())
+    } else {
+        available_cores
+    };
     let num_threads =
         export_parallelism(paths.len(), available_cores, available_ram_gb, contains_raw);
 
@@ -389,6 +404,8 @@ pub(super) async fn export_images_impl(
             let adjustments_mode = adjustments_mode.clone();
             let progress_event = task_events.progress;
             let handle = tokio::task::spawn_blocking(move || {
+                #[cfg(target_os = "macos")]
+                let _activity = super::activity::ExportActivity::begin();
                 let mut completed = Vec::new();
                 let mut memory = sysinfo::System::new();
                 while !cancellation_token_clone.load(Ordering::SeqCst)
@@ -416,6 +433,7 @@ pub(super) async fn export_images_impl(
                     let source_str = source_path.to_string_lossy().into_owned();
                     let output_path = item.output.clone();
                     let started = std::time::Instant::now();
+                    let timing = crate::export_timing::Session::start(started);
                     let mut decoded_ms = 0;
                     let state = app_handle_clone.state::<AppState>();
                     let render = || -> Result<(), String> {
@@ -514,10 +532,15 @@ pub(super) async fn export_images_impl(
                         let base_image: Cow<'_, DynamicImage> = if let Some(orig_data_arc) =
                             active_original_arc.as_deref()
                         {
+                            crate::export_timing::annotate(|p| p.cache_hit = true);
                             composite_patches_on_image_cow(orig_data_arc, &js_adjustments)
                                 .map_err(|e| format!("Failed to composite AI patches: {}", e))?
                         } else {
-                            match read_file_mapped(Path::new(&source_path_str)) {
+                            let mapped = {
+                                let _open = crate::export_timing::Stage::SourceOpen.enter();
+                                read_file_mapped(Path::new(&source_path_str))
+                            };
+                            match mapped {
                                 Ok(mmap) => Cow::Owned(
                                     load_and_composite(
                                         &mmap,
@@ -530,8 +553,10 @@ pub(super) async fn export_images_impl(
                                     .map_err(|e| format!("Failed to load from mmap: {}", e))?,
                                 ),
                                 Err(_) => {
-                                    let bytes =
-                                        fs::read(&source_path_str).map_err(|e| e.to_string())?;
+                                    let bytes = {
+                                        let _open = crate::export_timing::Stage::SourceOpen.enter();
+                                        fs::read(&source_path_str).map_err(|e| e.to_string())?
+                                    };
                                     Cow::Owned(
                                         load_and_composite(
                                             &bytes,
@@ -549,6 +574,7 @@ pub(super) async fn export_images_impl(
                         ensure_export_not_cancelled(&cancellation_token_clone)?;
 
                         decoded_ms = started.elapsed().as_millis();
+                        let _stage = crate::export_timing::Stage::Output.enter();
                         let mut main_export_adjustments = Cow::Borrowed(&js_adjustments);
                         if export_settings.export_masks
                             && let Some(obj) = main_export_adjustments.to_mut().as_object_mut()
@@ -642,14 +668,17 @@ pub(super) async fn export_images_impl(
                             format!("{}: {error}", source_path.display())
                         }
                     });
-                    let elapsed_ms = started.elapsed().as_millis();
+                    let ended = std::time::Instant::now();
+                    let elapsed_ms = (ended - started).as_millis();
+                    let profile = timing.finish(ended);
                     let current_progress =
                         progress_counter_clone.fetch_add(1, Ordering::SeqCst) + 1;
                     let _ = app_handle_clone.emit(
                         progress_event,
                         serde_json::json!({
-                            "current":current_progress,"total":total_paths,"path":&image_path_str,
-                            "elapsedMs":elapsed_ms,"decodeMs":decoded_ms,"worker":worker
+                            "current": current_progress, "total": total_paths, "path": &image_path_str,
+                            "elapsedMs": elapsed_ms, "decodeMs": decoded_ms, "worker": worker,
+                            "profile": profile, "success": result.is_ok(), "index": index
                         }),
                     );
                     completed.push(result);

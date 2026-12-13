@@ -366,6 +366,7 @@ fn supported_texture(src: &[f32], i: usize, row: usize, noise: f32, detail: f32)
 // moments. The vertical pass reads only immutable data, including at borders.
 // A single detail gain replaces sharpening: attenuate residuals consistent
 // with noise, restore the original sharpener only on real structure.
+#[allow(clippy::too_many_arguments)]
 fn filter_sensor_luma(
     buffer: &mut [f32],
     w: usize,
@@ -374,6 +375,7 @@ fn filter_sensor_luma(
     sharpening: f32,
     iso: u32,
     version: u32,
+    low_pass: &mut Vec<f32>,
 ) {
     let h = src.len() / (w * 3);
     let stops = (iso as f32 / 400.).log2();
@@ -396,6 +398,9 @@ fn filter_sensor_luma(
     let broad_gain = if version >= 13 { 4.0 } else { 2.7 };
     let fine_gain = 1.45 + 2.65 * variance_scale.min(1.).powi(2);
     let wavelet_weight = ((stops - 1.) * 0.5).clamp(0., 1.);
+    if version >= 11 && wavelet_weight > 0. && w >= 7 && h >= 7 {
+        wavelet::prepare(src, w, low_pass);
+    }
     src.par_chunks_mut(3 * w).for_each(|row| {
         for x in 0..w {
             let mut sum = 0.;
@@ -481,6 +486,7 @@ fn filter_sensor_luma(
                             correction += wavelet_weight
                                 * wavelet::correction(
                                     src,
+                                    low_pass,
                                     i,
                                     3 * w,
                                     wavelet::Neighborhood {
@@ -687,6 +693,22 @@ fn chroma_four(
     #[inline(always)]
     fn load(p: &[f32]) -> [V; 3] {
         let p = &p[..12];
+        #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+        {
+            use std::arch::aarch64::{vld3q_f32, vst1q_f32};
+            let mut lanes = [[0.; 4]; 3];
+            // SAFETY: load exactly four interleaved YCbCr pixels from
+            // the checked slice and write four floats per channel. NEON
+            // permits these unaligned accesses. No arithmetic changes.
+            unsafe {
+                let values = vld3q_f32(p.as_ptr());
+                vst1q_f32(lanes[0].as_mut_ptr(), values.0);
+                vst1q_f32(lanes[1].as_mut_ptr(), values.1);
+                vst1q_f32(lanes[2].as_mut_ptr(), values.2);
+            }
+            lanes.map(V::new)
+        }
+        #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
         [
             V::new([p[0], p[3], p[6], p[9]]),
             V::new([p[1], p[4], p[7], p[10]]),

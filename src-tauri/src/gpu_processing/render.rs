@@ -362,6 +362,7 @@ pub fn process_and_stream_rgba_rows(
     validate_render_dimensions(width, height, context.limits.max_texture_dimension_2d)?;
 
     populate_dehaze_airlight(&mut request.adjustments, base_image);
+    let prepare = crate::export_timing::Stage::GpuPrepare.enter();
     let (processor_lock, mut cache_lock) = lock_gpu_resources(
         context,
         state.inner(),
@@ -372,12 +373,18 @@ pub fn process_and_stream_rgba_rows(
     )?;
     let processor_state = processor_lock.as_ref().unwrap();
     let cache = cache_lock.as_ref().unwrap();
+    drop(prepare);
+    let _render = crate::export_timing::Stage::GpuRender.enter();
+    let mut timed_sink = |row: &[u8]| {
+        let _write = crate::export_timing::Stage::Output.enter();
+        row_sink(row)
+    };
     let rendered = processor_state.processor.run(
         &cache.texture_view,
         cache.width,
         cache.height,
         request,
-        GpuRenderOutput::StreamRows(row_sink),
+        GpuRenderOutput::StreamRows(&mut timed_sink),
     );
     // The next batch item usually has a different source. Keep the reusable
     // tile processor, but release this input before the next full RAW decode.
@@ -513,6 +520,7 @@ pub(super) fn process_and_get_dynamic_image_inner(
     validate_render_dimensions(width, height, context.limits.max_texture_dimension_2d)?;
 
     populate_dehaze_airlight(&mut request.adjustments, base_image);
+    let prepare = crate::export_timing::Stage::GpuPrepare.enter();
     let (processor_lock, cache_lock) = lock_gpu_resources(
         context,
         state.inner(),
@@ -522,6 +530,8 @@ pub(super) fn process_and_get_dynamic_image_inner(
         false,
     )?;
     let processor_state = processor_lock.as_ref().unwrap();
+    drop(prepare);
+    let _render = crate::export_timing::Stage::GpuRender.enter();
     let processor = &processor_state.processor;
     let cache = cache_lock.as_ref().unwrap();
 

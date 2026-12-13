@@ -52,6 +52,7 @@ pub(super) fn develop(
     mosaic.par_iter_mut().for_each(|v| *v *= scale);
     let mut neural_version = None;
     if version >= 11 && iso > 800 {
+        let _stage = crate::export_timing::Stage::BayerDenoise.enter();
         let noise = denoise::Noise::new(&raw.make, &raw.model, iso);
         if version >= 17 {
             neural_version =

@@ -9,6 +9,9 @@ export async function testFullSize({ paths, fullSize, phase }, { report, waitFor
         current: payload.current,
         total: payload.total,
         worker: payload.worker,
+        index: payload.index,
+        profile: payload.profile,
+        success: payload.success,
         decodeMs: payload.decodeMs,
         elapsedMs: payload.elapsedMs,
       });

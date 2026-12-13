@@ -40,6 +40,7 @@ import {
   isDefaultWatermarkPath,
   normalizeWatermarkPath,
 } from '../../../features/export/watermark';
+import { ExportTiming } from './ExportPanel/ExportTiming';
 import { Section } from './ExportPanel/Section';
 import { WatermarkPreview } from './ExportPanel/WatermarkPreview';
 
@@ -941,6 +942,7 @@ export default function ExportPanel({
             total={progress.total}
           />
         )}
+        {(status === Status.Exporting || status === Status.Success) && <ExportTiming progress={progress} />}
         {status === Status.Idle && canExport && (isEstimating || estimatedSize !== null) && (
           <Text as="div" variant={TextVariants.small} color={TextColors.secondary} className="text-center">
             {isEstimating || estimatedSize === null

@@ -1,6 +1,28 @@
 //! Two undecimated à trous bands, using the same pre-sharpening luma
 //! samples as the V10 filter. No decimation or image-sized work planes.
 
+use rayon::prelude::*;
+
+// Adjacent wavelet neighborhoods share the same first-level samples.
+// Keep one scalar per pixel for this strip, including the overlap.
+pub(super) fn prepare(src: &[f32], w: usize, low: &mut Vec<f32>) {
+    let n = src.len() / 3;
+    low.reserve_exact(n.saturating_sub(low.len()));
+    low.resize(n, 0.);
+    let row = 3 * w;
+    low[w..n - w]
+        .par_chunks_exact_mut(w)
+        .enumerate()
+        .for_each(|(y, line)| {
+            let rows = &src[y * row..(y + 3) * row];
+            for (x, v) in line.iter_mut().enumerate().take(w - 1).skip(1) {
+                let j = 3 * x;
+                let horiz = |k: usize| rows[k - 3] + 2. * rows[k] + rows[k + 3];
+                *v = (horiz(j) + 2. * horiz(j + row) + horiz(j + 2 * row)) * (1. / 16.);
+            }
+        });
+}
+
 pub(super) struct Neighborhood {
     pub low: f32,
     pub noise: f32,
@@ -14,7 +36,13 @@ pub(super) struct Neighborhood {
 }
 
 #[inline]
-pub(super) fn correction(src: &[f32], i: usize, row: usize, neighborhood: Neighborhood) -> f32 {
+pub(super) fn correction(
+    src: &[f32],
+    cache: &[f32],
+    i: usize,
+    row: usize,
+    neighborhood: Neighborhood,
+) -> f32 {
     let Neighborhood {
         low,
         noise,
@@ -28,17 +56,20 @@ pub(super) fn correction(src: &[f32], i: usize, row: usize, neighborhood: Neighb
     } = neighborhood;
     // First level is the existing 3x3 binomial low-pass. The second
     // level uses the same separable kernel with a spacing of two.
-    let horiz = |j: usize| src[j - 3] + 2. * src[j] + src[j + 3];
-    let blur = |j: usize| (horiz(j - row) + 2. * horiz(j) + horiz(j + row)) * (1. / 16.);
     let dy = 2 * row;
-    let l = blur(i - 6);
-    let r = blur(i + 6);
-    let u = blur(i - dy);
-    let d = blur(i + dy);
-    let nw = blur(i - dy - 6);
-    let ne = blur(i - dy + 6);
-    let sw = blur(i + dy - 6);
-    let se = blur(i + dy + 6);
+    let j = i / 3;
+    let step = dy / 3;
+    let [l, r, u, d, nw, ne, sw, se] = [
+        j - 2,
+        j + 2,
+        j - step,
+        j + step,
+        j - step - 2,
+        j - step + 2,
+        j + step - 2,
+        j + step + 2,
+    ]
+    .map(|k| cache[k]);
     let base = (nw + ne + sw + se + 2. * (l + r + u + d) + 4. * low) * (1. / 16.);
     let fine = src[i] - low;
     let middle = low - base;
@@ -156,4 +187,24 @@ pub(super) fn correction(src: &[f32], i: usize, row: usize, neighborhood: Neighb
     let gain = grain_weight * boost * evidence * (1. - edge) * confidence;
     let residual = (1.5 * middle + 0.65 * fine * persistent) * (0.30 + 0.70 * coherence);
     filtered + gain * residual / (1. + residual * residual / (5. * noise))
+}
+
+#[test]
+fn cached_wavelet_taps_match_direct_blur_after_resizing() {
+    let mut low = Vec::new();
+    for (w, h) in [(7, 7), (63, 148), (63, 23), (63, 148), (91, 130)] {
+        let row = 3 * w;
+        let src: Vec<_> = (0..row * h)
+            .map(|i| ((i * 71 + i / 3 + h) % 151) as f32 / 109.)
+            .collect();
+        prepare(&src, w, &mut low);
+        let horiz = |j: usize| src[j - 3] + 2. * src[j] + src[j + 3];
+        for y in 1..h - 1 {
+            for x in 1..w - 1 {
+                let j = y * row + x * 3;
+                let direct = (horiz(j - row) + 2. * horiz(j) + horiz(j + row)) * (1. / 16.);
+                assert_eq!(low[y * w + x].to_bits(), direct.to_bits());
+            }
+        }
+    }
 }

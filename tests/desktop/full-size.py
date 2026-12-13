@@ -33,16 +33,23 @@ def run(root, ui, options, disk):
     paths = []
     inputs = list(support['fixtures']())
     indices = [4, 9, 40, 42] if options.low_iso else [2, 3, 4, 10]
-    if options.high_iso:
+    if options.high_iso or options.high_repeat:
         indices = [8, 6, 10, 32]
-    for index in (range(50) if options.all else indices):
+    if options.high_repeat:
+        indices *= 3
+    for ordinal, index in enumerate(range(50) if options.all else indices):
         src = inputs[index]
-        dest = root / f'RAW-{index}{src.suffix}'
+        repeat = f'-round{1 + ordinal // 4}' if options.high_repeat else ''
+        dest = root / f'RAW-{index}{repeat}{src.suffix}'
         subprocess.run(['/bin/cp', '-c', src, dest], check=True)
         edits = dict(processVersion=26, exposure=0.35, shadows=14, contrast=9, temperature=5)
         Path(str(dest)+'.rrdata').write_text(json.dumps(dict(version=1,adjustments=edits)))
         paths.append(str(dest))
-    env = dict(os.environ, RAYON_NUM_THREADS='5')
+    env = dict(os.environ)
+    if options.system_threads:
+        env.pop('RAYON_NUM_THREADS', None)
+    else:
+        env['RAYON_NUM_THREADS'] = '5'
     for key in ('HOME', 'CFFIXED_USER_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
                 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):
         env[key] = str(home)
@@ -148,11 +155,14 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ui',type=Path)
     parser.add_argument('--exe', type=Path, default=support['EXE'])
+    parser.add_argument('--system-threads', action='store_true',
+                        help='Use the app default Rayon pool instead of the five-thread reference setup')
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--recovery',action='store_true')
     mode.add_argument('--disk-full',action='store_true')
     mode.add_argument('--disconnect',action='store_true')
     mode.add_argument('--all',action='store_true')
+    mode.add_argument('--high-repeat', action='store_true', help='Three rounds of the same four high-ISO photographs')
     mode.add_argument('--high-iso',action='store_true')
     mode.add_argument('--low-iso',action='store_true')
     mode.add_argument('--cancel',action='store_true')

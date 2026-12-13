@@ -1,5 +1,5 @@
 //! Headless Metal inference. The RAW decoder also runs without a window
-//! or a preview GPU context. Only the compiled pipeline survives each call.
+//! or a preview GPU context. Reuse one bounded strip on the private device.
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 use wgpu::BufferUsages as Usage;
@@ -8,7 +8,16 @@ use wgpu::BufferUsages as Usage;
 const WORDS: usize = 4 + super::WIDE + 4;
 const TIMEOUT: Duration = Duration::from_secs(10);
 
+struct Strip {
+    src: wgpu::Buffer,
+    dst: wgpu::Buffer,
+    uniform: wgpu::Buffer,
+    readback: wgpu::Buffer,
+    group: wgpu::BindGroup,
+}
+
 struct Engine {
+    strip: Option<Strip>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::ComputePipeline,
@@ -53,6 +62,7 @@ impl Engine {
             cache: None,
         });
         let engine = Self {
+            strip: None,
             device,
             queue,
             pipeline,
@@ -69,21 +79,7 @@ impl Engine {
         }
     }
 
-    fn run(&self, input: &[f32], params: &[u32; WORDS], output: &mut [f32]) -> Result<(), String> {
-        self.check()?;
-        let limits = self.device.limits();
-        let nx = params[0].div_ceil(16);
-        let ny = params[1].div_ceil(8);
-        let src_len = size_of_val(input) as u64;
-        let dst_len = size_of_val(output) as u64;
-        if nx.max(ny) > limits.max_compute_workgroups_per_dimension
-            || src_len
-                > limits
-                    .max_storage_buffer_binding_size
-                    .min(limits.max_buffer_size)
-        {
-            return Err("Bayer strip exceeds Metal device limits".into());
-        }
+    fn allocate(&self, src_len: u64, dst_len: u64) -> Result<Strip, String> {
         let buffer = |size, usage| {
             self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Bayer strip"),
@@ -94,7 +90,10 @@ impl Engine {
         };
         let src = buffer(src_len, Usage::STORAGE | Usage::COPY_DST);
         let dst = buffer(dst_len, Usage::STORAGE | Usage::COPY_SRC);
-        let uniform = buffer(size_of_val(params) as u64, Usage::UNIFORM | Usage::COPY_DST);
+        let uniform = buffer(
+            size_of::<[u32; WORDS]>() as u64,
+            Usage::UNIFORM | Usage::COPY_DST,
+        );
         let readback = buffer(dst_len, Usage::COPY_DST | Usage::MAP_READ);
         self.check()?;
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -115,21 +114,64 @@ impl Engine {
                 },
             ],
         });
+        self.check()?;
+        Ok(Strip {
+            src,
+            dst,
+            uniform,
+            readback,
+            group,
+        })
+    }
+
+    fn run(
+        &mut self,
+        input: &[f32],
+        params: &[u32; WORDS],
+        output: &mut [f32],
+    ) -> Result<(), String> {
+        self.check()?;
+        let limits = self.device.limits();
+        let nx = params[0].div_ceil(16);
+        let ny = params[1].div_ceil(8);
+        let src_len = size_of_val(input) as u64;
+        let dst_len = size_of_val(output) as u64;
+        if nx.max(ny) > limits.max_compute_workgroups_per_dimension
+            || src_len
+                > limits
+                    .max_storage_buffer_binding_size
+                    .min(limits.max_buffer_size)
+        {
+            return Err("Bayer strip exceeds Metal device limits".into());
+        }
+        // The shader bounds every access by the current dimensions, so a
+        // shorter final strip can use the same bindings. Only put buffers
+        // back after a successful read and unmap, never after a timeout.
+        let strip = match self.strip.take() {
+            Some(s) if s.src.size() >= src_len && s.dst.size() >= dst_len => s,
+            _ => self.allocate(src_len, dst_len)?,
+        };
+        let Strip {
+            src,
+            dst,
+            uniform,
+            readback,
+            group,
+        } = &strip;
+        self.queue.write_buffer(src, 0, bytemuck::cast_slice(input));
         self.queue
-            .write_buffer(&src, 0, bytemuck::cast_slice(input));
-        self.queue
-            .write_buffer(&uniform, 0, bytemuck::cast_slice(params));
+            .write_buffer(uniform, 0, bytemuck::cast_slice(params));
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());
             pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &group, &[]);
+            pass.set_bind_group(0, group, &[]);
             pass.dispatch_workgroups(nx, ny, 1);
         }
-        encoder.copy_buffer_to_buffer(&dst, 0, &readback, 0, dst_len);
+        encoder.copy_buffer_to_buffer(dst, 0, readback, 0, dst_len);
         let index = self.queue.submit([encoder.finish()]);
         self.check()?;
-        let slice = readback.slice(..);
+        let slice = readback.slice(..dst_len);
         let (tx, rx) = mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |status| {
             let _ = tx.send(status);
@@ -153,6 +195,10 @@ impl Engine {
             output.copy_from_slice(values);
         }
         readback.unmap();
+        // Never retain an oversized workspace from a nonstandard sensor.
+        if strip.src.size() <= (super::PIXELS_PER_STRIP * 2 * size_of::<f32>()) as u64 {
+            self.strip = Some(strip);
+        }
         Ok(())
     }
 }
@@ -194,6 +240,6 @@ pub(super) fn infer(
         .get_or_init(|| Engine::new().map(Mutex::new))
         .as_ref()
         .map_err(Clone::clone)?;
-    let engine = engine.lock().map_err(|e| e.to_string())?;
+    let mut engine = engine.lock().map_err(|e| e.to_string())?;
     engine.run(input, &params, output)
 }

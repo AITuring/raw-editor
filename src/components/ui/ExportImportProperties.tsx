@@ -91,7 +91,34 @@ export interface WatermarkSettings {
 
 export interface ExportState {
   errorMessage: string;
-  progress: Progress;
+  progress: Progress & {
+    elapsedMs?: number;
+    success?: boolean;
+    profile?: {
+      iso: number | null;
+      sensorVersion: number | null;
+      cacheHit: boolean;
+      neuralBackend: 'metal' | 'cpu' | null;
+      stagesUs: Partial<
+        Record<
+          | 'sourceOpen'
+          | 'rawRead'
+          | 'bayer'
+          | 'bayerDenoise'
+          | 'rgbDenoise'
+          | 'luma'
+          | 'chroma'
+          | 'detail'
+          | 'color'
+          | 'gpuPrepare'
+          | 'gpuRender'
+          | 'output'
+          | 'other',
+          number
+        >
+      >;
+    };
+  };
   status: Status;
 }
 

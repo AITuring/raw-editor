@@ -1161,6 +1161,15 @@
       "estimatedTotalSize": "예상 총 크기: ~{{size}}",
       "estimatingSize": "크기 추정 중...",
       "exporting": "내보내는 중…",
+      "timing": {
+        "last": "최근 RAW",
+        "read": "RAW 읽기 및 디코딩",
+        "denoise": "노이즈 감소 및 디테일",
+        "prepare": "GPU 준비",
+        "render": "GPU 렌더링",
+        "output": "출력",
+        "other": "색상 및 기타"
+      },
       "exportingProgress": "내보내는 중… ({{current}}/{{total}})",
       "exportMultiple": "{{label}} {{count}}개 내보내기",
       "exportMultiple_one": "{{label}} {{count}}개 내보내기",

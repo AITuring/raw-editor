@@ -26,29 +26,34 @@ impl Guide {
         &mut self,
         image: &mut Rgb32FImage,
         radius: usize,
-        mut fill: impl FnMut(&mut [f32], &[f32], usize),
-        mut apply: impl FnMut(&mut [f32], usize, &mut [f32]),
+        mut fill: impl FnMut(&mut [f32], &[f32], usize) + Send,
+        mut apply: impl FnMut(&mut [f32], usize, &mut [f32]) + Send,
     ) {
         assert!(radius <= 10 && self.rows >= radius);
         let (w, h) = (image.width() as usize, image.height() as usize);
         let row = w * 3;
-        let mut filled = 0;
-        for y in (0..h).step_by(self.rows) {
-            let last = (y + self.rows).min(h);
-            let start = y.saturating_sub(radius);
-            let end = (last + radius).min(h);
-            let guide = &mut self.data[..(end - start) * row];
-            fill(
-                &mut guide[(filled - start) * row..],
-                &image.as_raw()[filled * row..end * row],
-                filled * w,
-            );
-            apply(&mut image.as_mut()[y * row..last * row], y - start, guide);
-            filled = end;
-            if last < h {
-                guide.copy_within((last - radius - start) * row.., 0);
+        // Enter the pool once per pass. Otherwise every fill and filter
+        // parks the export worker and submits another external Rayon job.
+        // The caller times the entire synchronous scope, including waits.
+        rayon::scope(|_| {
+            let mut filled = 0;
+            for y in (0..h).step_by(self.rows) {
+                let last = (y + self.rows).min(h);
+                let start = y.saturating_sub(radius);
+                let end = (last + radius).min(h);
+                let guide = &mut self.data[..(end - start) * row];
+                fill(
+                    &mut guide[(filled - start) * row..],
+                    &image.as_raw()[filled * row..end * row],
+                    filled * w,
+                );
+                apply(&mut image.as_mut()[y * row..last * row], y - start, guide);
+                filled = end;
+                if last < h {
+                    guide.copy_within((last - radius - start) * row.., 0);
+                }
             }
-        }
+        });
     }
 }
 
@@ -65,6 +70,7 @@ pub(super) fn enhance(
     // Only Y survives both chroma passes and the coarse chroma grid.
     let mut luma = vec![0.; w * h];
     if nr > 0. {
+        let _stage = crate::export_timing::Stage::Chroma.enter();
         let noise = ((iso as f32 / 400.).log2() / 4.).clamp(0., 1.);
         let strength = (nr * 2.).min(1.);
         let sigma = (0.009 + 0.027 * noise) * (0.5 + nr);
@@ -124,6 +130,8 @@ pub(super) fn enhance(
                 }
             });
     }
+    let luma_time = crate::export_timing::Stage::Luma.enter();
+    let mut low_pass = Vec::new();
     // Horizontal moments only change the two scratch slots. Recomputing
     // those for the overlap cannot change the original luminance.
     guide.visit(
@@ -136,16 +144,21 @@ pub(super) fn enhance(
         },
         |rgb, first, src| {
             if version >= 6 {
-                filter_sensor_luma(rgb, w, first, src, sharp, iso, version);
+                filter_sensor_luma(rgb, w, first, src, sharp, iso, version, &mut low_pass);
             } else if sharp > 0. {
                 apply_gentle_detail_enhance(rgb, w, first, src, sharp, true);
             }
         },
     );
+    drop(low_pass);
+    drop(luma_time);
     if version >= 19 && iso > 1600 {
+        let detail = crate::export_timing::Stage::Detail.enter();
         spatial::refine(buffer, &mut guide, &luma, iso, sharp, version);
+        drop(detail);
         drop(luma);
         if version >= 23 {
+            let _stage = crate::export_timing::Stage::Chroma.enter();
             adaptive::chroma(buffer, &mut guide, iso, nr);
         }
     }

@@ -176,6 +176,7 @@ pub(crate) fn load_base_image_from_bytes_with_exif_persistence(
                         start.elapsed()
                     );
                 } else if !use_fast_raw_dev && (color_nr_amount > 0. || sharpening_amount > 0.) {
+                    let _stage = crate::export_timing::Stage::RgbDenoise.enter();
                     remove_raw_artifacts_and_enhance(
                         &mut image,
                         color_nr_amount,
@@ -211,6 +212,7 @@ pub(crate) fn load_base_image_from_bytes_with_exif_persistence(
             && (color_nr_amount > 0.0 || sharpening_amount > 0.0)
         {
             let start = Instant::now();
+            let _stage = crate::export_timing::Stage::RgbDenoise.enter();
             remove_raw_artifacts_and_enhance(&mut image, color_nr_amount, sharpening_amount);
             let duration = start.elapsed();
             log::info!(

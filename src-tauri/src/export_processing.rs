@@ -142,6 +142,8 @@ mod masks_and_lut;
 
 use masks_and_lut::{export_adjustments_as_lut, export_masks_for_image};
 
+#[cfg(target_os = "macos")]
+mod activity;
 mod batch_export;
 pub(crate) mod recovery;
 

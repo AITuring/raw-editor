@@ -1185,6 +1185,15 @@
       "estimatedTotalSize": "Tamanho total estimado: ~{{size}}",
       "estimatingSize": "Estimando tamanho...",
       "exporting": "Exportando...",
+      "timing": {
+        "last": "Último RAW",
+        "read": "Leitura e decodificação RAW",
+        "denoise": "Redução de ruído e detalhes",
+        "prepare": "Preparação da GPU",
+        "render": "Renderização da GPU",
+        "output": "Saída",
+        "other": "Cor e outros"
+      },
       "exportingProgress": "Exportando... ({{current}}/{{total}})",
       "exportMultiple": "Exportar {{count}} {{label}}",
       "exportMultiple_one": "Exportar {{count}} {{label}}",
