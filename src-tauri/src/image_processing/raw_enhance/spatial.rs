@@ -47,6 +47,21 @@ fn gradient_turn([x, y]: [f32; 2], [u, v]: [f32; 2], variance: f32) -> f32 {
     (inner - dot).max(0.) / (inner + outer + variance)
 }
 
+// Ring power sees ridges even when the gradient vanishes on their axis.
+// The surrounding gradients also catch edges between ring samples. Both
+// terms exclude the center and use the same local noise variance.
+fn shadow_noise_weight(ring_power: f32, gradient_power: f32, variance: f32) -> f32 {
+    let structure = (ring_power + gradient_power) / variance;
+    1. / (1. + (structure / 3.).powi(4))
+}
+
+// Only the part of the middle band beyond two local noise standard
+// deviations contributes. Keep the correction continuous at the cutoff.
+fn isolated_peak(mid: f32, variance: f32) -> f32 {
+    let power = mid * mid;
+    mid * (power - 4. * variance).max(0.) / (power + variance)
+}
+
 // Compare cross-sections of a stroke on both sides of the current pixel.
 // Along the tangent, sample at one and two strides. Across it, subtract
 // the mean of the flanks so that even a sloping background cancels out.
@@ -88,10 +103,18 @@ fn stroke_correction(
         // A visible stroke may already be over-sharpened. Concentrate the
         // correction near the noise floor instead of reinforcing it again.
         let weight = repeated * paired / (1. + 0.2 * power / variance);
+        // A broad stroke also falls away from its axis beyond the
+        // first pair of flanks. Require the same polarity as the
+        // repeated cross-sections. Ramps and isolated peaks give no vote.
+        let flanks = |d: isize| 0.5 * (sample(-d) + sample(d));
+        let falloff = flanks(normal) - flanks(2 * normal);
+        let agreement =
+            2. * (near * falloff).max(0.) / (near * near + falloff * falloff + 0.2 * variance);
+        detail += weight * 0.06 * near * agreement;
         detail += 0.5 * weight * (0.013 * near + 0.040 * far);
         along += weight * (0.5 * (left + right) - local);
     }
-    gain * detail + 0.028 * along
+    gain * detail + 0.049 * along
 }
 
 pub(super) fn refine(
@@ -112,6 +135,7 @@ pub(super) fn refine(
     let profile =
         (version >= 23).then(|| super::adaptive::Profile::estimate(original, w, variance_scale));
     let row = 3 * w;
+    let mut low_pass = Vec::new();
     // Include the three extra rows needed for the border taper.
     bands.visit(
         buffer,
@@ -136,18 +160,58 @@ pub(super) fn refine(
                 });
         },
         |rows, first, src| {
-            refine_band(
-                rows,
-                w,
-                first,
-                src,
-                iso,
-                sharpening,
-                version,
-                profile.as_ref(),
-            )
+            // The directional pass revisits the same 3x3 means across
+            // tangents and scales. Cache one scalar per pixel in this
+            // strip only. Older versions need no additional storage.
+            if version >= 27 {
+                cache_low_pass(src, w, &mut low_pass);
+                refine_band(
+                    rows,
+                    w,
+                    first,
+                    src,
+                    iso,
+                    sharpening,
+                    version,
+                    profile.as_ref(),
+                    |j| low_pass[j / 3],
+                );
+            } else {
+                refine_band(
+                    rows,
+                    w,
+                    first,
+                    src,
+                    iso,
+                    sharpening,
+                    version,
+                    profile.as_ref(),
+                    |j| src[j - row + 2] + src[j + 2] + src[j + row + 2],
+                );
+            }
         },
     );
+}
+
+fn cache_low_pass(src: &[f32], w: usize, means: &mut Vec<f32>) {
+    let row = 3 * w;
+    let len = src.len() / 3;
+    // The first strip has no top halo. Avoid doubling its allocation
+    // just to accommodate those few extra rows on the next strip.
+    means.reserve_exact(len.saturating_sub(means.len()));
+    means.resize(len, 0.);
+    // Only the interior is read. The first and last rows lack a
+    // vertical neighbor and are outside the stencil's valid range.
+    means[w..len - w]
+        .par_chunks_exact_mut(w)
+        .enumerate()
+        .for_each(|(y, line)| {
+            let rows = &src[y * row..(y + 3) * row];
+            for (x, value) in line.iter_mut().enumerate() {
+                let j = x * 3 + 2;
+                *value = rows[j] + rows[row + j] + rows[2 * row + j];
+            }
+        });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -160,6 +224,7 @@ fn refine_band(
     sharpening: f32,
     version: u32,
     profile: Option<&super::adaptive::Profile>,
+    low: impl Fn(usize) -> f32 + Sync + Copy,
 ) {
     let row = 3 * w;
     let h = src.len() / row;
@@ -182,7 +247,6 @@ fn refine_band(
                     continue;
                 }
                 let i = y * row + x * 3;
-                let low = |j: usize| src[j - row + 2] + src[j + 2] + src[j + row + 2];
                 let local = low(i);
                 if !(0.0..0.32).contains(&local) {
                     continue;
@@ -486,14 +550,34 @@ fn refine_band(
                                         let texture = energy / (energy + 0.75) * (1. - coherence);
                                         let along = across * (1. - coherence)
                                             / (1. + 0.03 * power_ratio + 0.08 * relative);
-                                        let correction = -0.11 * clump
-                                            - 0.06 * grain
-                                            - 0.06 * overshoot
-                                            - 0.03 * balance
-                                            + (0.17 * strokes + 0.15 * weave)
-                                                * taper
-                                                * (1. + 0.15 * faint_weight);
-                                        change += (1. - texture) * correction + along;
+                                        let correction =
+                                            -0.11 * clump - 0.06 * grain - 0.03 * balance
+                                                + (0.17 * strokes + 0.15 * weave)
+                                                    * taper
+                                                    * (1. + 0.15 * faint_weight);
+                                        // Separate shorter variations from the broader ring
+                                        // response. Limit recovery to supported shadows and
+                                        // trim overshoot on single, coherent edges.
+                                        let short =
+                                            0.037 * support * (mid - 1.6 * inner_band) * shadow;
+                                        let trim = 0.011 * mid * coherence * coherence;
+                                        let bands = gain * (short - trim)
+                                            / (1. + 0.2 * relative + 0.2 * power_ratio);
+                                        // Near black, noise alone can mimic a broad line.
+                                        // Taper quickly above the floor so faint strokes
+                                        // in the next shadow band keep their contrast.
+                                        let floor = 0.016 * dark.powi(7);
+                                        let noise_weight =
+                                            shadow_noise_weight(power, trace / 32., variance);
+                                        let peaks = flat
+                                            * (floor * mid * isolated
+                                                + 0.02 * isolated_peak(mid, variance));
+                                        // Leave supported contours close to V26. Still undo
+                                        // overshoot from the earlier sharpening pass, even
+                                        // where the structure outweighs the noise.
+                                        change += noise_weight
+                                            * ((1. - texture) * correction + along + bands - peaks)
+                                            - 0.06 * (1. - texture) * overshoot;
                                     }
                                 }
                                 // Both bands can suppress the same peak
@@ -519,6 +603,9 @@ fn refine_band(
             }
         });
 }
+
+#[cfg(test)]
+mod targets;
 
 #[cfg(test)]
 mod tests {
@@ -593,6 +680,54 @@ mod tests {
     }
 
     #[test]
+    fn v27_structure_protection_tracks_the_local_noise_floor() {
+        let variance = 0.00001;
+        assert_eq!(shadow_noise_weight(0., 0., variance), 1.);
+        let ridge = shadow_noise_weight(6. * variance, 0., variance);
+        let edge = shadow_noise_weight(0., 6. * variance, variance);
+        assert_eq!(ridge, edge);
+        assert!(edge < 0.06);
+        assert!(shadow_noise_weight(0., 6. * variance, 4. * variance) > 0.9);
+        assert_eq!(
+            shadow_noise_weight(variance, 2. * variance, variance),
+            shadow_noise_weight(4. * variance, 8. * variance, 4. * variance)
+        );
+    }
+
+    #[test]
+    fn v27_isolated_peak_is_symmetric_and_leaves_weak_variations_alone() {
+        let sigma = 0.003;
+        let variance = sigma * sigma;
+        for z in [-2., -1., 0., 1., 2.] {
+            assert_eq!(isolated_peak(z * sigma, variance), 0.);
+        }
+        let peak = isolated_peak(3. * sigma, variance);
+        assert!(peak > 0. && peak < 3. * sigma);
+        assert_eq!(isolated_peak(-3. * sigma, variance), -peak);
+        assert_eq!(isolated_peak(3. * sigma, 4. * variance), 0.);
+    }
+
+    #[test]
+    fn v27_cached_means_match_direct_sums_across_strip_sizes() {
+        let w = 31;
+        let row = 3 * w;
+        let mut cache = Vec::new();
+        for h in [42, 52, 17] {
+            let src: Vec<_> = (0..h * row)
+                .map(|i| ((i * 53 + h) % 97) as f32 / 3000.)
+                .collect();
+            cache_low_pass(&src, w, &mut cache);
+            for y in 1..h - 1 {
+                for x in 1..w - 1 {
+                    let i = y * w + x;
+                    let j = i * 3 + 2;
+                    assert_eq!(cache[i], src[j - row] + src[j] + src[j + row]);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn v27_strokes_require_both_sides_and_both_distances() {
         let measure = |pattern: fn(isize, isize) -> f32, gain| {
             stroke_correction(
@@ -609,9 +744,24 @@ mod tests {
                 gain,
             )
         };
-        let bright = measure(|x, _| f32::from(x == 0), 1.);
-        assert!(bright > 0.);
-        assert_eq!(measure(|_, y| -f32::from(y == 0), 1.), -bright);
+        // Keep the tangent samples identical and change just the
+        // outer flanks. A plateau or reversed gradient adds no detail.
+        let plateau = measure(|x, _| f32::from(x == 0), 1.);
+        let broad = measure(
+            |x, y| {
+                if y == 0 && x.abs() == 6 {
+                    -1.
+                } else {
+                    f32::from(x == 0)
+                }
+            },
+            1.,
+        );
+        let reversed = measure(|x, y| f32::from(x == 0 || (y == 0 && x.abs() == 6)), 1.);
+        assert!(broad > plateau);
+        assert_eq!(reversed, plateau);
+        assert!(plateau > 0.);
+        assert_eq!(measure(|_, y| -f32::from(y == 0), 1.), -plateau);
         assert_eq!(measure(|x, _| f32::from(x == 0), 0.), 0.);
         assert_eq!(measure(|x, y| f32::from(x == 0 && y >= 0), 1.), 0.);
         assert_eq!(measure(|x, y| f32::from(x == 0 && y.abs() <= 3), 1.), 0.);

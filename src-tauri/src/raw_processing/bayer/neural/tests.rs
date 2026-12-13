@@ -634,6 +634,12 @@ fn v27_noisy_remosaic() {
     noisy_remosaic(27);
 }
 
+#[test]
+#[ignore = "requires RAW_EDITOR_ACR_PAIRS"]
+fn v27_rotated_noisy_remosaic() {
+    remosaic_sweep(27, true);
+}
+
 fn normal(seed: &mut u32) -> f32 {
     (0..12)
         .map(|_| {
@@ -696,6 +702,10 @@ fn dim_texture_band(
 }
 
 fn noisy_remosaic(trial: u32) {
+    remosaic_sweep(trial, false);
+}
+
+fn remosaic_sweep(trial: u32, rotated: bool) {
     // V21 uses the V19 sensor pipeline. Compare the two wide predictors
     // directly so the only difference is the post-demosaic refinement.
     let base = if trial == 22 { 20 } else { trial - 1 };
@@ -711,11 +721,15 @@ fn noisy_remosaic(trial: u32) {
     // Count paired wins separately at each scale; whole-image RGB error
     // can hide loss of contrast on the coarser band.
     let mut band_scores = [[0usize; 3]; 2];
-    let mut rng = 712381u32;
-    let mut coarse_rng = 180712u32;
+    // Change the noise realization, gains and sensitivity as well as
+    // orientation. Both versions see exactly the same Bayer samples.
+    let (mut rng, mut coarse_rng, gains, isos) = if rotated {
+        (783711, 801978, [2.15, 1., 1.35], [3200, 8000])
+    } else {
+        (712381, 180712, [1.9, 1., 1.55], [2500, 6400])
+    };
     let mut total = 0;
     let mut wins = 0;
-    let gains = [1.9, 1., 1.55];
     for manifest in [
         include_str!("../../../../../tests/acceptance/four-camera-raw.json"),
         include_str!("../../../../../tests/acceptance/four-camera-extra-40.json"),
@@ -736,11 +750,16 @@ fn noisy_remosaic(trial: u32) {
                 .unwrap()
                 .to_rgb8();
             assert_eq!(image.dimensions(), (640, 640));
+            let image = if rotated {
+                image::imageops::rotate90(&image)
+            } else {
+                image
+            };
             let truth: Vec<_> = image
                 .pixels()
                 .map(|p| p.0.map(|v| lut[v as usize]))
                 .collect();
-            for iso in [2500, 6400] {
+            for iso in isos {
                 let mut net = network(RGGB);
                 net.noise = if trial == 17 {
                     Noise::new("Nikon", "Z 6", iso)
@@ -929,6 +948,7 @@ fn v27_oblique_shadow_response() {
 #[test]
 #[ignore = "curved low-contrast texture sweep"]
 fn v27_curved_shadow_response() {
+    let mut broad_closer = 0;
     let mut seed = 1548723;
     for (make, model) in [("Nikon", "NIKON Z 7_2"), ("Sony", "ILCE-7RM5")] {
         for iso in [2850, 5000] {
@@ -960,6 +980,10 @@ fn v27_curved_shadow_response() {
                     let drift = (new[1] - 1.).abs() - (old[1] - 1.).abs();
                     assert!(new[0] < old[0]);
                     assert!(drift < 0.003);
+                    if period == 16. {
+                        broad_closer += usize::from(drift < 0.);
+                        assert!(drift < 0.0015);
+                    }
                     if period == 8. {
                         assert!(drift < 0.);
                     }
@@ -971,6 +995,8 @@ fn v27_curved_shadow_response() {
             }
         }
     }
+    // The earlier tangent-only pass lost contrast on all 16 broad curves.
+    assert!(broad_closer >= 8);
 }
 
 fn check_oriented_response(versions: [u32; 2], oblique: bool) {
@@ -1160,17 +1186,28 @@ fn v27_flat_noise_concentration() {
     check_flat_noise([26, 27]);
 }
 
+#[test]
+#[ignore = "second flat-field sweep with independent noise and ISO levels"]
+fn v27_flat_noise_concentration_alternate() {
+    // Keep the near-black peak requirement separate for each seed. Pooling
+    // both sweeps can hide a regression on the darkest patches.
+    flat_noise_sweep([26, 27], [2200, 4000, 6400, 10000], 712299);
+}
+
 fn check_flat_noise(versions: [u32; 2]) {
+    flat_noise_sweep(versions, [2000, 3200, 5000, 8000], 984701);
+}
+
+fn flat_noise_sweep(versions: [u32; 2], isos: [u32; 4], mut seed: u32) {
     let trial = versions[1];
     let mut dark_peaks_lower = 0;
     let mut lower_coarse = 0;
     let mut lower_share = 0;
     let w = 384;
     let gains = [1.84, 1., 1.53];
-    let mut seed = 984701;
     let mut peaks_lower = 0;
     for (make, model) in [("Nikon", "Z 6"), ("Sony", "ILCE-7M4")] {
-        for iso in [2000, 3200, 5000, 8000] {
+        for iso in isos {
             let mut net = network(RGGB);
             net.noise = Noise::new(make, model, iso);
             net.strength = (iso as f32 / 1600.).log2().min(1.);

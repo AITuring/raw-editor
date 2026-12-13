@@ -1,0 +1,86 @@
+//! Isolate the final luminance pass. A clean step and a softened copy of
+//! the same step should approach unit gain. The spot models a noise clump.
+use super::super::bands::Guide;
+use super::refine;
+use image::{Rgb, Rgb32FImage};
+
+fn distance(x: u32, y: u32) -> f32 {
+    0.8 * (x as f32 - 31.) + 0.6 * (y as f32 - 31.)
+}
+
+fn response(kind: &str, iso: u32, base: f32, width: f32, amplitude: f32) -> [f64; 2] {
+    let mut gains = [0.; 2];
+    for sign in [-1., 1.] {
+        let reference = Rgb32FImage::from_fn(63, 63, |x, y| {
+            let shape = if kind == "spot" {
+                let radius2 = (x as f32 - 31.).powi(2) + (y as f32 - 31.).powi(2);
+                (-radius2 / (2. * width * width)).exp()
+            } else {
+                0.5 * (distance(x, y) / width).tanh()
+            };
+            Rgb([(base + sign * amplitude * shape).max(0.); 3])
+        });
+        let src: Vec<_> = reference.pixels().map(|p| p[0]).collect();
+        let mut input = reference.clone();
+        if kind == "faded" {
+            for v in input.as_mut() {
+                *v = base + 0.75 * (*v - base);
+            }
+        }
+        let mut guide = Guide::new(&input, 32);
+        for (gain, version) in gains.iter_mut().zip([26, 27]) {
+            let mut output = input.clone();
+            refine(&mut output, &mut guide, &src, iso, 0.35, version);
+            let mut dot = 0.;
+            let mut energy = 0.;
+            for y in 21..42 {
+                for x in 21..42 {
+                    if kind != "spot" && distance(x, y).abs() > 3. {
+                        continue;
+                    }
+                    let v = f64::from(reference.get_pixel(x, y)[0] - base);
+                    dot += v * f64::from(output.get_pixel(x, y)[0] - base);
+                    energy += v * v;
+                }
+            }
+            *gain += 0.5 * dot / energy;
+        }
+    }
+    gains
+}
+
+#[test]
+#[ignore = "sweep both polarities across 324 shadow targets"]
+fn v27_shadow_target_response() {
+    let mut steps_improved = 0;
+    for iso in [2400, 4800, 9600] {
+        for base in [0.012_f32, 0.032, 0.060] {
+            // Fixed input scale for comparing revisions, independent of the
+            // noise variance estimated inside the filter.
+            let variance = (iso as f32 / 6400.)
+                * (1. - 0.24 * (iso as f32 / 1600.).log2().min(1.))
+                * (0.000004 + 0.00085 * base);
+            for kind in ["step", "faded", "spot"] {
+                for width in [1., 1.8, 2.6] {
+                    for strength in [1., 2., 3., 4.] {
+                        let [a, b] = response(kind, iso, base, width, strength * variance.sqrt());
+                        println!("ShadowTarget,{kind},{iso},{base},{width},{strength},{a},{b}");
+                        assert!(a.is_finite() && b.is_finite() && b > 0.);
+                        if kind == "spot" {
+                            assert!(
+                                b < a,
+                                "isolated spot gained contrast at ISO {iso}, level {base}, width {width}, strength {strength}"
+                            );
+                        } else if kind == "step" && (b - 1.).abs() < (a - 1.).abs() {
+                            steps_improved += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        steps_improved > 108 / 2,
+        "clean steps closer to target: {steps_improved}/108"
+    );
+}
