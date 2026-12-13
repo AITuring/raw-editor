@@ -65,7 +65,7 @@ Component styles should use semantic tokens. For example:
 ```css
 .example-panel {
   padding: var(--ui-panel-inset);
-  border: 1px solid var(--ui-border-structural);
+  background: var(--app-bg-secondary);
 }
 ```
 
@@ -79,8 +79,9 @@ Buttons never use perimeter borders. Filled or raised controls use the shared
 button elevation tokens through `Button`, a specialized button class, or
 `ui-surface-button`. Flat icon, tab, and inline actions may remain shadowless,
 but they must also remain borderless. Focus outlines are retained for keyboard
-accessibility. Borders still belong on structural surfaces and editable input
-fields; the rule is specific to clickable buttons.
+accessibility. Use spacing and surface colors to distinguish adjacent panels.
+Reserve structural dividers for a shared edge. Editable fields, drag targets,
+selection indicators and keyboard focus can retain visible boundaries.
 
 Use the shared layout classes when possible:
 
@@ -89,7 +90,8 @@ Use the shared layout classes when possible:
 - `ui-panel-body` — scrollable panel content with the standard inset.
 - `ui-panel-footer` — fixed panel footer with structural divider.
 - `ui-toolbar` — standard application toolbar geometry.
-- `ui-chrome-panel` — bordered application panel shell.
+- `splash-workspace` — welcome screen extending to the window edges below the title bar.
+- `ui-chrome-panel` — borderless application panel shell.
 - `ui-icon-button` / `ui-icon-button--md` — reusable icon-only controls.
 - `ui-select-trigger`, `ui-select-option`, `ui-select-search` and native selects use the same text scale.
   The value, placeholder and menu inherit the control size. Use secondary text for placeholders.

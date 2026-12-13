@@ -57,6 +57,9 @@ function DropdownMenu({ buttonContent, buttonTitle, children, contentClassName =
     <div
       className="relative"
       ref={dropdownRef}
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setIsOpen(false);
+      }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !isOpen) return;
         event.stopPropagation();

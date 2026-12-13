@@ -95,8 +95,8 @@
 
   /* Semantic border and surface tokens */
   --ui-border-control: color-mix(in srgb, var(--app-text-secondary) 42%, var(--app-border-color));
-  --ui-border-structural: color-mix(in srgb, var(--app-text-secondary) 56%, var(--app-border-color));
-  --ui-border-floating: color-mix(in srgb, var(--app-text-secondary) 68%, var(--app-border-color));
+  --ui-border-structural: color-mix(in srgb, var(--app-text-primary) 12%, transparent);
+  --ui-border-floating: color-mix(in srgb, var(--app-text-primary) 18%, transparent);
   --ui-surface-control: color-mix(in srgb, var(--app-surface) 68%, transparent);
   --ui-surface-control-subtle: color-mix(in srgb, var(--app-surface) 52%, transparent);
   --ui-surface-tool-rest: transparent;

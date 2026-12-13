@@ -2586,6 +2586,11 @@
       "saturation": "Saturation",
       "saturationAbbreviation": "S:"
     },
+    "dropdown": {
+      "filter": "Filter options…",
+      "noResults": "No matching options",
+      "placeholder": "Select an option"
+    },
     "exportPresets": {
       "deleteTooltip": "Delete preset",
       "heading": "Export Presets",

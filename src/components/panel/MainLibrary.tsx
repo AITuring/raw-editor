@@ -223,7 +223,7 @@ function LibraryLoadingGrid({ label }: { label: string }) {
         ))}
       </div>
       <div className="absolute inset-0 flex items-center justify-center bg-bg-secondary/35">
-        <div className="flex items-center gap-2 rounded-sm border border-border-color bg-bg-secondary px-3 py-2 text-xs text-text-secondary shadow-lg">
+        <div className="flex items-center gap-2 rounded-sm bg-bg-secondary px-3 py-2 text-xs text-text-secondary shadow-lg">
           <Loader2 aria-hidden="true" className="animate-spin text-status-info" size={16} />
           {label}
         </div>
@@ -474,8 +474,8 @@ export default function MainLibrary(props: MainLibraryProps) {
     const coverImage = COVER_IMAGES[coverImageIndex] ?? COVER_IMAGES[0];
 
     return (
-      <div className="flex-1 flex h-full p-2 bg-transparent">
-        <div className="ui-chrome-panel grid h-full w-full grid-cols-1 md:grid-cols-2">
+      <div className="splash-workspace flex h-full min-h-0 flex-1 overflow-hidden bg-bg-secondary">
+        <div className="grid h-full w-full min-w-0 grid-cols-1 md:grid-cols-2">
           <div className="hidden md:block relative min-w-0 overflow-hidden bg-black">
             <AnimatePresence initial={false}>
               {coverImage && (
@@ -529,7 +529,7 @@ export default function MainLibrary(props: MainLibraryProps) {
               <div className="absolute inset-0 bg-bg-secondary/90"></div>
             </div>
 
-            <div className="w-full h-full flex flex-col p-8 lg:p-16 overflow-y-auto custom-scrollbar relative z-10">
+            <div className="w-full h-full flex flex-col p-8 lg:p-16 lg:pb-8 overflow-y-auto custom-scrollbar relative z-10">
               {isSettingsOpen && props.appSettings ? (
                 <SettingsPanel
                   appSettings={props.appSettings}
@@ -540,13 +540,13 @@ export default function MainLibrary(props: MainLibraryProps) {
                 />
               ) : (
                 <>
-                  <div className="w-full max-w-xl mx-auto my-auto text-left relative z-10">
+                  <div className="w-full max-w-xl mx-auto my-auto shrink-0 text-left relative z-10">
                     <Text variant={TextVariants.displayLarge}>{t('library.splash.brand')}</Text>
                     <Text
                       variant={TextVariants.heading}
                       color={TextColors.secondary}
                       weight={TextWeights.normal}
-                      className="mb-10 max-w-md drop-shadow-sm"
+                      className="mb-10 max-w-lg text-balance"
                     >
                       {props.isAndroid
                         ? t('library.splash.descriptionAndroid')
@@ -562,7 +562,7 @@ export default function MainLibrary(props: MainLibraryProps) {
                           <span aria-hidden="true" className="splash-action-icon">
                             <Folder size={20} />
                           </span>
-                          <span className="truncate">
+                          <span className={props.isAndroid ? 'truncate' : 'splash-action-label'}>
                             {props.isAndroid ? t('library.splash.openLibrary') : t('library.splash.openFolder')}
                           </span>
                         </Button>
@@ -575,45 +575,7 @@ export default function MainLibrary(props: MainLibraryProps) {
                             <span aria-hidden="true" className="splash-action-icon">
                               <ImagePlus size={20} />
                             </span>
-                            <span className="truncate">{t('library.splash.openImage')}</span>
-                          </Button>
-                        )}
-                        {!props.isAndroid && (
-                          <Button
-                            className="splash-action-batch flex h-11 min-w-0 justify-center bg-surface text-text-primary"
-                            data-tooltip={t('modals.batchGeometry.description')}
-                            onClick={props.onOpenBatchGeometryWorkflow}
-                            size="lg"
-                            type="button"
-                          >
-                            <span aria-hidden="true" className="splash-action-icon">
-                              <ScanLine size={20} />
-                            </span>
-                            <span className="truncate">{t('modals.batchGeometry.entryTitle')}</span>
-                          </Button>
-                        )}
-                        {!props.isAndroid && (
-                          <Button
-                            aria-label={t('brightnessTool.open', { defaultValue: '打开区域亮度工具' })}
-                            className="splash-action-brightness flex h-11 min-w-0 justify-center bg-surface text-text-primary"
-                            onClick={() =>
-                              setUI({
-                                activeView: 'brightness-tool',
-                                isLibraryQuickPreviewOpen: false,
-                                isSettingsOpen: false,
-                                libraryContextPanel: null,
-                              })
-                            }
-                            size="lg"
-                            type="button"
-                            variant="secondary"
-                          >
-                            <span aria-hidden="true" className="splash-action-icon">
-                              <Sun size={20} strokeWidth={1.7} />
-                            </span>
-                            <span className="truncate">
-                              {t('brightnessTool.entryTitle', { defaultValue: '区域亮度工具' })}
-                            </span>
+                            <span className="splash-action-label">{t('library.splash.openImage')}</span>
                           </Button>
                         )}
                         {!props.isAndroid && (
@@ -627,7 +589,7 @@ export default function MainLibrary(props: MainLibraryProps) {
                             <span aria-hidden="true" className="splash-action-icon">
                               <Layers3 size={20} />
                             </span>
-                            <span className="truncate">{t('modals.imageStack.title')}</span>
+                            <span className="splash-action-label">{t('modals.imageStack.title')}</span>
                           </Button>
                         )}
                         {!props.isAndroid && (
@@ -649,8 +611,46 @@ export default function MainLibrary(props: MainLibraryProps) {
                             <span aria-hidden="true" className="splash-action-icon">
                               <Blend size={20} strokeWidth={1.7} />
                             </span>
-                            <span className="truncate">
+                            <span className="splash-action-label">
                               {t('styleTransfer.entryTitle', { defaultValue: 'Transfer a look' })}
+                            </span>
+                          </Button>
+                        )}
+                        {!props.isAndroid && (
+                          <Button
+                            className="splash-action-batch flex h-11 min-w-0 justify-center bg-surface text-text-primary"
+                            data-tooltip={t('modals.batchGeometry.description')}
+                            onClick={props.onOpenBatchGeometryWorkflow}
+                            size="lg"
+                            type="button"
+                          >
+                            <span aria-hidden="true" className="splash-action-icon">
+                              <ScanLine size={20} />
+                            </span>
+                            <span className="splash-action-label">{t('modals.batchGeometry.entryTitle')}</span>
+                          </Button>
+                        )}
+                        {!props.isAndroid && (
+                          <Button
+                            aria-label={t('brightnessTool.open', { defaultValue: '打开区域亮度工具' })}
+                            className="splash-action-brightness flex h-11 min-w-0 justify-center bg-surface text-text-primary"
+                            onClick={() =>
+                              setUI({
+                                activeView: 'brightness-tool',
+                                isLibraryQuickPreviewOpen: false,
+                                isSettingsOpen: false,
+                                libraryContextPanel: null,
+                              })
+                            }
+                            size="lg"
+                            type="button"
+                            variant="secondary"
+                          >
+                            <span aria-hidden="true" className="splash-action-icon">
+                              <Sun size={20} strokeWidth={1.7} />
+                            </span>
+                            <span className="splash-action-label">
+                              {t('brightnessTool.entryTitle', { defaultValue: '区域亮度工具' })}
                             </span>
                           </Button>
                         )}
@@ -674,21 +674,11 @@ export default function MainLibrary(props: MainLibraryProps) {
                     </div>
                   </div>
 
-                  <Text
-                    variant={TextVariants.small}
-                    as="div"
-                    className="absolute bottom-8 left-8 lg:left-16 space-y-1 z-10 drop-shadow-sm"
-                  >
-                    {appVersion && (
-                      <div className="flex items-center space-x-2">
-                        <p>
-                          <span className="rounded-md py-1">
-                            {t('library.splash.version', { version: appVersion })}
-                          </span>
-                        </p>
-                      </div>
-                    )}
-                  </Text>
+                  {appVersion && (
+                    <Text variant={TextVariants.small} className="mx-auto w-full max-w-xl shrink-0 pt-4">
+                      {t('library.splash.version', { version: appVersion })}
+                    </Text>
+                  )}
                 </>
               )}
             </div>

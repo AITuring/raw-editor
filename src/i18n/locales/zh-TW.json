@@ -1344,8 +1344,8 @@
         "filterByEdited": "按編輯狀態過濾",
         "filterByFileType": "按檔案型別過濾",
         "filterByRating": "按評分過濾",
-        "groupEditedFiles": "Include edited files in groups",
-        "groupIgnoreMetadata": "Ignore mismatched EXIF dates",
+        "groupEditedFiles": "分組時包含已編輯的檔案",
+        "groupIgnoreMetadata": "忽略 EXIF 日期差異",
         "groupOff": "關閉",
         "groupPreferJpeg": "優先 JPEG",
         "groupPreferRaw": "優先 RAW",
@@ -2532,6 +2532,11 @@
       "reset": "重置",
       "saturation": "飽和度",
       "saturationAbbreviation": "S:"
+    },
+    "dropdown": {
+      "filter": "篩選選項…",
+      "noResults": "沒有符合的選項",
+      "placeholder": "請選擇…"
     },
     "exportPresets": {
       "deleteTooltip": "刪除預設",

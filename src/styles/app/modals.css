@@ -65,9 +65,8 @@
 }
 
 .batch-geometry-review {
-  border: var(--ui-border-width) solid var(--ui-border-floating);
   border-radius: var(--ui-radius-card);
-  background: color-mix(in srgb, var(--app-surface) 84%, var(--app-bg));
+  background: color-mix(in srgb, var(--app-surface) 84%, var(--app-bg-primary));
   padding: var(--ui-space-4);
 }
 
@@ -88,9 +87,8 @@
   align-items: center;
   gap: var(--ui-space-2);
   overflow: hidden;
-  border: var(--ui-border-width) solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-control);
-  background: var(--app-bg);
+  background: var(--app-bg-primary);
   color: var(--app-text-secondary);
   padding: var(--ui-space-1);
   font-size: 11px;
@@ -102,7 +100,7 @@
 }
 
 .batch-geometry-preview-chip:hover:not(:disabled) {
-  background: var(--app-surface-hover);
+  background: var(--app-card-active);
   color: var(--app-text-primary);
 }
 
@@ -121,7 +119,7 @@
   width: 48px;
   height: 52px;
   border-radius: calc(var(--ui-radius-control) - 2px);
-  background: var(--app-bg);
+  background: var(--app-bg-primary);
   object-fit: cover;
 }
 
@@ -144,9 +142,8 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border: var(--ui-border-width) solid var(--ui-border-floating);
   border-radius: var(--ui-radius-card);
-  background-color: color-mix(in srgb, var(--app-bg) 90%, var(--app-text-secondary));
+  background-color: color-mix(in srgb, var(--app-bg-primary) 90%, var(--app-text-secondary));
   background-image:
     linear-gradient(45deg, color-mix(in srgb, var(--app-text-secondary) 9%, transparent) 25%, transparent 25%),
     linear-gradient(-45deg, color-mix(in srgb, var(--app-text-secondary) 9%, transparent) 25%, transparent 25%),
@@ -361,9 +358,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-space-3);
-  border: var(--ui-border-width) solid var(--ui-border-subtle);
-  border-top: 0;
-  background: color-mix(in srgb, var(--app-surface) 92%, var(--app-bg));
+  background: color-mix(in srgb, var(--app-surface) 92%, var(--app-bg-primary));
   padding: var(--ui-space-2) var(--ui-space-3);
 }
 
@@ -378,7 +373,7 @@
 .batch-geometry-view-mode {
   overflow: hidden;
   border-radius: var(--ui-radius-control);
-  background: var(--app-bg);
+  background: var(--app-bg-primary);
   padding: 2px;
 }
 
@@ -405,7 +400,7 @@
 
 .batch-geometry-view-mode__button:hover:not(:disabled),
 .batch-geometry-guide-button:hover:not(:disabled) {
-  background: var(--app-surface-hover);
+  background: var(--app-card-active);
   color: var(--app-text-primary);
 }
 
@@ -417,7 +412,7 @@
 }
 
 .batch-geometry-guide-button {
-  border: var(--ui-border-width) solid var(--ui-border-control);
+  background: var(--app-bg-primary);
   padding: 0 var(--ui-space-2-5);
 }
 
@@ -449,8 +444,6 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--ui-space-2-5);
-  border: var(--ui-border-width) solid var(--ui-border-subtle);
-  border-top: 0;
   color: var(--app-text-secondary);
   font-size: var(--ui-font-size-caption);
   padding: var(--ui-space-2) var(--ui-space-3);
@@ -474,7 +467,6 @@
   min-width: 0;
   flex-direction: column;
   gap: 2px;
-  border: var(--ui-border-width) solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-control);
   background: color-mix(in srgb, var(--app-bg-primary) 58%, transparent);
   padding: var(--ui-space-2) var(--ui-space-2-5);
@@ -508,13 +500,11 @@
   min-width: 0;
   overflow: hidden;
   margin: 0;
-  border: var(--ui-border-width) solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-card);
-  background: var(--app-bg);
+  background: var(--app-bg-primary);
 }
 
 .batch-geometry-preview-frame--after {
-  border-color: color-mix(in srgb, var(--app-accent) 48%, var(--ui-border-floating));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 52%, transparent);
 }
 
@@ -524,7 +514,7 @@
   top: var(--ui-space-2);
   left: var(--ui-space-2);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--app-bg) 88%, transparent);
+  background: color-mix(in srgb, var(--app-bg-primary) 88%, transparent);
   padding: 3px 8px;
   color: var(--app-text-primary);
   font-size: 11px;
@@ -537,12 +527,11 @@
   width: 100%;
   min-height: 220px;
   aspect-ratio: 4 / 3;
-  background: color-mix(in srgb, var(--app-bg) 84%, var(--app-surface));
+  background: color-mix(in srgb, var(--app-bg-primary) 84%, var(--app-surface));
   object-fit: contain;
 }
 
 .batch-geometry-preview-skeleton {
-  border: var(--ui-border-width) solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-card);
 }
 
@@ -553,14 +542,13 @@
   align-items: center;
   justify-content: center;
   gap: var(--ui-space-2);
-  background: color-mix(in srgb, var(--app-bg) 72%, transparent);
+  background: color-mix(in srgb, var(--app-bg-primary) 72%, transparent);
   color: var(--app-text-primary);
   font-size: 12px;
 }
 
 .batch-geometry-rotation-button {
   min-height: 32px;
-  border: var(--ui-border-width) solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-control);
   background: var(--app-surface);
   padding: 0 var(--ui-space-2);
@@ -573,7 +561,7 @@
 }
 
 .batch-geometry-rotation-button:hover:not(:disabled) {
-  background: var(--app-surface-hover);
+  background: var(--app-card-active);
   color: var(--app-text-primary);
 }
 
@@ -676,11 +664,12 @@
 }
 
 .denoise-modal-controls {
-  display: grid;
+  display: flex;
   width: 100%;
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--ui-space-4);
 }
 
@@ -692,6 +681,7 @@
 .denoise-modal-settings {
   display: grid;
   min-width: 0;
+  flex: 1 1 calc(2 * var(--ui-denoise-control-column));
   grid-template-columns: minmax(0, var(--ui-denoise-control-column)) minmax(0, 1fr);
   align-items: end;
   gap: var(--ui-space-4);
@@ -712,10 +702,20 @@
   align-self: end;
 }
 
-.denoise-modal-divider {
-  width: var(--ui-border-width);
-  height: var(--ui-size-control-large);
-  background: var(--ui-border-structural);
+.denoise-modal-method-field .ui-select-trigger {
+  height: auto;
+  min-height: var(--ui-size-control);
+  padding-block: var(--ui-space-1);
+}
+
+.denoise-modal-method-field .ui-select-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.denoise-modal-actions .ui-button {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .denoise-modal-actions {
@@ -748,20 +748,6 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
-  .denoise-modal-controls {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--ui-space-3);
-  }
-
-  .denoise-modal-divider {
-    display: none;
-  }
-
-  .denoise-modal-actions {
-    grid-column: 1 / -1;
-    justify-content: flex-end;
-  }
-
   .culling-modal-footer {
     align-items: stretch;
     flex-direction: column;
@@ -774,10 +760,6 @@
 
 @media (max-width: 520px) {
   .denoise-modal-settings {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .denoise-modal-controls {
     grid-template-columns: minmax(0, 1fr);
   }
 }

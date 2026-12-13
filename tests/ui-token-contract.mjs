@@ -137,12 +137,59 @@ for (const [selector, token] of selectorContracts) {
   }
 }
 
+// Keep the welcome screen flush with the window and avoid framing every panel.
+const welcome = read('src/components/panel/MainLibrary.tsx').match(/className="(splash-workspace[^"]*)"/)?.[1];
+if (!welcome || /\b(?:ui-chrome-panel|rounded|border|ring|p[xytrbl]?-)\b/.test(welcome)) {
+  failures.push('The welcome screen must reach the window edges without a panel frame or outer padding.');
+}
+if (/\.splash-action-[^{]*\{[^}]*(?:grid-area|grid-template-areas|\border)\s*:/.test(styles)) {
+  failures.push('Keep the welcome actions in DOM order so keyboard focus follows the visible rows.');
+}
+if (!/\.splash-action-label\s*\{[^}]*white-space:\s*normal/.test(styles)) {
+  failures.push('Long translated welcome actions must wrap at every window width.');
+}
+
+for (const selector of [
+  '.ui-chrome-panel',
+  '.editor-bottom-dock.is-library',
+  '.app-modal-surface',
+  '.settings-category-content > div',
+  '.copy-paste-adjustment-list',
+  '.splash-actions-container .ui-button',
+  '.batch-geometry-review',
+  '.batch-geometry-preview-stage',
+  '.style-transfer-controls',
+  '.brightness-tool-preview-stage',
+  '.brightness-tool-control-card',
+]) {
+  const rules = styles
+    .split(selector + ' {')
+    .slice(1)
+    .map((part) => part.split('}')[0]);
+  if (!rules.length || rules.some((rule) => /\bborder:\s*(?!\s*(?:none|0)\s*;)[^;]+;/.test(rule))) {
+    failures.push(`${selector} should group content without a perimeter border.`);
+  }
+}
+
 // A nested typography utility used to make the label and options larger than
 // the trigger. Check every part of the control, including the search input.
 const selectSizes = styles.match(/:where\(([^)]+)\)\s*\{\s*font-size:\s*var\(--ui-select-font-size\)/)?.[1];
 const selectParts = new Set(selectSizes?.split(',').map((selector) => selector.trim()));
-for (const selector of ['select', '.ui-select-trigger', '.ui-select-option', '.ui-select-search', '.ui-menu-item']) {
+for (const selector of [
+  'select',
+  '.ui-select-trigger',
+  '.ui-select-option',
+  '.ui-select-search',
+  '.ui-select-empty',
+  '.ui-menu-item',
+]) {
   if (!selectParts.has(selector)) failures.push(`${selector} must use the shared dropdown type scale.`);
+}
+for (const file of readdirSync(resolve(root, 'src/i18n/locales')).filter((file) => file.endsWith('.json'))) {
+  const dropdown = JSON.parse(readFileSync(resolve(root, 'src/i18n/locales', file), 'utf8')).ui?.dropdown;
+  for (const key of ['placeholder', 'filter', 'noResults']) {
+    if (!dropdown?.[key]?.trim()) failures.push(`${file} is missing ui.dropdown.${key}.`);
+  }
 }
 if (
   !tokens.includes('--ui-select-font-size: var(--ui-font-size-body)') ||
@@ -158,6 +205,9 @@ if (!denoiseSurfaceRule.includes('width: min(100%, var(--ui-denoise-dialog-max-w
 }
 if (!styles.includes('.denoise-modal-footer.app-modal-footer--inset')) {
   failures.push('Denoise modal footer must explicitly neutralize nested inset padding when using margin inset.');
+}
+if (!/\.denoise-modal-controls\s*\{[^}]*flex-wrap:\s*wrap/.test(styles)) {
+  failures.push('Denoise actions need to wrap before long labels squeeze the strength slider.');
 }
 
 if (!styles.includes('button {\n  border: 0;\n}')) {

@@ -9,7 +9,6 @@
   .ui-chrome-panel {
     min-width: 0;
     overflow: hidden;
-    border: var(--ui-border-width) solid var(--ui-border-structural);
     border-radius: var(--ui-radius-surface);
     background: var(--app-bg-secondary);
   }
@@ -275,8 +274,11 @@
   }
 
   .ui-segmented-control--fluid .ui-segmented-track {
+    display: grid;
     height: auto;
     min-height: var(--ui-size-control-compact);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
   }
 
   .ui-segmented-control--fluid .ui-segmented-indicator {
@@ -289,12 +291,12 @@
 
   .ui-segmented-item--label {
     min-width: 0;
-    padding-inline: var(--ui-space-2);
-    overflow: hidden;
+    padding: var(--ui-space-1) var(--ui-space-1-5);
     font-size: var(--ui-font-size-label);
     font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: var(--ui-line-height-body);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .ui-search-control {
@@ -347,7 +349,6 @@
     min-width: 0;
     max-height: calc(100dvh - (var(--ui-floating-viewport-inset) * 2));
     overflow: hidden;
-    border: var(--ui-border-width) solid var(--ui-border-floating);
     border-radius: var(--ui-radius-dialog);
     background: var(--app-surface);
     box-shadow: var(--ui-shadow-dialog);

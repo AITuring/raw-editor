@@ -1,6 +1,7 @@
 import { useState, useEffect, useId, useRef, useMemo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Input from './Input';
 import clsx from 'clsx';
@@ -37,12 +38,15 @@ const Dropdown = <T extends React.Key>({
   onChange,
   onOptionHover,
   options,
-  placeholder = 'Select an option',
-  searchPlaceholder = 'Filter options...',
+  placeholder,
+  searchPlaceholder,
   value,
   disabled = false,
   triggerClassName = '',
 }: DropdownProps<T>) => {
+  const { t } = useTranslation();
+  const emptyLabel = placeholder ?? t('ui.dropdown.placeholder');
+  const filterLabel = searchPlaceholder ?? t('ui.dropdown.filter');
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -106,6 +110,11 @@ const Dropdown = <T extends React.Key>({
   }, [isOpen]);
 
   const handleContainerKeyDown = (event: React.KeyboardEvent) => {
+    if (event.nativeEvent.isComposing) {
+      event.stopPropagation();
+      return;
+    }
+
     if (event.key === 'Escape' && isOpen) {
       event.stopPropagation();
       event.preventDefault();
@@ -179,7 +188,7 @@ const Dropdown = <T extends React.Key>({
         type="button"
       >
         <span className={clsx('ui-select-label', !selectedOption && 'font-normal text-text-secondary')}>
-          {selectedOption ? selectedOption.label : placeholder}
+          {selectedOption ? selectedOption.label : emptyLabel}
         </span>
         <ChevronDown
           className={clsx('shrink-0 text-text-secondary transition-transform duration-200', isOpen && 'rotate-180')}
@@ -199,7 +208,7 @@ const Dropdown = <T extends React.Key>({
             transition={{ duration: 0.1, ease: 'easeOut' }}
           >
             <div
-              aria-label={ariaLabel ?? selectedOption?.label ?? placeholder}
+              aria-label={ariaLabel ?? selectedOption?.label ?? emptyLabel}
               aria-orientation="vertical"
               className={clsx('ui-popover-surface overflow-y-auto', listClassName ?? 'max-h-80 p-1.5')}
               id={listId}
@@ -212,12 +221,18 @@ const Dropdown = <T extends React.Key>({
                   ref={searchInputRef}
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder={searchPlaceholder}
+                  aria-label={filterLabel}
+                  placeholder={filterLabel}
                   autoFocus={true}
                   className="ui-select-search mb-2"
                 />
               )}
 
+              {filteredOptions.length === 0 && (
+                <div className="ui-select-empty text-text-secondary text-center p-2" role="status">
+                  {t('ui.dropdown.noResults')}
+                </div>
+              )}
               {filteredOptions.map((option: OptionItem<T>) => {
                 const isSelected = value === option.value;
                 return (

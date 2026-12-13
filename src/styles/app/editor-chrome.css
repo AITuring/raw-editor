@@ -363,7 +363,6 @@
 
   .editor-bottom-dock.is-library {
     overflow: hidden;
-    border: var(--ui-border-width) solid var(--ui-border-structural);
     border-radius: var(--ui-radius-surface);
   }
 

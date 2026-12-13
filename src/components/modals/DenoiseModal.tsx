@@ -476,6 +476,7 @@ export default function DenoiseModal({
               {t('modals.denoise.methodLabel')}
             </Text>
             <Dropdown
+              ariaLabel={t('modals.denoise.methodLabel')}
               options={methodOptions}
               value={method}
               onChange={(val) => {
@@ -512,8 +513,6 @@ export default function DenoiseModal({
             )}
           </div>
         </div>
-
-        <div className="denoise-modal-divider" aria-hidden="true" />
 
         <div className="denoise-modal-actions">
           <Button onClick={handleClose} variant="secondary">

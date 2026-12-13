@@ -128,7 +128,7 @@
   --ui-select-font-size: var(--ui-font-size-label);
 }
 
-:where(select, .ui-select-trigger, .ui-select-option, .ui-select-search, .ui-menu-item) {
+:where(select, .ui-select-trigger, .ui-select-option, .ui-select-search, .ui-select-empty, .ui-menu-item) {
   font-size: var(--ui-select-font-size);
 }
 
@@ -233,7 +233,6 @@ select option,
 }
 
 .settings-category-content > div {
-  border: var(--ui-border-width) solid color-mix(in srgb, var(--app-border-color) 44%, var(--app-bg-secondary));
   border-radius: var(--ui-radius-surface);
   background: color-mix(in srgb, var(--app-surface) 72%, var(--app-bg-secondary));
   padding: var(--ui-space-5);
@@ -284,23 +283,16 @@ select option,
 .splash-action-grid {
   width: min(100%, 32rem);
   display: grid;
-  grid-template-areas:
-    'folder image'
-    'stack style-transfer'
-    'batch brightness'
-    'settings settings';
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--ui-space-3);
 }
 
 .splash-actions-container .ui-button {
-  border: var(--ui-border-width) solid transparent;
   border-radius: var(--ui-radius-control);
   box-shadow: none;
   transition:
     transform var(--ui-duration-fast) ease-out,
     box-shadow var(--ui-duration-fast) ease-out,
-    border-color var(--ui-duration-fast) ease-out,
     background-color var(--ui-duration-fast) ease-out,
     color var(--ui-duration-fast) ease-out;
 }
@@ -315,27 +307,34 @@ select option,
 }
 
 .splash-action-grid > .ui-button {
+  min-height: var(--ui-editor-action-min-height);
+  height: auto;
   justify-content: flex-start;
   gap: var(--ui-space-4);
   padding-inline: var(--ui-space-4);
+  text-align: left;
+}
+
+.splash-action-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Secondary splash actions should read as part of the dark canvas at rest.
  * On hover, the complete tile changes to one higher-contrast surface rather
  * than looking like a dark button with a separately coloured outline. */
 .splash-action-grid > .ui-button:not(.splash-action-folder) {
-  border-color: color-mix(in srgb, var(--app-border-color) 28%, var(--app-bg-secondary));
   background: color-mix(in srgb, var(--app-surface) 72%, var(--app-bg-secondary));
 }
 
 .splash-action-grid > .ui-button:not(.splash-action-folder):hover:not(:disabled) {
   --splash-action-highlight-surface: color-mix(in srgb, var(--app-card-active) 78%, var(--app-surface));
 
-  border-color: var(--splash-action-highlight-surface);
   background: var(--splash-action-highlight-surface);
 }
 
 .splash-action-grid > .splash-action-settings {
+  grid-column: 1 / -1;
   justify-self: start;
   justify-content: center;
   gap: 0;
@@ -358,46 +357,15 @@ select option,
   display: block;
 }
 
-.splash-action-folder {
-  grid-area: folder;
+@container (max-width: 480px) {
+  .splash-action-grid > .ui-button:not(.splash-action-settings) {
+    padding-inline: var(--ui-space-2);
+    gap: var(--ui-space-1);
+  }
 }
 
-.splash-action-image {
-  grid-area: image;
-}
-
-.splash-action-stack {
-  grid-area: stack;
-}
-
-.splash-action-batch {
-  grid-area: batch;
-}
-
-.splash-action-brightness {
-  grid-area: brightness;
-}
-
-.splash-action-settings {
-  grid-area: settings;
-}
-
-.splash-action-style-transfer {
-  grid-area: style-transfer;
-  width: 100%;
-  min-width: 0;
-}
-
-@container (max-width: 360px) {
+@container (max-width: 300px) {
   .splash-action-grid {
-    grid-template-areas:
-      'folder'
-      'image'
-      'stack'
-      'style-transfer'
-      'batch'
-      'brightness'
-      'settings';
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -1344,8 +1344,8 @@
         "filterByEdited": "按编辑状态过滤",
         "filterByFileType": "按文件类型过滤",
         "filterByRating": "按评分过滤",
-        "groupEditedFiles": "Include edited files in groups",
-        "groupIgnoreMetadata": "Ignore mismatched EXIF dates",
+        "groupEditedFiles": "分组时包含已编辑的文件",
+        "groupIgnoreMetadata": "忽略 EXIF 日期差异",
         "groupOff": "关闭",
         "groupPreferJpeg": "优先 JPEG",
         "groupPreferRaw": "优先 RAW",
@@ -2578,6 +2578,11 @@
       "reset": "重置",
       "saturation": "饱和度",
       "saturationAbbreviation": "S:"
+    },
+    "dropdown": {
+      "filter": "筛选选项…",
+      "noResults": "没有匹配的选项",
+      "placeholder": "请选择…"
     },
     "exportPresets": {
       "deleteTooltip": "删除预设",
