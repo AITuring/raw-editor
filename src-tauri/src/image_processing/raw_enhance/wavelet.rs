@@ -9,6 +9,8 @@ pub(super) struct Neighborhood {
     pub sharpening: f32,
     pub grain_weight: f32,
     pub fine_gain: f32,
+    pub adaptive: bool,
+    pub preserve_texture: bool,
 }
 
 #[inline]
@@ -21,6 +23,8 @@ pub(super) fn correction(src: &[f32], i: usize, row: usize, neighborhood: Neighb
         sharpening,
         grain_weight,
         fine_gain,
+        adaptive,
+        preserve_texture,
     } = neighborhood;
     // First level is the existing 3x3 binomial low-pass. The second
     // level uses the same separable kernel with a spacing of two.
@@ -125,5 +129,31 @@ pub(super) fn correction(src: &[f32], i: usize, row: usize, neighborhood: Neighb
         soft * (1. - dark) * (1. - random) * (strength * 1.8).min(1.) * (1. - 0.45 * support);
     let restore =
         boost * spread * (1. - edge) * (fine_gain * texture * bandpass + 0.24 * support * middle);
-    original + grain_weight * (restore - smooth - 0.10 * random * flat * fine)
+    let result = original + grain_weight * (restore - smooth - 0.10 * random * flat * fine);
+    if !adaptive {
+        return result;
+    }
+
+    // At high ISO a coherent ridge survives a change of scale and
+    // agrees across parallel chords. Protect it even when the local
+    // variance is small. Attenuate unsupported mid-band clusters first.
+    let ridge = aligned.max(structure * persistent);
+    let independent = ((difference_ratio - 1.14) * 3.).clamp(0., 1.);
+    let noisy = ((strength - 0.34) * 2.8).clamp(0., 1.);
+    let clean = noisy * (1. - 0.65 * ridge) * independent * (0.05 * middle + 0.095 * fine);
+    let reinforce = boost * (1. - noisy) * (0.42 * fine + 0.37 * middle) * (1. - 0.55 * ridge);
+    let filtered = result + grain_weight * spread * (1. - edge) * (reinforce - clean);
+    if !preserve_texture || boost == 0. {
+        return filtered;
+    }
+
+    // Reconstruct the band lost between the CFA estimator and the luminance
+    // filter. Favor gradients that agree on parallel chords and coefficients
+    // of matching sign at both scales. Never boost independent grain, hard
+    // steps or highlights. The response follows the user's sharpening.
+    let coherence = ridge.max(soft * (0.35 + 0.65 * persistent));
+    let evidence = strength / (strength + 0.22) * (1. - random);
+    let gain = grain_weight * boost * evidence * (1. - edge) * confidence;
+    let residual = (1.5 * middle + 0.65 * fine * persistent) * (0.30 + 0.70 * coherence);
+    filtered + gain * residual / (1. + residual * residual / (5. * noise))
 }

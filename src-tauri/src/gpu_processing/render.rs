@@ -335,11 +335,21 @@ fn populate_dehaze_airlight(
     adjustments.global.dehaze_airlight_b = airlight[2];
 }
 
+// Both output paths upload the full source as a single texture. Returning
+// that source on error would publish an image with every adjustment skipped.
+fn validate_render_dimensions(width: u32, height: u32, max_dim: u32) -> Result<(), String> {
+    if width > max_dim || height > max_dim {
+        return Err(format!(
+            "Cannot render adjusted image {width}x{height} because the GPU limit is {max_dim} pixels per axis"
+        ));
+    }
+    Ok(())
+}
+
 pub fn process_and_stream_rgba_rows(
     context: &GpuContext,
     state: &tauri::State<AppState>,
-    base_image: &dyn GpuInputSource,
-    transform_hash: u64,
+    (base_image, transform_hash): (&dyn GpuInputSource, u64),
     mut request: RenderRequest,
     caller_id: &str,
     float_export: bool,
@@ -347,13 +357,7 @@ pub fn process_and_stream_rgba_rows(
 ) -> Result<(u32, u32), String> {
     let start_time = Instant::now();
     let (width, height) = base_image.dimensions();
-    let max_dim = context.limits.max_texture_dimension_2d;
-    if width > max_dim || height > max_dim {
-        return Err(format!(
-            "Cannot stream adjusted export {}x{} because the GPU limit is {}",
-            width, height, max_dim
-        ));
-    }
+    validate_render_dimensions(width, height, context.limits.max_texture_dimension_2d)?;
 
     populate_dehaze_airlight(&mut request.adjustments, base_image);
     let (processor_lock, cache_lock) = lock_gpu_resources(
@@ -497,24 +501,7 @@ pub(super) fn process_and_get_dynamic_image_inner(
     let device = &context.device;
     let queue = &context.queue;
 
-    let max_dim = context.limits.max_texture_dimension_2d;
-    if width > max_dim || height > max_dim {
-        log::warn!(
-            "Image dimensions ({}x{}) exceed GPU limits ({}). Bypassing GPU processing and returning unprocessed image to prevent a crash. Try upgrading your GPU :)",
-            width,
-            height,
-            max_dim
-        );
-        return base_image
-            .materialize_cpu_fallback()
-            .map(Arc::new)
-            .ok_or_else(|| {
-                format!(
-                    "Cannot fall back to a materialized image for streamed GPU input {}x{}",
-                    width, height
-                )
-            });
-    }
+    validate_render_dimensions(width, height, context.limits.max_texture_dimension_2d)?;
 
     populate_dehaze_airlight(&mut request.adjustments, base_image);
     let (processor_lock, cache_lock) = lock_gpu_resources(
@@ -783,6 +770,16 @@ pub(super) fn process_and_get_dynamic_image_inner(
     }
 
     Ok(shared_image)
+}
+
+#[test]
+fn render_dimensions_accept_device_limit_but_reject_either_oversized_axis() {
+    assert!(validate_render_dimensions(4096, 4096, 4096).is_ok());
+    for (w, h) in [(4097, 32), (32, 4097)] {
+        let error = validate_render_dimensions(w, h, 4096).unwrap_err();
+        assert!(error.contains(&format!("{w}x{h}")));
+        assert!(error.contains("GPU limit is 4096"));
+    }
 }
 
 #[cfg(test)]

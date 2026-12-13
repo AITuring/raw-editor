@@ -110,6 +110,24 @@
       height: auto;
       aspect-ratio: 1/1;
     }
+    .detail.zoom .photo {
+      position: relative;
+      max-width: 640px;
+      margin: auto;
+    }
+    .detail.zoom .photo img {
+      position: absolute;
+      width: 1280px;
+      height: 1280px;
+      image-rendering: pixelated;
+      left: var(--pan-x, 50%);
+      top: var(--pan-y, 50%);
+      transform: translate(calc(-1 * var(--pan-x, 50%)), calc(-1 * var(--pan-y, 50%)));
+    }
+    #pan input {
+      vertical-align: middle;
+      accent-color: var(--accent);
+    }
     .metrics {
       margin-top: 8px;
       color: var(--dim);
@@ -208,12 +226,38 @@
       <button id="versions" hidden aria-pressed="false">新旧版对照</button>
       <select id="split" aria-label="样片分组" hidden>
         <option value="">全部样片</option>
-        <option value="holdout">仅看留出组</option>
-        <option value="fit">仅看拟合组</option>
+      </select>
+      <select id="sensitivity" aria-label="筛选感光度" hidden>
+        <option value="">全部 ISO</option>
+        <option value="highISO">ISO ≥ 2500</option>
+        <option value="mediumISO">1600 &lt; ISO &lt; 2500</option>
+        <option value="lowISO">ISO ≤ 1600</option>
       </select>
       <button id="noise" hidden aria-pressed="false">降噪对照</button>
       <select id="camera" aria-label="筛选相机">
         <option value="">全部机型</option>
+      </select>
+      <select id="deStatus" aria-label="按 JPEG 预览 ΔE00 筛选" hidden>
+        <option value="">全部 ΔE00</option>
+        <option value="closer">ΔE00 减小</option>
+        <option value="same">ΔE00 持平</option>
+        <option value="further">ΔE00 增大</option>
+        <option value="missing">ΔE00 样本不足</option>
+      </select>
+      <select id="transition" aria-label="中心细节对照指标" hidden>
+        <option value="">全部中心细节</option>
+        <option value="edgeDetail">方向边缘 · 亮度梯度</option>
+        <option value="edgeChroma">方向边缘 · 色度起伏</option>
+        <option value="edgeColor">方向边缘 · 色度幅值</option>
+        <option value="highlightStep">亮部 · 亮度跳变</option>
+        <option value="highlightChroma">亮部 · 色度跳变</option>
+      </select>
+      <select id="transitionStatus" aria-label="按中心细节与 Camera Raw 的差距筛选" hidden>
+        <option value="valid">选区足够</option>
+        <option value="closer">差距减小</option>
+        <option value="same">差距持平</option>
+        <option value="further">差距增大</option>
+        <option value="missing">选区不足</option>
       </select>
       <select id="sort" aria-label="排序">
         <option value="id">清单顺序</option>
@@ -223,6 +267,7 @@
         <option value="iso">高 ISO 优先</option>
       </select>
       <button id="detail" aria-pressed="false">中心细节</button>
+      <button id="zoom" aria-pressed="false" hidden>同步放大 2×</button>
     </div>
     <div class="controls">
       <button id="prev" aria-label="上一张">←</button><span id="status"></span
@@ -232,6 +277,13 @@
   <section>
     <h2 id="heading"></h2>
     <small id="info"></small>
+    <div id="pan" hidden>
+      <label>水平 <input type="range" id="panX" value="50" /></label>
+      <label>垂直 <input type="range" id="panY" value="50" /></label>
+      <button id="center">居中</button>
+    </div>
+    <small id="deStats" hidden></small>
+    <small id="transitionStats" hidden></small>
   </section>
   <main id="grid"></main>
   <div id="rail" aria-label="样片缩略图"></div>
@@ -241,6 +293,7 @@
       <a id="acrSettings" hidden href="acr/settings.csv">ACR 参数 CSV</a>
       <a href="metrics.csv">基准数据 CSV</a><a id="trialCsv" href="trial/metrics.csv">对照数据 CSV</a
       ><a id="detailCsv" hidden href="detail.csv">细节数据 CSV</a>
+      <a id="shadowCsv" hidden href="shadow-summary.csv">暗部汇总 CSV</a>
     </div>
   </footer>
   <details>
@@ -261,6 +314,29 @@
       中心细节按横向相邻像素的差值绝对值取第 90 百分位。R−G 和 B−G 反映色度变化，Y
       反映亮度变化。画面纹理也会影响这些数值，请结合裁片判断。
     </p>
+    <p id="transitionHelp" hidden>
+      中心裁片按 16 × 16 像素分块。每项少于 4 块不计分。方向边缘和亮部只取 Camera Raw
+      与旧版都有清晰结构、亮度梯度相关性至少 0.60 的图块。方向边缘比较沿参考边缘法线的亮度梯度
+      P90、相对四邻平均的色度起伏均方根和 4 × 4 平均后的色度幅值。亮部比较 2 × 2 平均后触及参考亮度 160
+      以上的相邻亮度及色度跳变 P90。
+      图中显示各块的均值，差距按各块与参考的绝对差求平均。裁片未几何配准，偏差也会来自镜头校正、真实颜色和噪声。
+      亮部可能来自灯光或其他材质。判断伪色与高光改善时，需同时查看边缘反差和颜色保留。
+    </p>
+    <p id="shadowHelp" hidden>
+      暗部只取 Camera Raw 和旧版的平均亮度都在 6 至 64 之间、方向不突出的图块。新版不参与选区。 平坦处用像素与 2 × 2
+      平均值之差测亮度细颗粒，用 4 × 4 与 8 × 8 平均值之差测亮度粗颗粒和色斑，均取均方根。
+      另在结构相符的纹理区，对照半分辨率下的相对亮度梯度，沿 Camera Raw 的梯度方向测量反差。100% 对应参考反差。
+      原片自身的噪声也会在多个版本中重复出现。请结合纹理和颗粒判断，单项差距减小或颗粒降低不能证明细节更好。
+    </p>
+    <p id="grainHelp" hidden>
+      粗颗粒聚集度取每块内粗颗粒能量最高的 8 × 8 窗口，占这块粗颗粒总能量的百分比。窗口每次移动 4 像素，共 9 个。
+      均匀分布为 25%，越接近 100% 越集中。粗颗粒能量占比指粗颗粒均方值在粗、细两个频段均方值之和中的占比。
+      分母为零时记为 0%。差距以百分点计，请同时查看粗、细颗粒的强度和暗部纹理反差。
+    </p>
+    <p id="distributionHelp" hidden>
+      聚集度分布差距（W1）按每张照片分别排序后，比较同一排名的图块和 Camera Raw 的聚集度，取平均绝对差。参考为
+      0，单位为百分点。 强聚集图块占比统计聚集度超过 75% 的平坦图块。图块越少，这一比例越容易波动。两项均沿用上方选区。
+    </p>
     <p id="params"></p>
   </details>
   <script>
@@ -279,15 +355,35 @@
       el('trialCsv').href = 'v' + report.settings[1].processVersion + '.csv';
       el('direct').textContent = '仅看 ACR 与 V' + report.settings[1].processVersion;
       el('versions').hidden = false;
-      if (report.rows[0].detail?.split) el('split').hidden = false;
+      const groups = new Set(report.rows.map((r) => r.detail?.split));
+      if (groups.size > 1) {
+        el('split').hidden = false;
+        if (groups.has('external')) {
+          el('split').add(new Option('新增验证组', 'external'));
+          el('split').add(new Option('原始样片', 'original'));
+        }
+        if (groups.has('holdout')) el('split').add(new Option('色彩留出组', 'holdout'));
+        if (groups.has('fit')) el('split').add(new Option('色彩拟合组', 'fit'));
+      }
       if (report.rows[0].detail?.color16Base != null) {
         el('sort').add(new Option('旧版色斑最明显', 'mottle'));
         el('sort').add(new Option('色度改善最大', 'improvement'));
       }
       el('sort').add(new Option('新版暗部偏差最大', 'shadow'));
-      el('sort').add(new Option('新版色差最大', 'ab'));
+      el('sort').add(new Option('新版色度差 ab 最大', 'ab'));
       el('referenceHelp').textContent =
-        '三组均为同一 RAW 的 16 位 sRGB 显影。左图为本机 Photoshop 的 Camera Raw 输出。镜头校正可能使构图略有不同。色差为中间调低梯度区 Lab 的 a、b 平面距离中位数，未使用色卡。暗部差为参考亮度 2% 至 15% 区间的亮度差中位数，单位为 8 位编码级。';
+        '三组均为同一 RAW 的 16 位 sRGB 显影。左图为本机 Photoshop 的 Camera Raw 输出。镜头校正可能使构图略有不同。色度差 ab 为中间调低梯度区 D65 Lab 的 a、b 平面距离中位数，未使用色卡。暗部差为参考亮度 2% 至 15% 区间的亮度差中位数，单位为 8 位编码级。';
+      if ('abFloat' in report.rows[0].test)
+        el('referenceHelp').textContent +=
+          ' 浮点复核使用相同 JPEG 预览，各通道以浮点数缩至 96 × 96，减少取整对中间调选区和色差的影响。';
+      if (report.rows.some((r) => 'dE00' in r.test)) {
+        el('deStatus').hidden = el('deStats').hidden = false;
+        el('sort').add(new Option('新版 ΔE00 最大', 'dE00'));
+        el('sort').add(new Option('新版 ΔE00 P90 最大', 'dE00P90'));
+        el('sort').add(new Option('ΔE00 增幅最大', 'deIncrease'));
+        el('referenceHelp').textContent +=
+          ' ΔE00 按 D50 Lab 计算，包含亮度差。筛选和排序使用 JPEG 预览中 Camera Raw 低梯度中间调的 ΔE00 中位数或第 90 百分位（P90），不足 96 格不计分。数值越低越接近该次 Adobe 显影，无法单独证明相机色准。16 位 TIFF 复核另行标记。';
+      }
       el('detailHelp').textContent =
         'Y 和色度为相邻像素差的第 90 百分位。平坦区取低对比度的四分之一图块。结构指标取 16 像素图块缩到 4 像素后的亮度标准差第 95 百分位。纹理与曝光也会影响结果。';
       if (report.rows[0].detail?.color16Base != null) {
@@ -299,15 +395,18 @@
         el('detailHelp').textContent +=
           ' 疑似粉边为中心裁片中 R ≥ 240、B ≥ 200、B−G ≥ 10 且 R−G ≥ 15 的像素数。粉色物体和灯光也可能被计入。';
       }
+      if (report.rows[0].detail?.purpleBase != null) {
+        el('sort').add(new Option('紫色像素减少最多', 'purple'));
+        el('detailHelp').textContent +=
+          ' 紫色像素按 R−G 和 B−G 同时大于 50 计数，用于定位反光暗侧的紫边。真实紫色也会计入，请对照图像判断。';
+      }
       if (report.rows[0].detail?.coarseBase != null) {
         el('sort').add(new Option('旧版粗颗粒最强', 'coarse'));
         el('detailHelp').textContent +=
           ' 粗颗粒取同一批平坦图块中相邻 4×4 区域平均亮度差的均方根。假如画面存在纹理，数值也会随之增加。';
       }
       if ('corr1Base' in (report.rows[0].detail ?? {})) {
-        el('split').hidden = false;
-        el('split').add(new Option('高感组 · ISO ≥ 2500', 'highISO'));
-        el('split').add(new Option('低感与中感 · ISO ≤ 1600', 'lowISO'));
+        el('sensitivity').hidden = false;
         el('sort').add(new Option('新版相邻像素相关性偏差最大', 'correlation'));
         el('detailHelp').textContent +=
           ' 相关性在相同平坦图块内减去各块平均亮度，比较相隔 1 和 4 像素的亮度变化。正值越高，邻近像素越趋向同步变化。';
@@ -325,6 +424,26 @@
         el('sort').add(new Option('色度退步最大', 'regression'));
         el('detailHelp').textContent +=
           ' 颗粒 2/4 px 为同一批平坦图块中，相隔 2 和 4 像素的水平、垂直亮度差均方根之比。偏低通常表示颗粒更成团。请与同一张照片的 Camera Raw 比较。';
+      }
+      if (report.rows.some((r) => r.detail?.directionTiles != null)) {
+        el('transition').hidden = el('transitionHelp').hidden = false;
+      }
+      if (report.rows.some((r) => r.detail?.shadowFlatTiles != null)) {
+        el('shadowHelp').hidden = el('shadowCsv').hidden = false;
+        el('transition').add(new Option('暗部平坦区 · 亮度细颗粒', 'shadowFine'));
+        el('transition').add(new Option('暗部平坦区 · 亮度粗颗粒', 'shadowCoarse'));
+        if (report.rows.some((r) => r.detail?.shadowClusterAcr !== undefined)) {
+          el('grainHelp').hidden = false;
+          el('transition').add(new Option('暗部平坦区 · 粗颗粒聚集度', 'shadowCluster'));
+          el('transition').add(new Option('暗部平坦区 · 粗颗粒能量占比', 'shadowCoarseShare'));
+          if (report.rows.some((r) => r.detail?.shadowClusterW1Acr !== undefined)) {
+            el('distributionHelp').hidden = false;
+            el('transition').add(new Option('暗部平坦区 · 聚集度分布差距', 'shadowClusterW1'));
+            el('transition').add(new Option('暗部平坦区 · 强聚集图块占比', 'shadowClusterTail75'));
+          }
+        }
+        el('transition').add(new Option('暗部平坦区 · 色斑', 'shadowChroma'));
+        el('transition').add(new Option('暗部纹理区 · 相对反差', 'shadowTexture'));
       }
       el('sort').value = 'iso';
       document.querySelector('h1').textContent = 'Camera Raw 与 RAW Editor 显影对照';
@@ -344,16 +463,46 @@
     let direct = false;
     let versionsOnly = false;
     let noise = false;
+    const transitionLabels = {
+      edgeDetail: '法线梯度',
+      edgeChroma: '色度起伏',
+      edgeColor: '色度幅值',
+      highlightStep: '亮度跳变',
+      highlightChroma: '色度跳变',
+      shadowFine: '细颗粒',
+      shadowCoarse: '粗颗粒',
+      shadowCluster: '粗颗粒聚集度',
+      shadowCoarseShare: '粗颗粒能量占比',
+      shadowClusterW1: '聚集度分布差距',
+      shadowClusterTail75: '强聚集图块占比',
+      shadowChroma: '色斑',
+      shadowTexture: '纹理反差',
+    };
+    const grainRatios = ['shadowCluster', 'shadowCoarseShare'];
+    const distributionMetrics = ['shadowClusterW1', 'shadowClusterTail75'];
+    const percentMetric = (metric) =>
+      metric === 'shadowTexture' || metric === 'shadowClusterTail75' || grainRatios.includes(metric);
+    const score = (value) => value?.toFixed(3) ?? '—';
     function show(i) {
+      el('prev').disabled = el('next').disabled = !list.length;
+      if (!list.length) {
+        el('status').textContent = '0 / 0';
+        el('heading').textContent = '没有符合筛选条件的样片';
+        el('info').textContent = '';
+        el('grid').replaceChildren();
+        return;
+      }
       idx = (i + list.length) % list.length;
       const { base: b, test: t } = list[idx];
       el('status').textContent = idx + 1 + ' / ' + list.length;
       el('heading').textContent = title(b);
       el('info').textContent = 'ISO ' + b.iso + '　' + b.width + ' × ' + b.height + '　sRGB';
       const wb = list[idx].detail?.z6BlueRed;
-      if (wb != null) el('info').textContent += '　白平衡增益 B/R ' + wb.toFixed(3) + (wb >= 1.6 ? '　暖光样本' : '');
+      const warm = report.settings[1].processVersion >= 13 ? 1.5 : 1.6;
+      if (wb != null) el('info').textContent += '　白平衡增益 B/R ' + wb.toFixed(3) + (wb >= warm ? '　暖光样本' : '');
       if (list[idx].detail?.split) {
-        el('info').textContent += list[idx].detail.split === 'holdout' ? '　色彩留出组' : '　色彩拟合组';
+        const labels = { holdout: '色彩留出组', fit: '色彩拟合组', external: '新增验证组' };
+        el('info').textContent += '　' + labels[list[idx].detail.split];
       }
       const ext = detail ? '-detail.png' : '.jpg';
       el('grid').classList.toggle('detail', detail);
@@ -396,7 +545,18 @@
         if (report.reference && r && !detail) {
           const fmt = (v) => (v == null ? '—' : v.toFixed(1));
           metrics.textContent =
-            '亮度均值 ' + fmt(r.editorMean) + '　暗部差 ' + fmt(r.shadow) + '　色差 ab ' + fmt(r.ab);
+            '亮度均值 ' + fmt(r.editorMean) + '　暗部差 ' + fmt(r.shadow) + '　色度差 ab ' + (r.ab?.toFixed(3) ?? '—');
+          if ('abFloat' in r) metrics.textContent += '　浮点复核 ' + (r.abFloat?.toFixed(3) ?? '—');
+          if ('dE00' in r)
+            metrics.textContent +=
+              '　预览 ΔE00 ' +
+              (r.dE00?.toFixed(3) ?? '样本不足') +
+              '　P90 ' +
+              (r.dE00P90?.toFixed(3) ?? '—') +
+              '　' +
+              r.dE00Cells +
+              ' 格';
+          if ('dE00Tiff' in r) metrics.textContent += '　16 位 TIFF ΔE00 ' + (r.dE00Tiff?.toFixed(3) ?? '样本不足');
         }
         if (detail && stats && (r === b || r === t || report.reference)) {
           const key = !r ? 'Acr' : r === b ? 'Base' : 'Trial';
@@ -425,6 +585,8 @@
             stats['edge' + key].toFixed(2);
           if (stats.pinkBase != null && (stats.pinkBase || stats.pinkTrial || stats.pinkAcr))
             metrics.textContent += '　疑似粉边 ' + stats['pink' + key] + ' px';
+          if (stats.purpleBase != null && (stats.purpleBase || stats.purpleTrial || stats.purpleAcr))
+            metrics.textContent += '　紫色像素 ' + stats['purple' + key] + ' px';
           if (stats['coarse' + key] != null) metrics.textContent += '　粗颗粒 ' + stats['coarse' + key].toFixed(2);
           if (stats['corr1' + key] != null && stats['corr4' + key] != null)
             metrics.textContent +=
@@ -432,6 +594,39 @@
           if (stats['localContrast' + key] != null)
             metrics.textContent += '　相对线条反差 ' + (100 * stats['localContrast' + key]).toFixed(2) + '%';
           if (stats['grain2' + key] != null) metrics.textContent += '　颗粒 2/4 px ' + stats['grain2' + key].toFixed(3);
+        }
+        if (detail && stats?.directionTiles != null) {
+          const key = !r ? 'Acr' : r === b ? 'Base' : 'Trial';
+          const focus = el('transition').value;
+          const group = (title, count, fields) => {
+            const values = fields.map((metric) => {
+              if (metric === 'shadowClusterW1') return '分布差距 ' + score(stats[metric + key]) + ' 个百分点';
+              const gap = key === 'Acr' ? '' : '（差 ' + score(stats[metric + 'Gap' + key]) + '）';
+              const unit = percentMetric(metric) ? '%' : '';
+              return transitionLabels[metric] + ' ' + score(stats[metric + key]) + unit + gap;
+            });
+            return title + ' ' + count + ' 块　' + (count < 4 ? '选区不足' : values.join('　'));
+          };
+          const edge = group('方向边缘', stats.directionTiles, ['edgeDetail', 'edgeChroma', 'edgeColor']);
+          const highlights = group('亮部', stats.highlightTiles, ['highlightStep', 'highlightChroma']);
+          if (focus === 'shadowTexture') {
+            metrics.textContent = group('暗部纹理区', stats.shadowTextureTiles, ['shadowTexture']);
+          } else if (distributionMetrics.includes(focus)) {
+            metrics.textContent = group('暗部平坦区', stats.shadowFlatTiles, [...distributionMetrics, 'shadowCluster']);
+          } else if (grainRatios.includes(focus)) {
+            metrics.textContent = group('暗部平坦区', stats.shadowFlatTiles, [
+              ...grainRatios,
+              'shadowFine',
+              'shadowCoarse',
+            ]);
+          } else if (focus.startsWith('shadow')) {
+            metrics.textContent = group('暗部平坦区', stats.shadowFlatTiles, [
+              'shadowFine',
+              'shadowCoarse',
+              'shadowChroma',
+            ]);
+          } else if (focus) metrics.textContent = focus.startsWith('edge') ? edge : highlights;
+          else metrics.textContent += '　' + edge + '　' + highlights;
         }
         fig.append(caption, link, metrics);
         el('grid').append(fig);
@@ -444,10 +639,67 @@
     function reset() {
       list = report.rows.filter((r) => (noise ? r.nr : !el('camera').value || r.base.camera === el('camera').value));
       const group = el('split').value;
-      if (group === 'highISO') list = list.filter((r) => r.base.iso >= 2500);
-      else if (group === 'lowISO') list = list.filter((r) => r.base.iso <= 1600);
+      if (group === 'original') list = list.filter((r) => r.detail.split !== 'external');
       else if (group) list = list.filter((r) => r.detail.split === group);
+      const iso = el('sensitivity').value;
+      if (iso === 'highISO') list = list.filter((r) => r.base.iso >= 2500);
+      if (iso === 'mediumISO') list = list.filter((r) => r.base.iso > 1600 && r.base.iso < 2500);
+      if (iso === 'lowISO') list = list.filter((r) => r.base.iso <= 1600);
+      const metric = el('transition').value;
+      el('transitionStatus').hidden = el('transitionStats').hidden = !metric;
+      if (metric) {
+        const status = el('transitionStatus').value;
+        const oldGap = metric + 'GapBase';
+        const newGap = metric + 'GapTrial';
+        list = list.filter(({ detail: d }) => {
+          if (d?.[oldGap] == null || d[newGap] == null) return status === 'missing';
+          if (status === 'missing') return false;
+          if (status === 'closer') return d[newGap] < d[oldGap];
+          if (status === 'same') return d[newGap] === d[oldGap];
+          if (status === 'further') return d[newGap] > d[oldGap];
+          return true;
+        });
+      }
+      if (!el('deStatus').hidden) {
+        const status = el('deStatus').value;
+        const change = ({ base, test }) => {
+          if (base.dE00 == null || test.dE00 == null) return 'missing';
+          if (base.dE00 === test.dE00) return 'same';
+          return base.dE00 > test.dE00 ? 'closer' : 'further';
+        };
+        if (status) list = list.filter((r) => change(r) === status);
+        const scored = list.filter((r) => change(r) !== 'missing');
+        el('deStats').textContent = scored.length
+          ? '　筛选内 ' +
+            scored.length +
+            ' 张预览 ΔE00 中位数 ' +
+            medianError(scored, 'base', 'dE00') +
+            ' → ' +
+            medianError(scored, 'test', 'dE00')
+          : '';
+      }
       const sort = el('sort').value;
+      if (metric) {
+        el('transitionStats').textContent =
+          !list.length || el('transitionStatus').value === 'missing'
+            ? ''
+            : list.length +
+              ' 张' +
+              (metric === 'shadowClusterW1'
+                ? '聚集度分布差距中位数（W1）'
+                : transitionLabels[metric] + '与 ACR 的差距中位数 ') +
+              medianError(list, 'detail', metric + 'GapBase') +
+              ' → ' +
+              medianError(list, 'detail', metric + 'GapTrial');
+        if (metric === 'shadowClusterW1' && el('transitionStats').textContent) {
+          el('transitionStats').textContent += ' 个百分点';
+        } else if (metric.startsWith('shadow') && el('transitionStats').textContent) {
+          const unit = percentMetric(metric) ? '%' : '';
+          if (unit) el('transitionStats').textContent += ' 个百分点';
+          const raw = ['Acr', 'Base', 'Trial'].map((key) => medianScore(list, 'detail', metric + key) + unit);
+          el('transitionStats').textContent += '　中位数（ACR / 旧版 / 新版）' + raw.join(' / ');
+        }
+      }
       if (sort === 'mottle') list.sort((a, b) => b.detail.color16Base - a.detail.color16Base);
       if (sort === 'coarse') list.sort((a, b) => b.detail.coarseBase - a.detail.coarseBase);
       if (sort === 'warm') list.sort((a, b) => (b.detail.z6BlueRed ?? 0) - (a.detail.z6BlueRed ?? 0));
@@ -464,6 +716,10 @@
         list.sort((a, b) => gap(b) - gap(a));
       }
       if (sort === 'pink') list.sort((a, b) => b.detail.pinkBase - a.detail.pinkBase);
+      if (sort === 'purple') {
+        const reduction = (r) => r.detail.purpleBase - r.detail.purpleTrial;
+        list.sort((a, b) => reduction(b) - reduction(a));
+      }
       if (sort === 'grain') {
         const gap = ({ detail: d }) =>
           d.grain2Trial == null || d.grain2Acr == null ? -1 : Math.abs(d.grain2Trial - d.grain2Acr);
@@ -477,8 +733,12 @@
         const change = (r) => (r.base.ab == null ? -Infinity : r.base.ab - r.test.ab);
         list.sort((a, b) => change(b) - change(a));
       }
-      if (sort === 'shadow' || sort === 'ab') {
-        const key = sort === 'ab' ? 'ab' : 'shadowAbs';
+      if (sort === 'deIncrease') {
+        const change = (r) => (r.base.dE00 == null || r.test.dE00 == null ? -Infinity : r.test.dE00 - r.base.dE00);
+        list.sort((a, b) => change(b) - change(a));
+      }
+      if (['shadow', 'ab', 'dE00', 'dE00P90'].includes(sort)) {
+        const key = sort === 'shadow' ? 'shadowAbs' : sort;
         list.sort((a, b) => (b.test[key] ?? -1) - (a.test[key] ?? -1));
       }
       if (sort === 'dark') list.sort((a, b) => (a.base.midEV ?? 100) - (b.base.midEV ?? 100));
@@ -506,16 +766,23 @@
     }
     for (const c of new Set(report.rows.map((r) => r.base.camera))) el('camera').add(new Option(camNames[c], c));
     const valid = report.rows.filter((r) => r.base.midEV !== null && r.test.midEV !== null);
-    const medianError = (key) => {
-      const values = valid.map((r) => Math.abs(r[key].midEV)).sort((a, b) => a - b);
+    const medianScore = (rows, key, metric, absolute = false) => {
+      const values = rows.map((r) => (absolute ? Math.abs(r[key][metric]) : r[key][metric])).sort((a, b) => a - b);
       const half = Math.floor(values.length / 2);
       return ((values[half] + values[values.length - half - 1]) / 2).toFixed(3);
     };
+    const medianError = (rows, key, metric) => medianScore(rows, key, metric, true);
     el('stats').textContent =
       report.rows.length + (report.reference ? ' 张原片　/　三组 16 位 TIFF' : ' 张原片　/　两组 16 位 TIFF');
     if (valid.length)
       el('stats').textContent +=
-        '　/　' + valid.length + ' 张中间调绝对偏差中位数 ' + medianError('base') + ' → ' + medianError('test') + ' 档';
+        '　/　' +
+        valid.length +
+        ' 张中间调绝对偏差中位数 ' +
+        medianError(valid, 'base', 'midEV') +
+        ' → ' +
+        medianError(valid, 'test', 'midEV') +
+        ' 档';
     el('params').textContent =
       baseline +
       ' ' +
@@ -528,7 +795,16 @@
       el('params').textContent += '　跨构建对照，已用新版程序复核旧版 ' + report.rechecked + ' 张，文件哈希全部一致。';
     el('prev').onclick = () => show(idx - 1);
     el('next').onclick = () => show(idx + 1);
-    el('camera').onchange = el('sort').onchange = el('split').onchange = reset;
+    for (const id of ['camera', 'sort', 'split', 'sensitivity', 'deStatus', 'transitionStatus'])
+      el(id).onchange = reset;
+    el('transition').onchange = () => {
+      el('transitionStatus').value = 'valid';
+      if (el('transition').value) {
+        detail = true;
+        updateMode();
+      }
+      reset();
+    };
     el('detailCsv').hidden = el('detailHelp').hidden = !report.rows.some((r) => r.detail);
     el('noise').hidden = !report.rows.some((r) => r.nr);
     el('noise').onclick = () => {
@@ -540,10 +816,30 @@
       updateMode();
       reset();
     };
+    let zoom = false;
     function updateMode() {
       el('detail').setAttribute('aria-pressed', String(detail));
       el('detail').textContent = detail ? '返回全图' : '中心细节';
+      el('zoom').hidden = !detail;
+      el('zoom').setAttribute('aria-pressed', String(zoom));
+      el('grid').classList.toggle('zoom', detail && zoom);
+      el('pan').hidden = !detail || !zoom;
     }
+    el('zoom').onclick = () => {
+      zoom = !zoom;
+      updateMode();
+    };
+    // Offset the viewport and the 640 px crop by the same fraction so
+    // the endpoints stay aligned even when switching to two columns.
+    function pan() {
+      el('grid').style.setProperty('--pan-x', el('panX').value + '%');
+      el('grid').style.setProperty('--pan-y', el('panY').value + '%');
+    }
+    el('panX').oninput = el('panY').oninput = pan;
+    el('center').onclick = () => {
+      el('panX').value = el('panY').value = '50';
+      pan();
+    };
     function setPair(acr, versions) {
       direct = acr;
       versionsOnly = versions;
@@ -562,7 +858,7 @@
       show(idx);
     };
     document.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'SELECT') return;
+      if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
       if (e.key === 'ArrowRight') show(idx + 1);
       if (e.key === 'ArrowLeft') show(idx - 1);
     });

@@ -14,84 +14,13 @@ pub(super) struct SensorTransform {
     version: u32,
     warm_gain: f32,
     warm_scale: f32,
+    warm_red: f32,
 }
 
-// Conservative offsets from the four-camera Basic SDR comparison. Never
-// infer a model from a filename or match a different body by prefix.
-// Each row adds a multiple of R-G and B-G to one linear RGB channel.
-// Fit with scripts/four-camera-fit.py, independently of the ACR comparison.
-type Residual = [[f32; 2]; 3];
-
-// Per-model quadratic corrections in normalized linear R-G and B-G.
-// Rows predict changes in red and blue. Green follows from luminance.
-// Coefficients are fitted by scripts/four-camera-map.py.
-type HueMap = [[f32; 5]; 2];
-
-pub(super) fn camera_key(make: &str, model: &str) -> (String, String) {
-    let make = make.trim().to_ascii_uppercase();
-    let key: String = model
-        .to_ascii_uppercase()
-        .chars()
-        .filter(|c| !matches!(c, ' ' | '_' | '-'))
-        .collect();
-    (make, key)
-}
-
-fn camera_profile(make: &str, model: &str, version: u32) -> (f32, Residual, Option<HueMap>) {
-    let (make, key) = camera_key(make, model);
-    match (make.as_str(), key.as_str()) {
-        ("NIKON" | "NIKON CORPORATION", "NIKONZ6" | "Z6") => (
-            0.08,
-            [
-                [0.09005, -0.07916],
-                [-0.02481, 0.02137],
-                [-0.01936, 0.02141],
-            ],
-            // V8 fits the Lab chromatic residual at fixed Y using the
-            // original training split (scripts/four-camera-z6.py).
-            Some(if version >= 8 {
-                [
-                    [0.04604, -0.03430, 0.00819, -0.00286, 0.00208],
-                    [-0.02138, -0.02433, -0.00134, -0.00016, -0.00033],
-                ]
-            } else {
-                [
-                    [0.08394, -0.05351, 0.00915, -0.01144, 0.00973],
-                    [-0.03455, 0.01528, 0.00305, 0.00931, -0.01041],
-                ]
-            }),
-        ),
-        ("NIKON" | "NIKON CORPORATION", "NIKONZ72" | "Z72" | "Z7II" | "NIKONZ7II") => (
-            -0.07,
-            [
-                [0.19767, -0.08853],
-                [-0.05669, 0.02251],
-                [-0.02055, 0.03771],
-            ],
-            Some([
-                [0.10781, -0.05336, 0.01352, -0.00855, 0.00401],
-                [-0.01531, 0.01214, -0.00430, -0.00150, 0.00043],
-            ]),
-        ),
-        ("SONY", "ILCE7M4" | "A7IV") => (
-            0.03,
-            [[0.09684, -0.04636], [-0.03103, 0.01458], [0.0222, -0.00794]],
-            Some([
-                [0.05426, -0.06408, -0.00542, -0.00844, 0.00696],
-                [-0.00306, -0.00333, -0.01594, 0.00617, -0.01047],
-            ]),
-        ),
-        ("SONY", "ILCE7RM5" | "A7RV") => (
-            0.0,
-            [[0.09953, -0.10276], [-0.03252, 0.02719], [0.02904, 0.03326]],
-            Some([
-                [0.07399, -0.08716, 0.01000, -0.01660, 0.01723],
-                [-0.02172, 0.02271, -0.00454, 0.00949, -0.01816],
-            ]),
-        ),
-        _ => (0.0, [[0.; 2]; 3], None),
-    }
-}
+mod highlights;
+mod profiles;
+pub(super) use profiles::noise_slope;
+use profiles::{HueMap, Residual, camera_profile, chart_residual};
 
 #[inline]
 fn map_hue(rgb: [f32; 3], coeff: &HueMap) -> [f32; 3] {
@@ -118,33 +47,6 @@ fn map_hue(rgb: [f32; 3], coeff: &HueMap) -> [f32; 3] {
     [r + scale * dr, g + scale * dg, b + scale * db]
 }
 
-// White balance is taken from the capture, before any user adjustments.
-// The anchors are the measured blue/red gains of the two ILCE-7M2 charts.
-// Interpolate in log gain so scaling all WB coefficients has no effect.
-fn chart_residual(make: &str, model: &str, wb: [f32; 3]) -> Option<Residual> {
-    let (make, key) = camera_key(make, model);
-    if make != "SONY" || key != "ILCE7M2" || !wb.iter().all(|v| v.is_finite() && *v > 0.) {
-        return None;
-    }
-    // scripts/fit-dual-illuminant.py, after matching grey exposure separately.
-    const DAY: Residual = [
-        [-0.093050, 0.033818],
-        [0.026366, 0.039225],
-        [0.037245, 0.002189],
-    ];
-    const WARM: Residual = [
-        [-0.071212, -0.021250],
-        [-0.035185, 0.138309],
-        [0.044580, 0.131337],
-    ];
-    const D: f32 = 1552. / 2468.;
-    const A: f32 = 2952. / 1416.;
-    let t = (((wb[2] / wb[0]) / D).ln() / (A / D).ln()).clamp(0., 1.);
-    Some(std::array::from_fn(|i| {
-        std::array::from_fn(|j| DAY[i][j] + t * (WARM[i][j] - DAY[i][j]))
-    }))
-}
-
 fn profile_matrix(residual: Residual) -> [[f32; 3]; 3] {
     // Temper estimates from a limited number of scenes or chart captures.
     let mut m = residual.map(|[r, b]| [0.65 * r, -0.65 * (r + b), 0.65 * b]);
@@ -154,17 +56,99 @@ fn profile_matrix(residual: Residual) -> [[f32; 3]; 3] {
     m
 }
 
-impl SensorTransform {
-    pub(super) fn new(raw: &RawImage, version: u32) -> Option<Self> {
-        if !matches!(&raw.photometric, RawPhotometricInterpretation::Cfa(c) if c.cfa.is_rgb())
+/// A custom profile replaces the built-in color transform, never the
+/// sensor-domain processing or the post-demosaic noise model.
+pub(super) enum CameraTransform<'a> {
+    BuiltIn(SensorTransform),
+    Profile {
+        version: u32,
+        wb: [f32; 3],
+        transform: crate::dcp_profile::DcpTransform<'a>,
+    },
+}
+
+impl<'a> CameraTransform<'a> {
+    pub(super) fn prepare(
+        raw: &RawImage,
+        version: u32,
+        iso: u32,
+        profile: Option<&'a crate::dcp_profile::DcpProfile>,
+        fallback_kelvin: f32,
+    ) -> Result<Option<Self>> {
+        if version < 5
+            || (version < 15 && profile.is_some())
+            || !matches!(&raw.photometric, RawPhotometricInterpretation::Cfa(c) if c.cfa.is_rgb())
             || raw.whitelevel.0.windows(2).any(|pair| pair[0] != pair[1])
         {
-            return None;
+            return Ok(None);
         }
         let wb = [raw.wb_coeffs[0], raw.wb_coeffs[1], raw.wb_coeffs[2]];
         if !wb.iter().all(|g| g.is_finite() && *g > 0.0) {
-            return None;
+            return Ok(None);
         }
+        if let Some(profile) = profile {
+            let wb = wb.map(|v| v / wb[1]);
+            let transform = profile
+                .prepare_v15(wb, fallback_kelvin)
+                .ok_or_else(|| anyhow!("DCP has no usable RGB calibration matrix"))?;
+            return Ok(Some(Self::Profile {
+                version,
+                wb,
+                transform,
+            }));
+        }
+        Ok(SensorTransform::new(raw, version, iso, wb).map(Self::BuiltIn))
+    }
+
+    pub(super) fn apply(&self, pixels: &mut [[f32; 3]], width: usize, limit: f32, fast: bool) {
+        match self {
+            Self::BuiltIn(sensor) => sensor.apply(pixels, width, limit, fast),
+            Self::Profile {
+                version,
+                wb,
+                transform,
+            } => {
+                calibrate(pixels, width, *wb, *version, fast, |balanced| {
+                    transform
+                        .calibrate(balanced)
+                        .map(|v| v.clamp(-limit, limit))
+                });
+            }
+        }
+    }
+}
+
+fn calibrate(
+    pixels: &mut [[f32; 3]],
+    width: usize,
+    wb: [f32; 3],
+    version: u32,
+    fast: bool,
+    map: impl Fn([f32; 3]) -> [f32; 3] + Sync,
+) {
+    if version >= 16 && !fast {
+        highlights::apply(pixels, width, wb, map);
+    } else {
+        pixels.par_iter_mut().for_each(|p| {
+            *p = map(reconstruct(*p, wb, version));
+        });
+    }
+}
+
+#[inline]
+fn reconstruct(pixel: [f32; 3], wb: [f32; 3], version: u32) -> [f32; 3] {
+    let balanced = recover(pixel, wb);
+    if version >= 9 {
+        roll_specular(pixel, balanced, wb[1])
+    } else if version >= 8 {
+        protect_specular(pixel, balanced, wb[1])
+    } else {
+        balanced
+    }
+}
+
+impl SensorTransform {
+    fn new(raw: &RawImage, version: u32, iso: u32, wb: [f32; 3]) -> Option<Self> {
         let matrix = raw
             .color_matrix
             .get(&Illuminant::D65)
@@ -201,6 +185,7 @@ impl SensorTransform {
             gain: ev.exp2(),
             hue: if version >= 7 { hue } else { None },
             version,
+            warm_red: warm_red_gain(&raw.make, &raw.model, wb, version, iso),
             warm_scale: if version >= 10 {
                 warm_exposure(&raw.make, &raw.model, wb).exp2()
             } else {
@@ -214,14 +199,21 @@ impl SensorTransform {
         })
     }
 
-    pub(super) fn apply(&self, pixels: &mut [[f32; 3]], limit: f32) {
-        pixels.par_iter_mut().for_each(|p| {
-            let mut balanced = recover(*p, self.wb);
-            if self.version >= 9 {
-                balanced = roll_specular(*p, balanced, self.wb[1]);
-            } else if self.version >= 8 {
-                balanced = protect_specular(*p, balanced, self.wb[1]);
-            }
+    fn apply(&self, pixels: &mut [[f32; 3]], width: usize, limit: f32, fast: bool) {
+        let mut warm_red = self.warm_red;
+        if self.version >= 14 && warm_red > 0. {
+            // Estimate the fraction of diffuse, nearly neutral surfaces before
+            // applying the residual. The fixed sequence avoids thread-dependent sums.
+            let samples = pixels.iter().step_by(pixels.len().div_ceil(16384).max(1));
+            let confidence = scene_support(samples.map(|p| {
+                let balanced = std::array::from_fn(|c| p[c] * self.wb[c]);
+                multiply_row1(&self.to_rgb, &balanced).map(|v| v * self.gain)
+            }));
+            // Keep the full correction once the V13 white balance ramp saturates.
+            let warm = smooth_unit((self.wb[2] / self.wb[0] - 1.60) / 0.05);
+            warm_red *= confidence.max(warm);
+        }
+        calibrate(pixels, width, self.wb, self.version, fast, |balanced| {
             let rgb = multiply_row1(&self.to_rgb, &balanced).map(|v| v * self.gain);
             let mapped = match &self.hue {
                 Some(coeff) => map_hue(rgb, coeff),
@@ -237,7 +229,8 @@ impl SensorTransform {
             } else {
                 mapped
             };
-            *p = result.map(|v| v.clamp(-limit, limit));
+            let result = correct_warm_red(result, warm_red);
+            result.map(|v| v.clamp(-limit, limit))
         });
     }
 }
@@ -248,21 +241,12 @@ fn smooth_unit(x: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
-// The blue/red WB gain ratio is a proxy for warm illumination. Do not
-// apply a cast to neutral surfaces or transfer it to unrelated bodies.
-fn original_z6(make: &str, model: &str) -> bool {
-    let (make, key) = camera_key(make, model);
-    matches!(
-        (make.as_str(), key.as_str()),
-        ("NIKON" | "NIKON CORPORATION", "NIKONZ6" | "Z6")
-    )
-}
-
 // V9's Z6 warm midtones ran bright against the paired Adobe renders.
+// The blue/red WB gain ratio is a proxy for warm illumination.
 // Keep this independent of the Sony chart and the Z6 shadow chroma gain.
 fn warm_exposure(make: &str, model: &str, wb: [f32; 3]) -> f32 {
-    if original_z6(make, model) {
-        -0.11 * smooth_unit((wb[2] / wb[0] - 1.35) / 0.40)
+    if let Some(warm) = profiles::warm(make, model) {
+        warm.exposure_ev * smooth_unit((wb[2] / wb[0] - 1.35) / 0.40)
     } else {
         0.
     }
@@ -288,9 +272,64 @@ fn scale_warm_tones(rgb: [f32; 3], scale: f32) -> [f32; 3] {
     rgb.map(|v| v - amount * (v - retain * (v - y)))
 }
 
+// Under intermediate white balances, avoid increasing red on bronze
+// reflections without diffuse neutral evidence. Red-dominated frames
+// are a separate case: keep the measured V13 red response across the
+// entire subject, including its less saturated parts.
+fn scene_support(samples: impl Iterator<Item = [f32; 3]>) -> f32 {
+    let mut neutral = 0.;
+    let mut light = 0.;
+    let mut red = 0.;
+    let mut count = 0;
+    for [r, g, b] in samples {
+        let peak = r.max(g).max(b);
+        // A light subject against a dark background may provide few gray
+        // samples. Require all channels to be bright and exclude speculars.
+        let floor = r.min(g).min(b);
+        light += smooth_unit((floor - 0.15) / 0.10) * smooth_unit((0.90 - peak) / 0.20);
+        if (0.04..0.60).contains(&peak) {
+            neutral += smooth_unit((floor / peak - 0.60) / 0.25);
+            red += smooth_unit(((r - g.max(b)) / peak - 0.45) / 0.25);
+        }
+        count += 1;
+    }
+    let n = count.max(1) as f32;
+    smooth_unit(neutral / (0.20 * n))
+        .max(smooth_unit((light / n - 0.01) / 0.03))
+        .max(smooth_unit((red / n - 0.10) / 0.30))
+}
+
+// Fit the original Z 6 warm-light residual on the training split only.
+// Keep low-ISO renders and less red subjects on the existing profile.
+fn warm_red_gain(make: &str, model: &str, wb: [f32; 3], version: u32, iso: u32) -> f32 {
+    if version < 13 || iso <= 1600 {
+        return 0.;
+    }
+    let Some(warm) = profiles::warm(make, model) else {
+        return 0.;
+    };
+    warm.high_iso_red
+        * smooth_unit((wb[2] / wb[0] - 1.35) / 0.30)
+        * smooth_unit((iso as f32 - 1600.) / 400.)
+}
+
+#[inline]
+fn correct_warm_red(rgb: [f32; 3], gain: f32) -> [f32; 3] {
+    let [r, g, b] = rgb;
+    if gain == 0. || r <= g || b <= 0. || g <= 0. {
+        return rgb;
+    }
+    let peak = r.max(b);
+    let weight = smooth_unit((peak - 0.001) / 0.009)
+        * smooth_unit((0.8 - peak) / 0.4)
+        * ((g.min(b) / peak - 0.04) / 0.2).clamp(0., 1.);
+    let red = gain * weight * (r - g);
+    [r + red, g - red * (0.2126 / 0.7152), b]
+}
+
 fn z6_warm_gain(make: &str, model: &str, wb: [f32; 3]) -> f32 {
-    if original_z6(make, model) {
-        0.10 * smooth_unit((wb[2] / wb[0] - 1.6) / 0.4)
+    if let Some(warm) = profiles::warm(make, model) {
+        warm.shadow_chroma * smooth_unit((wb[2] / wb[0] - 1.6) / 0.4)
     } else {
         0.
     }
@@ -594,6 +633,59 @@ mod tests {
                 assert!((v - y.min(2.)).abs() < 1e-5);
             }
         }
+    }
+
+    #[test]
+    fn v14_confidence_depends_on_diffuse_neutral_samples() {
+        assert_eq!(scene_support(std::iter::empty()), 0.);
+        assert_eq!(
+            scene_support([[1.; 3], [0.01; 3], [0.05, 0.04, 0.32]].into_iter()),
+            0.
+        );
+        assert_eq!(scene_support([[0.2; 3]; 10].into_iter()), 1.);
+        assert_eq!(scene_support([[0.30, 0.05, 0.06]; 10].into_iter()), 1.);
+        assert_eq!(scene_support([[0.22, 0.14, 0.10]; 10].into_iter()), 0.);
+        let mut light_subject = [[0.01; 3]; 100];
+        light_subject[..5].fill([0.48, 0.36, 0.26]);
+        assert_eq!(scene_support(light_subject.into_iter()), 1.);
+        light_subject[..5].fill([0.98, 0.98, 0.98]);
+        assert_eq!(scene_support(light_subject.into_iter()), 0.);
+        let mut scene = [[0.01; 3]; 10];
+        scene[0] = [0.15, 0.14, 0.14];
+        assert!((scene_support(scene.into_iter()) - 0.5).abs() < 1e-6);
+        let wb = [1., 1., 1.55];
+        for (make, model) in [("Sony", "Z 6"), ("Nikon", "Z 6II")] {
+            assert_eq!(warm_red_gain(make, model, wb, 14, 2500), 0.);
+        }
+        assert_eq!(warm_red_gain("Nikon", "Z 6", wb, 14, 1600), 0.);
+    }
+
+    #[test]
+    fn v13_z6_red_adjustment_is_bounded_and_specific_to_warm_high_iso() {
+        let wb = [1.2, 1., 2.4];
+        for (make, model) in [("Nikon", "Z6 II"), ("Nikon", "Z7II"), ("Sony", "Z6")] {
+            assert_eq!(warm_red_gain(make, model, wb, 13, 3200), 0.);
+        }
+        let gain = |wb, v, iso| warm_red_gain("Nikon Corporation", "Nikon Z 6", wb, v, iso);
+        assert_eq!(gain(wb, 12, 6400), 0.);
+        assert_eq!(gain(wb, 13, 1600), 0.);
+        assert_eq!(gain([2., 1., 1.2], 13, 6400), 0.);
+        let amount = gain(wb, 13, 3200);
+        assert!(gain(wb, 13, 1800) > 0. && gain(wb, 13, 1800) < amount);
+        for p in [
+            [0.1; 3],
+            [0.05, 0.1, 0.04],
+            [0.3, 0.2, -0.01],
+            [0.85, 0.3, 0.2],
+            [0.38, 0.01, 0.02],
+        ] {
+            assert_eq!(correct_warm_red(p, amount), p);
+        }
+        let p = [0.14, 0.09, 0.08];
+        let q = correct_warm_red(p, amount);
+        assert!(q[0] > p[0] && q[1] < p[1] && q[2] == p[2]);
+        let y = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        assert!((y(q) - y(p)).abs() < 1e-7);
     }
 
     #[test]

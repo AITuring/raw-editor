@@ -16,8 +16,24 @@ from PIL import Image, ImageCms
 HERE = Path(__file__).resolve().parent
 raw = runpy.run_path(str(HERE / 'four-camera-raw.py'))
 reports = runpy.run_path(str(HERE / 'four-camera-report.py'))
-# Historical empty recipes predate V12. Explicit process versions take precedence.
+color = runpy.run_path(str(HERE / 'color-difference.py'))
+# Pin archived empty recipes to their build. Explicit process versions take precedence.
 ARCHIVED_DEFAULTS = {
+    'c5939f22c368ef4639990278a40f2b06aaeb359e40164fe9d494f19ad4afc675': 19,
+    'c9a82533ba59f36b30077d1c12b94293e264954931997ed798236acea17b2691': 18,
+    '699ec1539505534372a1e360935eb0893943453c189ab4dc6633b0951dd79d87': 17,
+    '55787025cb9a21f4a985dc54e7fdea4ba15c7fec960db5650d19ba28b6ea6afb': 17,
+    'c5891e5f83ee111402b807f606851e3ad8277d7291350a39127bed37ca7352e9': 17,
+    '2e38bf3756501437482300bdf4610557c7997a7115ff1ed52d07f1a648fb58ca': 16,
+    '1b4c122dd993d82928e8ba816b1ce7c4cc8297a50c81e11f01036c52b484c3a6': 16,
+    '4ba86d52a3609bf486be19b7c383649133383d66cb7cc5f0335fb68980516e39': 15,
+    'dae8d184e4e73402e59f378f432fb2b3f6bc026fdea203c457259311d8b8ade6': 15,
+    '5bd4a5f497a8c8f8f12cae3ac071afa417fb541d378a967f067cf0acfd7d1fd5': 15,
+    '9463d4e0726585f41bd99adf201cc9aa14d089b96a6190adeed75dd2d9b356f2': 14,
+    '1fb033f68dc363902ff1a692a7af19841fae4b9169aae021221ce8481d12a2c3': 14,
+    '740d2a3526cbf689dfeef436d30321f5f57427062a888f90def1ec6d60ee1ea4': 14,
+    '985ad6314987be990ef703972d1f8f78229a2900788e71448eb12c63cd61a5ea': 13,
+    '05fb8728b6daade2c311abcad34e788870ff4ca795b97c227aa85aadfff785c7': 12,
     'a1de1366e3e897944fa9de94fe5ce22983965bc9eb024dae5ed6a9ebe671a7c9': 11,
     '330893c7f59838e5efed66adf8bf803a153a291aacfe06bd534e620a70c12dfb': 10,
     '999a60074388622fab0776bf5772e5ad93753690c390ca954821306803d16eea': 9,
@@ -30,8 +46,10 @@ Y = np.array([.2126, .7152, .0722], dtype=np.float32)
 
 
 def save_csv(path, rows):
+    # A full-depth audit can be available for just one of the two batches.
+    fields = list(dict.fromkeys(k for row in rows for k in row))
     with path.open('w', encoding='utf-8-sig', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
 
@@ -110,6 +128,184 @@ def average(image, scale):
     return image.reshape(640//scale, scale, 640//scale, scale, -1).mean(axis=(1, 3))
 
 
+TRANSITION_METRICS = ('edgeDetail', 'edgeChroma', 'edgeColor', 'highlightStep', 'highlightChroma')
+SHADOW_METRICS = ('shadowFine', 'shadowCoarse', 'shadowChroma', 'shadowTexture')
+GRAIN_METRICS = ('shadowCluster', 'shadowCoarseShare')
+DISTRIBUTION_METRICS = ('shadowClusterW1', 'shadowClusterTail75')
+
+
+def grain_distribution(fine_energy, coarse):
+    """Spatial concentration and coarse share in each fixed 16x16 shadow tile.
+
+    Coarse is a 4x4 field of luminance residuals at 4 px spacing. Test all nine
+    8x8 windows within a tile so clusters crossing its center count too. Use
+    mean energy across each scale for the share, not the sum across different
+    numbers of samples. An absent band scores zero and never changes coverage.
+    """
+    power = coarse.astype(np.float64)**2
+    windows = (power[..., :-1, :-1] + power[..., 1:, :-1] +
+               power[..., :-1, 1:] + power[..., 1:, 1:])
+    total = power.sum(axis=(-2, -1))
+    coarse_energy = total / 16.
+    combined = fine_energy + coarse_energy
+    zero = np.zeros_like(total)
+    cluster = np.divide(100. * windows.max(axis=(-2, -1)), total, out=zero.copy(), where=total > 0.)
+    share = np.divide(100. * coarse_energy, combined, out=zero, where=combined > 0.)
+    return cluster, share
+
+
+def cluster_distribution(samples):
+    """Distances to ACR for equal-mass empirical distributions on one shared mask."""
+    if samples is None:
+        return {metric + suffix: None for metric in DISTRIBUTION_METRICS
+                for suffix in ('Acr', 'Base', 'Trial', 'GapBase', 'GapTrial')}
+    ordered = np.sort(samples, axis=1)
+    distances = np.abs(ordered - ordered[0]).mean(axis=1)
+    tails = 100. * (samples > 75.).mean(axis=1)
+    stats = {}
+    for metric, values in zip(DISTRIBUTION_METRICS, (distances, tails)):
+        for i, suffix in enumerate(('Acr', 'Base', 'Trial')):
+            stats[metric + suffix] = round(float(values[i]), 5)
+            if i:
+                stats[metric + 'Gap' + suffix] = round(float(abs(values[i] - values[0])), 5)
+    return stats
+
+
+def transitions(acr, base, trial, *, shadows=False, grain=False, distribution=False):
+    """Compare 16 px tiles with shared structure. Trial never determines inclusion.
+
+    Integer sRGB codes in floating point, matching the center PNGs. We compare
+    distributions within a tile, not full-resolution pixels across renderers.
+    A local gradient check rejects many lens shifts, but is not registration.
+    """
+    def tiles(rgb):
+        return rgb.reshape(40, 16, 40, 16, 3).transpose(0, 2, 1, 3, 4)
+
+    def reduce2(rgb):
+        return (rgb[..., ::2, ::2, :] + rgb[..., ::2, 1::2, :] +
+                rgb[..., 1::2, ::2, :] + rgb[..., 1::2, 1::2, :]) * .25
+
+    def central(y):
+        return ((y[..., 1:-1, 2:] - y[..., 1:-1, :-2]) * .5,
+                (y[..., 2:, 1:-1] - y[..., :-2, 1:-1]) * .5)
+
+    def mean(z):
+        return z.mean(axis=(-2, -1))
+
+    def chroma(rgb):
+        return rgb[..., ::2] - rgb[..., 1:2]
+
+    grain = grain or distribution
+    images = [tiles(rgb.astype(np.float32, copy=False)) for rgb in (acr, base, trial)]
+    # Avoid cross-tile differences and attenuate pixel noise before selection.
+    guide = np.stack([reduce2(image) @ Y for image in images[:2]])
+    gx, gy = central(guide)
+    xx, yy, xy = mean(gx*gx), mean(gy*gy), mean(gx*gy)
+    energy = xx + yy
+    coherence = np.hypot(xx - yy, 2*xy) / (energy + 1e-7)
+    # Positive, similarly oriented gradients occurring in the same area.
+    corr = mean(gx[0]*gx[1] + gy[0]*gy[1]) / np.sqrt(energy[0]*energy[1] + 1e-7)
+    shared = (corr >= .60) & (energy >= 16).all(axis=0)
+    edge = shared & (coherence >= .60).all(axis=0)
+    hi = shared & ((guide.max(axis=(-2, -1)) >= 190) &
+                   (np.ptp(guide, axis=(-2, -1)) >= 24)).all(axis=0)
+    stats = dict(directionTiles=int(edge.sum()), highlightTiles=int(hi.sum()))
+
+    def save(key, values=None):
+        for i, name in enumerate(('Acr', 'Base', 'Trial')):
+            stats[key+name] = None if values is None else round(float(values[i].mean()), 5)
+            if i:
+                # Take absolute gaps before averaging so under/over-shoots
+                # on different edges cannot cancel.
+                stats[key+'Gap'+name] = (None if values is None else
+                                        round(float(np.abs(values[i] - values[0]).mean()), 5))
+
+    if stats['directionTiles'] >= 4:
+        # Normal to the dominant edge in the ACR structure tensor.
+        angle = .5 * np.arctan2(2*xy[0, edge], xx[0, edge] - yy[0, edge])[:, None, None]
+        rgb = np.stack([image[edge] for image in images])
+        dx, dy = central(rgb @ Y)
+        normal = dx*np.cos(angle) + dy*np.sin(angle)
+        save('edgeDetail', np.percentile(np.abs(normal), 90, axis=(-2, -1)))
+        # Fine chroma oscillations can be false color, noise or real detail.
+        # Also track color after 4x4 pooling to expose global desaturation.
+        c = chroma(rgb)
+        residual = c[:, :, 1:-1, 1:-1] - .25 * (
+            c[:, :, :-2, 1:-1] + c[:, :, 2:, 1:-1] + c[:, :, 1:-1, :-2] + c[:, :, 1:-1, 2:])
+        save('edgeChroma', np.sqrt(mean(np.sum(residual**2, axis=-1))))
+        save('edgeColor', mean(np.linalg.norm(reduce2(reduce2(c)), axis=-1)))
+    else:
+        for key in TRANSITION_METRICS[:3]:
+            save(key)
+
+    if stats['highlightTiles'] >= 4:
+        rgb = np.stack([reduce2(image[hi]) for image in images])
+        # Keep horizontal and vertical pairs touching a bright reference cell.
+        # Even a single peak in the corner of a tile gives at least two pairs.
+        a = np.concatenate([rgb[:, :, :-1].reshape(3, -1, 56, 3),
+                            rgb[:, :, :, :-1].reshape(3, -1, 56, 3)], axis=2)
+        b = np.concatenate([rgb[:, :, 1:].reshape(3, -1, 56, 3),
+                            rgb[:, :, :, 1:].reshape(3, -1, 56, 3)], axis=2)
+        bright = np.maximum(a[0] @ Y, b[0] @ Y) >= 160
+        def p90(data):
+            return np.nanpercentile(np.where(bright, data, np.nan), 90, axis=-1)
+        save('highlightStep', p90(np.abs((a-b) @ Y)))
+        save('highlightChroma', p90(np.linalg.norm(chroma(a-b), axis=-1)))
+    else:
+        for key in TRANSITION_METRICS[3:]:
+            save(key)
+    if not (shadows or grain):
+        return stats
+
+    # Exclude deep black and do not let darkening or blurring the trial move
+    # a patch into the flat mask. Use both reference and baseline throughout.
+    levels = mean(guide)
+    dark = ((levels >= 6) & (levels <= 64) & (coherence < .60)).all(axis=0)
+    structure = reduce2(guide[..., None])[..., 0].std(axis=(-2, -1))
+    flat = dark & (structure <= 4).all(axis=0)
+    textured = dark & shared & ((structure >= 6) & (structure <= 24)).all(axis=0)
+    stats.update(shadowFlatTiles=int(flat.sum()), shadowTextureTiles=int(textured.sum()))
+
+    if stats['shadowFlatTiles'] >= 4:
+        # Non-overlapping spatial bands, with no differences across tiles.
+        # Pool RGB before converting to Y or R-G/B-G to avoid measuring
+        # quantization of individual sums.
+        def band(image):
+            return image - reduce2(image).repeat(2, axis=-3).repeat(2, axis=-2)
+
+        rgb = np.stack([image[flat] for image in images])
+        fine = band(rgb)
+        coarse = band(reduce2(reduce2(rgb)))
+        fine_energy = mean((fine @ Y)**2)
+        coarse_y = coarse @ Y
+        save('shadowFine', np.sqrt(fine_energy))
+        save('shadowCoarse', np.sqrt(mean(coarse_y**2)))
+        save('shadowChroma', np.sqrt(mean(np.sum(chroma(coarse)**2, axis=-1))))
+        if grain:
+            cluster, share = grain_distribution(fine_energy, coarse_y)
+            save('shadowCluster', cluster)
+            save('shadowCoarseShare', share)
+            if distribution:
+                stats.update(cluster_distribution(cluster))
+    else:
+        for key in SHADOW_METRICS[:3] + (GRAIN_METRICS if grain else ()):
+            save(key)
+        if distribution:
+            stats.update(cluster_distribution(None))
+
+    if stats['shadowTextureTiles'] >= 4:
+        # Project half-resolution gradients onto the signed ACR gradients.
+        # Orthogonal detail or added noise should not get full credit.
+        # Normalize local contrast, keeping a floor in very dark regions.
+        y = reduce2(np.stack([image[textured] for image in images])) @ Y
+        dx, dy = central(y / np.maximum(mean(y), 16.)[..., None, None])
+        power = mean(dx[0]**2 + dy[0]**2)
+        save('shadowTexture', 100. * (mean(dx*dx[0] + dy*dy[0]) / power))
+    else:
+        save('shadowTexture')
+    return stats
+
+
 def detail(rgb, guide):
     y = rgb @ Y
     tiles, structure = blocks(y)
@@ -123,6 +319,9 @@ def detail(rgb, guide):
     red, green, blue = np.moveaxis(rgb, -1, 0)
     stats['pink'] = int(np.count_nonzero((red >= 240) & (blue >= 200)
                                        & (blue - green >= 10) & (red - green >= 15)))
+    # A green deficit on the dark side of a reflection can fall below
+    # both highlight cutoffs. Keep this diagnostic separate from pink.
+    stats['purple'] = int(np.count_nonzero((red - green > 50) & (blue - green > 50)))
     # Relative grain scale in fixed flat tiles. Only take differences
     # inside a tile so we never measure the jump between unrelated tiles.
     _, guide_structure = blocks(guide)
@@ -178,14 +377,72 @@ def detail(rgb, guide):
     return stats
 
 
-def lab(im):
-    px = np.asarray(im.resize((96, 96), Image.Resampling.BOX), dtype=np.float32)/255
+def lab(im, *, floating=False):
+    px = (reports['float_box_rgb'](im) if floating else
+          np.asarray(im.resize((96, 96), Image.Resampling.BOX), dtype=np.float32)/255)
+    return lab_rgb(px)
+
+
+def lab_rgb(px):
+    # Historical a*, b* diagnostics use the sRGB D65 white.
     rgb = np.where(px < .04045, px/12.92, ((px+.055)/1.055)**2.4)
     xyz = rgb @ np.array([[.4124564, .3575761, .1804375], [.2126729, .7151522, .0721750],
                           [.0193339, .1191920, .9503041]]).T
     xyz /= [.95047, 1., 1.08883]
     x, y, z = np.where(xyz > (6/29)**3, np.cbrt(xyz), xyz*(29/6)**2/3+4/29).transpose(2, 0, 1)
     return px @ Y, np.stack([500*(x-y), 200*(y-z)], -1)
+
+
+def color_samples(reference):
+    """Use the same low-gradient midtone cells for each render and both metrics."""
+    luma, ab = lab_rgb(reference)
+    mask = (luma > .15) & (luma < .85) & (np.hypot(*np.gradient(luma)) < .04)
+    return mask, ab[mask], color['lab_d50'](reference[mask])
+
+
+def color_differences(samples, editor, *, ab_decimals=3):
+    """Keep historical D65 chroma and add D50 ΔE00 including lightness."""
+    mask, ab, lab = samples
+    if len(lab) < 96:
+        return None, None, None
+    _, measured = lab_rgb(editor)
+    gap = np.linalg.norm(ab - measured[mask], axis=1)
+    delta = color['ciede2000'](lab, color['lab_d50'](editor[mask]))
+    return (round(float(np.median(gap)), ab_decimals), round(float(np.median(delta)), 6),
+            round(float(np.percentile(delta, 90)), 6))
+
+
+def pool_rgb16(data, size=96):
+    """Average whole pixels in contiguous cells without quantizing or dropping borders."""
+    h, w, _ = data.shape
+    if min(w, h) < size:
+        raise ValueError('TIFF smaller than measurement grid')
+    y = np.rint(np.linspace(0, h, size + 1)).astype(int)
+    x = np.rint(np.linspace(0, w, size + 1)).astype(int)
+    sums = np.stack([data[i:j].sum(axis=0, dtype=np.uint64) for i, j in zip(y, y[1:])])
+    sums = np.add.reduceat(sums, x[:-1], axis=1)
+    return sums / (65535.0 * np.outer(np.diff(y), np.diff(x))[:, :, None])
+
+
+def tiff_color(paths):
+    """Separate full-depth audit for runs with all three TIFFs still available."""
+    if len(paths) != 3:
+        raise ValueError('Expected reference, baseline and trial TIFFs')
+
+    def measure(path):
+        if raw['digest'](path) != json.loads(path.with_suffix('.json').read_text())['output']:
+            raise ValueError('Changed output: ' + str(path))
+        data, _ = reports['read_rgb16'](path)
+        return pool_rgb16(data)
+
+    samples = color_samples(measure(paths[0]))
+    result = {'cells': int(samples[0].sum())}
+    for suffix, path in zip(('Base', 'Trial'), paths[1:]):
+        ab, de, p90 = color_differences(samples, measure(path), ab_decimals=6)
+        result['ab16'+suffix] = ab
+        result['dE00'+suffix] = de
+        result['dE00P90'+suffix] = p90
+    return result
 
 
 def compare(ref, editor):
@@ -197,6 +454,12 @@ def compare(ref, editor):
     def measure(values):
         return round(float(np.median(values)), 3) if values.size >= 96 else None
     metrics['ab'] = measure(np.linalg.norm(ab[mid]-other[mid], axis=1))
+    # Preserve the historical 8-bit score and show how sensitive it is to
+    # rounding at the 96px resize. Both measurements use the same JPEGs.
+    samples = color_samples(reports['float_box_rgb'](ref))
+    metrics['dE00Cells'] = int(samples[0].sum())
+    metrics['abFloat'], metrics['dE00'], metrics['dE00P90'] = color_differences(
+        samples, reports['float_box_rgb'](editor))
     metrics['shadow'] = measure((b-a)[shadow]*255)
     metrics['shadowAbs'] = measure(abs(b-a)[shadow]*255)
     # Compare the same coarse transitions inside the reference shadows.
@@ -234,27 +497,137 @@ def z6_white_balance(samples, directory):
     return result
 
 
-def report(root, baseline, samples, directory=None):
-    versions = (baseline, root / 'trial')
-    if baseline.resolve() in {root.resolve(), versions[1].resolve()}:
-        raise ValueError('Pass a separate baseline directory')
+def write_report(root, rows, settings, process):
+    consistency = ('Version', 'LookName', 'ProcessVersion', 'WhiteBalance', 'Exposure2012', 'Sharpness',
+                   'LuminanceSmoothing', 'ColorNoiseReduction', 'Highlights2012', 'Shadows2012')
+    if len({tuple(s[k] for k in consistency) for s in settings}) != 1:
+        raise ValueError('Mixed Camera Raw settings')
+    save_csv(root / 'detail.csv', [r['detail'] for r in rows])
+    if process[1] >= 17:
+        details = [dict(r['detail'], camera=r['base']['camera']) for r in rows]
+        save_csv(root / 'shadow-summary.csv', shadow_summary(details))
+    save_csv(root / 'acr' / 'settings.csv', settings)
+    for name, group in [('metrics', 'base'), (f'v{process[1]}', 'test')]:
+        save_csv(root / (name+'.csv'), [r[group] for r in rows])
+    data = dict(rows=rows, settings=[dict(processVersion=v) for v in process],
+                reference='Camera Raw ' + str(settings[0]['Version']) + ' · ' + settings[0]['LookName'])
+    (root / 'acr-comparison.json').write_text(json.dumps(data, ensure_ascii=False, indent=2))
+    template = (HERE / 'four-camera-viewer.html').read_text()
+    (root / 'report.html').write_text(template.replace('/*REPORT_DATA*/ null', json.dumps(data).replace('<', r'\u003c')))
+
+
+def shadow_summary(details, metrics=None):
+    """Give each image one vote and retain the raw levels alongside ACR gaps."""
+    if metrics is None:
+        metrics = SHADOW_METRICS
+        if any('shadowClusterAcr' in d for d in details):
+            metrics += GRAIN_METRICS
+        if any('shadowClusterW1Acr' in d for d in details):
+            metrics += DISTRIBUTION_METRICS
+    groups = {
+        'all': details,
+        'highISO': [d for d in details if d['iso'] >= 2500],
+        'mediumISO': [d for d in details if 1600 < d['iso'] < 2500],
+        'lowISO': [d for d in details if d['iso'] <= 1600],
+    }
+    # The network blend strength varies with ISO. Also report
+    # their combined coverage per camera so a large group cannot mask a
+    # regression on a less common camera.
+    above = groups['above1600'] = [d for d in details if d['iso'] > 1600]
+    for camera in sorted({d['camera'] for d in details}):
+        groups['above1600/' + camera] = [d for d in above if d['camera'] == camera]
+    result = []
+    for scope, group in groups.items():
+        for metric in metrics:
+            valid = [d for d in group if d[metric+'GapBase'] is not None and d[metric+'GapTrial'] is not None]
+            scores = {suffix: median(d[metric+suffix] for d in valid) if valid else None
+                      for suffix in ('Acr', 'Base', 'Trial', 'GapBase', 'GapTrial')}
+            changes = [d[metric+'GapTrial']-d[metric+'GapBase'] for d in valid]
+            result.append(dict(scope=scope, metric=metric, total=len(group), valid=len(valid), **scores,
+                               closer=sum(d < 0 for d in changes), same=changes.count(0),
+                               further=sum(d > 0 for d in changes)))
+    return result
+
+
+def combine(root, original, extra, *, rescore_previews=False):
+    """Merge verified comparisons without re-ranking the original color split."""
+    if root.exists() and any(root.iterdir()):
+        raise ValueError('Use a new output directory for the combined comparison')
+    rows, settings, seen, sources = [], [], set(), set()
+    for folder, manifest in ((original, raw['MANIFEST']), (extra, raw['EXTRA_MANIFEST'])):
+        data = json.loads((folder / 'acr-comparison.json').read_text())
+        if not rows:
+            versions = data['settings']
+        elif versions != data['settings']:
+            raise ValueError('Different process versions')
+        samples = {s['id']: s for s in json.loads(manifest.read_text())['samples']}
+        for row in data['rows']:
+            key = row['base']['id']
+            sample = samples.pop(key)
+            meta = json.loads((folder / 'acr' / 'tiff' / (key + '.json')).read_text())
+            if (key in seen or meta['source'] in sources or meta['source'] != sample['sha256']
+                    or meta['id'] != key or row['test']['id'] != key or row['detail']['id'] != key
+                    or (row['detail']['split'] == 'external') != (folder == extra)):
+                raise ValueError('Invalid comparison or duplicated source: ' + key)
+            if rescore_previews:
+                receipt = json.loads((folder / 'trial' / 'tiff' / (key + '.json')).read_text())
+                if receipt['source'] != meta['source']:
+                    raise ValueError('Mismatched trial receipt: ' + key)
+                with Image.open(folder / 'acr' / 'pairs' / (key + '-acr.jpg')) as ref:
+                    for group, base in [('base', folder), ('test', folder / 'trial')]:
+                        with Image.open(base / 'pairs' / (key + '-editor.jpg')) as im:
+                            scores = compare(ref, im)
+                        # Guard against mixing archived preview pairs with different runs.
+                        old = row[group]
+                        for metric in ('abFloat', 'ab', 'midEV'):
+                            if metric in old and old[metric] != scores[metric]:
+                                raise ValueError(f'Changed preview score for {key}, {group}, {metric}')
+                        old.update(scores)
+            seen.add(key)
+            sources.add(meta['source'])
+            settings.append(meta)
+            rows.append(row)
+        if samples:
+            raise ValueError(f'Missing samples in {folder}: {list(samples)}')
+    for row in rows:
+        folder = extra if row['detail']['split'] == 'external' else original
+        for base, kind in [('acr/pairs', 'acr'), ('pairs', 'editor'), ('trial/pairs', 'editor')]:
+            (root / base).mkdir(parents=True, exist_ok=True)
+            for ext in ['.jpg', '-detail.png']:
+                path = Path(base) / (row['base']['id'] + '-' + kind + ext)
+                shutil.copyfile(folder / path, root / path)
+    write_report(root, rows, settings, [v['processVersion'] for v in versions])
+    print('Combined', len(rows), 'samples')
+
+
+def process_versions(versions):
     process = []
     for folder in versions:
         run = json.loads((folder / 'run.json').read_text())
         opts = run['settings']
-        process.append(opts.get('processVersion', ARCHIVED_DEFAULTS.get(run['binarySha256'], 12)))
+        # V20 is opt-in. A new binary still uses V19 for an empty recipe.
+        process.append(opts.get('processVersion', ARCHIVED_DEFAULTS.get(run['binarySha256'], 19)))
         if (run['depth'] != 16 or run['space'] != 'srgb'
                 or opts.get('toneMapper', 'basic') != 'basic' or opts.get('cameraProfile', 'standard') != 'standard'
                 or set(opts) - {'processVersion', 'toneMapper', 'cameraProfile'}):
             raise ValueError('Expected a default sRGB Basic run: ' + str(folder))
-    if process not in ([5, 6], [6, 7], [7, 8], [8, 9], [9, 10], [10, 11], [11, 12]):
-        raise ValueError(f'Expected sequential process versions between V5 and V12 runs, got {process}')
+    if (len(process) != 2 or not all(type(v) is int for v in process)
+            or process[0] not in range(5, 20) or process[1] != process[0]+1):
+        raise ValueError(f'Expected sequential process versions between V5 and V20 runs, got {process}')
+    return process
+
+
+def report(root, baseline, samples, directory=None, extra=False, audit_color=False):
+    versions = (baseline, root / 'trial')
+    if baseline.resolve() in {root.resolve(), versions[1].resolve()}:
+        raise ValueError('Pass a separate baseline directory')
+    process = process_versions(versions)
     wb = z6_white_balance(samples, directory) if process[1] >= 10 else {}
     groups = runpy.run_path(str(HERE / 'four-camera-map.py'))['groups']
-    held_out = {s['id'] for _, _, subset in groups(samples) for s in subset}
+    held_out = set() if extra else {s['id'] for _, _, subset in groups(samples) for s in subset}
     metrics = [{m['id']: m for m in json.loads((p / 'metrics.json').read_text())} for p in versions]
     (root / 'pairs').mkdir(exist_ok=True)
-    rows, settings, details = [], [], []
+    rows, settings, details, audits = [], [], [], []
     for s in samples:
         key = s['id']
         meta = json.loads((root / 'acr' / 'tiff' / (key + '.json')).read_text())
@@ -267,6 +640,13 @@ def report(root, baseline, samples, directory=None):
                 raise ValueError('Mismatched source ' + key)
         if any((m[key]['width'], m[key]['height']) != (meta['width'], meta['height']) for m in metrics):
             raise ValueError('Different output dimensions: ' + key)
+        if audit_color:
+            paths = [root / 'acr' / 'tiff' / (key + '.tif')] + [v / 'tiff' / (key + '.tiff') for v in versions]
+            audit = tiff_color(paths)
+            audits.append(dict(id=key, iso=s['iso'], z6BlueRed=wb.get(key), **audit))
+            for group, suffix in zip(metrics, ('Base', 'Trial')):
+                group[key]['dE00Tiff'] = audit['dE00'+suffix]
+                group[key]['dE00TiffCells'] = audit['cells']
         for ext in ['.jpg', '-detail.png']:
             shutil.copyfile(baseline / 'pairs' / (key + '-editor' + ext), root / 'pairs' / (key + '-editor' + ext))
         stems = [root / 'acr' / 'pairs' / (key + '-acr')] + [p / 'pairs' / (key + '-editor') for p in versions]
@@ -274,31 +654,29 @@ def report(root, baseline, samples, directory=None):
         if wb:
             stats['z6BlueRed'] = wb.get(key)
         if process[1] >= 7:
-            stats['split'] = 'holdout' if key in held_out else 'fit'
+            stats['split'] = 'external' if extra else ('holdout' if key in held_out else 'fit')
         crops = [read_crop(stem) for stem in stems]
         guide = crops[1] @ Y.astype(np.float64)
         for name, crop in zip(('Acr', 'Base', 'Trial'), crops):
             stats.update({k+name: v for k, v in detail(crop, guide).items()})
+        if process[1] >= 16:
+            stats.update(transitions(*crops, shadows=process[1] >= 17, grain=process[1] >= 18,
+                                     distribution=process[1] >= 19))
         with Image.open(stems[0].with_suffix('.jpg')) as ref:
             for stem, group in zip(stems[1:], metrics):
                 with Image.open(stem.with_suffix('.jpg')) as im:
                     group[key].update(compare(ref, im))
         details.append(stats)
         rows.append(dict(base=metrics[0][key], test=metrics[1][key], detail=stats))
-    consistency = ('Version', 'LookName', 'ProcessVersion', 'WhiteBalance', 'Exposure2012', 'Sharpness',
-                   'LuminanceSmoothing', 'ColorNoiseReduction', 'Highlights2012', 'Shadows2012')
-    if len({tuple(s[k] for k in consistency) for s in settings}) != 1:
-        raise ValueError('Mixed Camera Raw settings')
-    save_csv(root / 'detail.csv', details)
-    save_csv(root / 'acr' / 'settings.csv', settings)
-    for name, group in zip(['metrics', f'v{process[1]}'], metrics):
-        save_csv(root / (name+'.csv'), list(group.values()))
-    data = dict(rows=rows, settings=[dict(processVersion=v) for v in process],
-                reference='Camera Raw ' + str(settings[0]['Version']) + ' · ' + settings[0]['LookName'])
-    (root / 'acr-comparison.json').write_text(json.dumps(data, ensure_ascii=False, indent=2))
-    template = (HERE / 'four-camera-viewer.html').read_text()
-    (root / 'report.html').write_text(template.replace('/*REPORT_DATA*/ null', json.dumps(data).replace('<', r'\u003c')))
-    for k in ['midEV', 'ab', 'shadow', 'shadowAbs', 'shadowContrastRatio']:
+    write_report(root, rows, settings, process)
+    if audit_color:
+        save_csv(root / 'color16bit.csv', audits)
+    if process[1] >= 16:
+        for key in TRANSITION_METRICS:
+            gaps = [(r[key+'GapBase'], r[key+'GapTrial']) for r in details if r[key+'GapBase'] is not None]
+            print(key, 'median tile gap', [median(g) for g in zip(*gaps)],
+                  'closer', sum(new < old for old, new in gaps), '/', len(gaps))
+    for k in ['midEV', 'ab', 'abFloat', 'dE00', 'dE00P90', 'shadow', 'shadowAbs', 'shadowContrastRatio']:
         pairs = [(r['base'][k], r['test'][k]) for r in rows if None not in (r['base'][k], r['test'][k])]
         print(k, len(pairs), [median(v) for v in zip(*pairs)], [median(map(abs,v)) for v in zip(*pairs)])
     for k in ['flat', 'edge', 'y', 'rg', 'bg', 'color4', 'color8', 'color16', 'color32', 'stroke', 'localContrast', 'rms1', 'rms2', 'rms4', 'grain1', 'grain2', 'coarse', 'coarse8', 'corr1', 'corr4']:
@@ -309,7 +687,7 @@ def report(root, baseline, samples, directory=None):
                   'median absolute gap', [median(g) for g in zip(*gaps)],
                   'closer', sum(new < old for old, new in gaps), '/', len(gaps))
     if process[1] >= 7:
-        for split in ('fit', 'holdout'):
+        for split in ('fit', 'holdout', 'external'):
             valid = [r for r in rows if r['detail']['split'] == split and r['base']['ab'] is not None]
             if valid:
                 print(split, len(valid), [median(r[v]['ab'] for r in valid) for v in ('base', 'test')])
@@ -319,16 +697,29 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('out', type=Path)
     parser.add_argument('--root', type=Path, default=Path(os.getenv('RAW_EDITOR_FOUR_CAMERA_DIR', raw['DEFAULT_DIR'])))
+    parser.add_argument('--extra', action='store_true', help='Use the independent 40-image set')
+    parser.add_argument('--audit-color', action='store_true', help='Check hashes and compare full-depth TIFF color')
+    parser.add_argument('--rescore-previews', action='store_true',
+                        help='Recompute color scores including ΔE00 from archived JPEGs during --combine')
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--prepare', action='store_true')
     action.add_argument('--inspect', action='store_true')
     action.add_argument('--baseline', type=Path)
+    action.add_argument('--combine', nargs=2, type=Path, metavar=('ORIGINAL', 'EXTRA'))
     args = parser.parse_args()
+    if args.audit_color and not args.baseline:
+        parser.error('--audit-color requires --baseline')
+    if args.rescore_previews and not args.combine:
+        parser.error('--rescore-previews requires --combine')
     folder = args.out.resolve() / 'acr'
-    samples = json.loads(raw['MANIFEST'].read_text())['samples']
+    if args.combine:
+        combine(args.out, *args.combine, rescore_previews=args.rescore_previews)
+        raise SystemExit
+    manifest = raw['EXTRA_MANIFEST'] if args.extra else raw['MANIFEST']
+    samples = json.loads(manifest.read_text())['samples']
     if args.prepare:
-        prepare(folder, raw['verify'](args.root.resolve()), args.root)
+        prepare(folder, raw['verify'](args.root.resolve(), args.extra), args.root)
     elif args.inspect:
         reference(folder, samples)
     else:
-        report(args.out, args.baseline, samples, args.root)
+        report(args.out, args.baseline, samples, args.root, args.extra, args.audit_color)

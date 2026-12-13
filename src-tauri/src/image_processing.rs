@@ -124,6 +124,8 @@ pub use adjustments::{
 
 mod adjustment_parsing;
 
+#[cfg(test)]
+pub(crate) use adjustment_parsing::MAX_PROCESS_VERSION;
 pub use adjustment_parsing::get_all_adjustments_from_json;
 pub(crate) use adjustment_parsing::{
     DEFAULT_PROCESS_VERSION, pin_process_version, process_version, sensor_version,

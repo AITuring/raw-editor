@@ -35,8 +35,7 @@ pub struct LoadedImage {
     pub path: String,
     pub image: Arc<DynamicImage>,
     pub is_raw: bool,
-    pub raw_profile_choice: Option<String>,
-    pub sensor_processing: u32,
+    pub(crate) decode: crate::image_loader::RawDecode,
 }
 
 #[derive(Clone)]

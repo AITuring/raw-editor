@@ -13,6 +13,10 @@
         "vivid": "Camera Vivid"
       },
       "contrast": "Kontrast",
+      "dcpCalibration": "Nur Kalibrierung",
+      "dcpLook": "Farblook hinzufügen",
+      "dcpRendering": "DCP-Wiedergabe",
+      "dcpStyle": "Look und Tonkurve",
       "evShift": "EV-Korrektur",
       "exposure": "Belichtung",
       "highlights": "Lichter",
@@ -87,17 +91,25 @@
       "presence": "Präsenz",
       "processVersion": "Prozessversion",
       "processVersionV1": "Version 1 (Legacy)",
-      "processVersionV2": "Version 2 (2026 Bradford / Rec.2020)",
-      "processVersionV12": "Version 12 (Schattenkörnung und feine Texturen)",
-      "processVersionV11": "Version 11 (Bayer-Entrauschung und Textur bei hoher ISO)",
       "processVersionV10": "Version 10 (Zweilicht-Kalibrierung, Warmlichtbelichtung und Textur bei hoher ISO)",
-      "processVersionV9": "Version 9 (Lichterübergänge, Details bei hohen ISO-Werten und Z6-Farben bei warmem Licht)",
-      "processVersionV8": "Version 8 (kantenadaptives Demosaicing, Helligkeitskörnung und Z6-Farben)",
-      "processVersionV7": "Version 7 (mehrstufige Farbrauschreduzierung, Texturschutz und Kamerafarben)",
-      "processVersionV6": "Version 6 (Luminanzrauschen, Tiefen und Kamerafarben)",
-      "processVersionV5": "Version 5 (RAW-Lichter, Kamerabelichtung und Farbrauschreduzierung)",
-      "processVersionV4": "Version 4 (RAW-Basisbelichtung und Tonwertkurve)",
+      "processVersionV11": "Version 11 (Bayer-Entrauschung und Textur bei hoher ISO)",
+      "processVersionV12": "Version 12 (Schattenkörnung und feine Texturen)",
+      "processVersionV13": "Version 13 (nichtlokale Entrauschung und Warmlichtkorrektur)",
+      "processVersionV14": "Version 14 (Glanzlichter und Textur bei hohen ISO-Werten)",
+      "processVersionV15": "Version 15 (DCP-Farbe und RAW-Entrauschung)",
+      "processVersionV16": "Version 16 (richtungsabhängiges Demosaicing und Lichterrekonstruktion)",
+      "processVersionV17": "Version 17 (KI-Rauschreduzierung für RAW)",
+      "processVersionV18": "Version 18 (adaptive Rauschreduzierung und Strukturerhalt)",
+      "processVersionV19": "Version 19 (Kornreduzierung und Kantenschutz)",
+      "processVersionV2": "Version 2 (2026 Bradford / Rec.2020)",
+      "processVersionV20": "Version 20 (KI-Rauschreduzierung bei hohen ISO-Werten, experimentell)",
       "processVersionV3": "Version 3 (RAW-Lichter mit weichem Übergang)",
+      "processVersionV4": "Version 4 (RAW-Basisbelichtung und Tonwertkurve)",
+      "processVersionV5": "Version 5 (RAW-Lichter, Kamerabelichtung und Farbrauschreduzierung)",
+      "processVersionV6": "Version 6 (Luminanzrauschen, Tiefen und Kamerafarben)",
+      "processVersionV7": "Version 7 (mehrstufige Farbrauschreduzierung, Texturschutz und Kamerafarben)",
+      "processVersionV8": "Version 8 (kantenadaptives Demosaicing, Helligkeitskörnung und Z6-Farben)",
+      "processVersionV9": "Version 9 (Lichterübergänge, Details bei hohen ISO-Werten und Z6-Farben bei warmem Licht)",
       "saturation": "Sättigung",
       "tatHint": "Auf Farbe ziehen ↑↓ zum Anpassen · Esc zum Beenden",
       "tatToggle": "Direkt auf dem Bild ziehen (HSL)",
@@ -462,10 +474,6 @@
     }
   },
   "editor": {
-    "rawDecodeFailed": "RAW-Dekodierung fehlgeschlagen. Bearbeiten und Exportieren sind nicht möglich.",
-    "rawPreviewOnly": "RAW-Dekodierung fehlgeschlagen. Nur das eingebettete JPEG ist verfügbar.",
-    "saveEmbeddedPreview": "Vorschau als JPEG speichern",
-    "previewSaveFailed": "Vorschau konnte nicht gespeichert werden. Neuen Dateinamen wählen. {{error}}",
     "adjustments": {
       "actions": {
         "applyPrevious": "Apply Previous",
@@ -491,7 +499,9 @@
       },
       "snapshots": {
         "delete": "Schnappschuss löschen",
+        "loadFailed": "Schnappschüsse konnten nicht geladen werden. {{error}}",
         "save": "Speichern",
+        "saveFailed": "Schnappschüsse konnten nicht gespeichert werden. {{error}}",
         "title": "Schnappschüsse"
       },
       "title": "Anpassungen",
@@ -631,6 +641,7 @@
       "autoStraightenFailed": "Automatisches Ausrichten fehlgeschlagen: {{error}}",
       "autoStraightenNoLines": "Keine zuverlässigen horizontalen oder vertikalen Linien erkannt.",
       "autoStraightenTooltip": "Bildlinien analysieren und automatisch ausrichten",
+      "backToCrop": "Zurück zum Zuschnitt",
       "constrainDisabledHint": "Leere Transformationsränder beibehalten",
       "constrainEnabledHint": "Leere Transformationsränder automatisch beschneiden",
       "constrainToImage": "Auf Bild beschränken",
@@ -682,6 +693,7 @@
           "name": "Dreieck"
         }
       },
+      "preparingPreview": "Vorschau des Zuschnitts wird vorbereitet…",
       "presets": {
         "custom": {
           "name": "Benutzerdefiniert",
@@ -724,8 +736,18 @@
           "name": "1:1"
         }
       },
+      "previewResult": "Vorschau des Zuschnitts",
+      "previewUnavailable": "Die Vorschau des Zuschnitts konnte nicht geladen werden.",
       "resetTooltip": "Zuschnitt zurücksetzen",
       "rotationHeading": "Drehung",
+      "syncCrop": "Zuschnitt synchronisieren",
+      "syncFrame": "Zuschnittrahmen synchronisieren",
+      "syncFrameOutsideImage": "Der Zuschnittrahmen reicht über den gültigen Bildbereich hinaus.",
+      "syncPartialFailure": "Nicht synchronisierte Fotos ({{total}}). {{error}}",
+      "syncRatioOnly": "Nur Seitenverhältnis synchronisieren",
+      "syncSelectMore": "Wähle weitere Fotos aus, um den Zuschnitt zu synchronisieren.",
+      "syncTargetInUse": "Das Zielfoto ist zur Bearbeitung geöffnet.",
+      "syncTargetSaveFailed": "Das Zielfoto hat ungespeicherte Änderungen.",
       "title": "Zuschnitt & Form",
       "tooltips": {
         "compositionOverlay": "Zuschneidehilfslinien",
@@ -747,6 +769,7 @@
         "transform": "Perspektiv- und Trapezkorrektur",
         "unconstrainAspect": "Seitenverhältnis entsperren"
       },
+      "transferFailed": "Die Anpassungen konnten nicht übertragen werden. {{error}}",
       "trimTransparent": "Trim",
       "trimTransparentTooltip": "Automatically trim blank edges from rotation or geometry warp",
       "upright": {
@@ -914,6 +937,8 @@
       },
       "title": "Metadaten"
     },
+    "openingImage": "Bild wird geöffnet…",
+    "preparingDevelopedPreview": "Bearbeitbare Vorschau wird vorbereitet…",
     "presets": {
       "amount": "Stärke",
       "dialog": {
@@ -962,6 +987,10 @@
         "tool": "Werkzeug"
       }
     },
+    "previewSaveFailed": "Vorschau konnte nicht gespeichert werden. Neuen Dateinamen wählen. {{error}}",
+    "rawDecodeFailed": "RAW-Dekodierung fehlgeschlagen. Bearbeiten und Exportieren sind nicht möglich.",
+    "rawPreviewOnly": "RAW-Dekodierung fehlgeschlagen. Nur das eingebettete JPEG ist verfügbar.",
+    "saveEmbeddedPreview": "Vorschau als JPEG speichern",
     "switcher": {
       "tooltips": {
         "adjust": "Anpassen",
@@ -993,6 +1022,10 @@
         "undo": "Rückgängig (Strg+Z) oder Verlauf (Rechtsklick)"
       },
       "vc": "VK"
+    },
+    "whiteBalance": {
+      "pickNeutral": "Wähle einen neutralen Grauton mittlerer Helligkeit mit sichtbaren Details.",
+      "sampleFailed": "Der Weißabgleich konnte nicht ermittelt werden. {{error}}"
     }
   },
   "export": {
@@ -1028,9 +1061,12 @@
       "convertTo": "Convert to",
       "copyright": "Copyright notice",
       "copyrightTitle": "Copyright and contact information",
+      "cropTransparentEdges": "Der Zuschnitt enthält leere Bereiche. JPEG unterstützt keine Transparenz.",
       "description": "Description",
+      "displayP3": "Display P3",
       "embedProfile": "Embed color profile",
       "export": "Export",
+      "exportAsPng": "PNG verwenden",
       "height": "Height",
       "metadataAll": "All EXIF information",
       "metadataCopyright": "Copyright and contact information only",
@@ -1040,13 +1076,15 @@
       "previewToolbar": "Export preview zoom",
       "previewZoomIn": "Zoom in",
       "previewZoomOut": "Zoom out",
+      "rec2020": "Rec.2020",
       "resample": "Resample",
       "resampleLanczos": "Lanczos 3",
+      "restoreExportCrop": "Ursprünglichen Bildausschnitt wiederherstellen",
       "scale": "Scale",
-      "displayP3": "Display P3",
-      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "Export Image",
+      "trimExportEdges": "Leere Ränder abschneiden",
+      "trimmedExportEdges": "Leere Ränder wurden für diesen Export entfernt.",
       "width": "Width"
     },
     "file": {
@@ -1101,6 +1139,7 @@
       "cancelExport": "Export abbrechen",
       "cancelled": "Export abgebrochen",
       "cancelling": "Export wird abgebrochen…",
+      "choosingDestination": "Speicherort auswählen…",
       "estimatedAverageSize": " ({{size}} Ø)",
       "estimatedSize": "Geschätzte Dateigröße: ~{{size}}",
       "estimatedTotalSize": "Geschätzte Gesamtgröße: ~{{size}}",
@@ -2309,7 +2348,7 @@
         "colorNr": "Basis-Farbrauschreduzierung",
         "colorNrDesc": "Wendet früh in der Pipeline einen Filter an, um Farbrauschen zu entfernen. Höherer Wert = Stärkere Reduzierung.",
         "dcpProfile": "DCP-Kameraprofil",
-        "dcpProfileDesc": "Optionales Adobe .dcp-Profil für RAW-Farbmatrix, HueSatMap und Tonwertkurve.",
+        "dcpProfileDesc": "Optionales Adobe .dcp-Profil für RAW-Farbmatrix, HueSatMap / LookTable und Tonwertkurve.",
         "defaultNonRawTonemapper": "Standard-Tonemapper (Nicht-RAW)",
         "defaultNonRawTonemapperDesc": "Der Tonemapper für Nicht-RAW-Bilder (z. B. JPEG, PNG).",
         "defaultRawTonemapper": "Standard-Tonemapper (RAW)",

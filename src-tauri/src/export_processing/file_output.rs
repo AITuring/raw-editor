@@ -150,12 +150,12 @@ pub(super) fn supports_streaming_export(
     output_format: &str,
     export_settings: &ExportSettings,
 ) -> bool {
-    if export_settings.hdr_output || output_format.eq_ignore_ascii_case("dng") {
+    if export_settings.hdr_output {
         return false;
     }
     matches!(
         output_format.to_ascii_lowercase().as_str(),
-        "jpg" | "jpeg" | "png" | "tif" | "tiff" | "webp"
+        "jpg" | "jpeg" | "png" | "tif" | "tiff" | "webp" | "dng"
     )
 }
 

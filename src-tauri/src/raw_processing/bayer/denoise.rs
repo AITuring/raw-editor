@@ -5,29 +5,40 @@ use rayon::prelude::*;
 
 #[derive(Clone, Copy)]
 pub(super) struct Noise {
-    shot: f32,
-    read: f32,
+    pub(super) shot: f32,
+    pub(super) read: f32,
     strength: f32,
 }
 
 impl Noise {
     pub(super) fn new(make: &str, model: &str, iso: u32) -> Self {
-        // Normalized green variance / signal at ISO 6400. Lower quartile
-        // of per-frame median Haar estimates, see the V11 acceptance notes.
-        let (make, key) = super::super::sensor::camera_key(make, model);
-        let slope = match (make.as_str(), key.as_str()) {
-            ("NIKON" | "NIKON CORPORATION", "NIKONZ6" | "Z6") => 0.00087,
-            ("NIKON" | "NIKON CORPORATION", "NIKONZ72" | "Z72" | "Z7II" | "NIKONZ7II") => 0.00198,
-            ("SONY", "ILCE7M4" | "A7IV") => 0.00106,
-            ("SONY", "ILCE7RM5" | "A7RV") => 0.00210,
-            _ => 0.00085,
-        };
+        let slope = super::super::sensor::noise_slope(make, model);
         let gain = iso.min(12800) as f32 / 6400.;
         Self {
             shot: slope * gain,
             read: 0.000002 * gain,
             strength: ((iso.max(800) as f32 / 800.).log2() * 0.5).min(1.),
         }
+    }
+
+    // This is also the V17 baseline where the predictor has little support.
+    #[inline]
+    pub(super) fn correction(self, source: &[f32], i: usize, stride: usize, green: bool) -> f32 {
+        let value = source[i];
+        let l = source[i - 2];
+        let r = source[i + 2];
+        let u = source[i - 2 * stride];
+        let d = source[i + 2 * stride];
+        let mean = (l + r + u + d) * 0.25;
+        let variance = self.read + self.shot * mean.clamp(0., 1.);
+        let pair = |a: f32, b: f32| {
+            let residual = 0.5 * (a + b) - value;
+            let energy = ((a - b).powi(2) + 2. * residual * residual) / (10. * variance);
+            residual / (1. + energy * energy)
+        };
+        let amount = if green { 0.065 } else { 0.22 };
+        let shoulder = ((0.8 - value) * 5.).min(1.);
+        0.5 * amount * self.strength * shoulder * (pair(l, r) + pair(u, d))
     }
 }
 
@@ -61,21 +72,8 @@ pub(super) fn prefilter(
                     continue;
                 }
                 let i = y * stride + x;
-                let l = source[i - 2];
-                let r = source[i + 2];
-                let u = source[i - 2 * stride];
-                let d = source[i + 2 * stride];
-                let mean = (l + r + u + d) * 0.25;
-                let variance = noise.read + noise.shot * mean.clamp(0., 1.);
-                let pair = |a: f32, b: f32| {
-                    let residual = 0.5 * (a + b) - value;
-                    let energy = ((a - b).powi(2) + 2. * residual * residual) / (10. * variance);
-                    residual / (1. + energy * energy)
-                };
                 let green = pattern[((y0 + y) & 1) * 2 + (x & 1)] == 1;
-                let amount = if green { 0.065 } else { 0.22 };
-                let shoulder = ((0.8 - value) * 5.).min(1.);
-                *v += 0.5 * amount * noise.strength * shoulder * (pair(l, r) + pair(u, d));
+                *v += noise.correction(&source, i, stride, green);
             }
         });
 }

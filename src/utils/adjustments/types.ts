@@ -3,6 +3,8 @@ import { SubMask } from '../../components/panel/right/Masks';
 import type { WhiteBalanceMode } from '../whiteBalance';
 import { PasteMode } from './enums';
 
+export const RAW_PROCESS_VERSIONS = [20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1] as const;
+
 export interface CopyPasteSettings {
   mode: PasteMode;
   includedAdjustments: Array<string>;
@@ -151,7 +153,7 @@ export interface Adjustments {
   whiteBalanceMode: WhiteBalanceMode;
   toneMapper: 'agx' | 'basic';
   blackAndWhite?: boolean;
-  processVersion?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+  processVersion?: (typeof RAW_PROCESS_VERSIONS)[number];
   hdrMode?: boolean;
   hdrSdrPreview?: boolean;
   hdrVisualizeRanges?: boolean;
@@ -166,6 +168,7 @@ export interface Adjustments {
   cameraProfile?: 'standard' | 'neutral' | 'vivid' | 'landscape' | 'portrait' | 'monochrome';
   cameraProfileAmount?: number;
   dcpProfilePath?: string | null;
+  dcpStyle?: 'calibration' | 'look' | 'full';
   defringePurpleHueLo?: number;
   defringePurpleHueHi?: number;
   defringeGreenHueLo?: number;

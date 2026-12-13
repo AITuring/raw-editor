@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>RAW 显影对照 · V15</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --text: #ebeeef;
+        --sub: #a7b2b7;
+        --mint: #86dec6;
+        --line: #344046;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: #141819;
+        color: var(--text);
+        margin: 0;
+        font:
+          14px/1.55 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        width: min(95%, 1680px);
+        margin: 24px auto 40px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0;
+        font-weight: 600;
+      }
+      header,
+      nav,
+      figcaption {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 14px;
+      }
+      a,
+      strong,
+      small {
+        color: var(--mint);
+      }
+      small {
+        font-size: 12px;
+        letter-spacing: 0.11em;
+      }
+      nav {
+        justify-content: flex-start;
+        margin: 18px 0;
+      }
+      select,
+      button {
+        font: inherit;
+        padding: 7px 12px;
+        border: 1px solid #445055;
+        border-radius: 5px;
+        background: #22292c;
+        color: inherit;
+        cursor: pointer;
+        max-width: 100%;
+      }
+      button[aria-pressed='true'],
+      button:hover,
+      select:hover {
+        background: #273d39;
+        border-color: var(--mint);
+      }
+      #grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+      figure {
+        margin: 0;
+      }
+      img {
+        width: 100%;
+        height: clamp(230px, 35vh, 620px);
+        object-fit: contain;
+        display: block;
+        background: #0a0c0d;
+      }
+      .detail img {
+        height: auto;
+        aspect-ratio: 1;
+        object-fit: scale-down;
+      }
+      figcaption {
+        padding: 9px 0;
+        color: var(--text);
+      }
+      #info,
+      p,
+      th {
+        color: var(--sub);
+        font-weight: 400;
+      }
+      #info {
+        margin-left: auto;
+      }
+      section {
+        overflow-x: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: right;
+        white-space: nowrap;
+      }
+      td,
+      th {
+        border-bottom: 1px solid var(--line);
+        padding: 6px 14px;
+      }
+      td:first-child,
+      th:first-child {
+        text-align: left;
+        padding-left: 0;
+      }
+      tr[aria-current='true'] {
+        background: #1c2b28;
+      }
+      td button {
+        border: 0;
+        background: none;
+        font-size: 14px;
+        text-align: left;
+        padding: 5px 8px;
+      }
+      td:nth-child(2) {
+        color: #f3cb8d;
+      }
+      p {
+        max-width: 86em;
+        font-size: 13px;
+        margin-bottom: 0;
+      }
+      @media (max-width: 820px) {
+        #grid {
+          grid-template-columns: 1fr;
+        }
+        #info {
+          margin-left: 0;
+        }
+        main {
+          width: 92%;
+        }
+        nav {
+          gap: 6px;
+        }
+        td,
+        th {
+          padding: 6px 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1><small>V15　/　RAW</small>　DCP 显影对照</h1>
+        <a href="comparison.csv">下载 56 份结果及校验值</a>
+      </header>
+      <nav aria-label="照片与显示">
+        <select id="photo" aria-label="样片"></select>
+        <select id="preset" aria-label="对照模式">
+          <option value="adobe">Adobe Standard · 版本对照</option>
+          <option value="fullAdobe">Adobe Standard · 风格对照</option>
+          <option value="camera">相机配置 · 版本对照</option>
+          <option value="look">相机配置 · 风格对照</option>
+        </select>
+        <button type="button" id="zoom" aria-pressed="false">中心 640 × 640</button>
+        <span id="info"></span>
+      </nav>
+      <div id="grid" aria-live="polite"></div>
+      <section aria-label="同一照片的七种显影结果">
+        <table>
+          <thead>
+            <tr>
+              <th>点击模式，在右侧查看</th>
+              <th>ΔE00 中位数</th>
+              <th>ΔE00 P90</th>
+              <th>中间调 ΔEV</th>
+              <th>有效格数</th>
+            </tr>
+          </thead>
+          <tbody id="scores"></tbody>
+        </table>
+      </section>
+      <p>
+        以 Camera Raw 18.5 的 Adobe Color 为参考。ΔE00
+        越低，成片越接近参考。亮度、影调和镜头校正差异都会影响读数，不能据此判断绝对色准。正 ΔEV 表示更亮。色差按 1200
+        像素长边 JPEG 的平滑中间调统计，有效格数不足 96 时显示「—」。中心裁切取自全尺寸输出，可点击图片查看原尺寸。
+      </p>
+      <p>
+        「仅校色」应用配置文件的颜色矩阵与 HueSatMap。「加入色彩风格」再启用
+        LookTable。「完整风格与曲线」还启用配置文件提供的曝光补偿和影调曲线。各模式均保留编辑器的 Basic 显示映射。
+      </p>
+    </main>
+    <script>
+      const rows = /*DATA*/ [];
+      const byId = (id) => document.getElementById(id);
+      const photo = byId('photo'),
+        preset = byId('preset'),
+        zoom = byId('zoom'),
+        grid = byId('grid');
+      const pairs = {
+        adobe: ['oldAdobe', 'adobe'],
+        fullAdobe: ['adobe', 'fullAdobe'],
+        camera: ['oldCamera', 'camera'],
+        look: ['camera', 'look'],
+      };
+      let [left, right] = pairs.adobe;
+      let crop = false;
+      const num = (n) => (Number.isFinite(n) ? n.toFixed(2) : '—');
+      function draw() {
+        const id = photo.value;
+        const images = rows.filter((r) => r.id === id);
+        const camera = id.startsWith('Nikon') ? 'Camera Standard' : 'Camera ST';
+        const labels = {
+          oldAdobe: 'V14 · Adobe Standard',
+          adobe: 'Adobe Standard · 仅校色',
+          fullAdobe: 'Adobe Standard · 完整风格',
+          oldCamera: 'V14 · ' + camera,
+          camera: camera + ' · 仅校色',
+          look: camera + ' · 加入色彩风格',
+          fullCamera: camera + ' · 完整风格',
+          acr: 'Camera Raw · Adobe Color',
+        };
+        byId('info').textContent = 'ISO ' + images[0].iso + '　/　' + images[0].scene;
+        grid.replaceChildren();
+        grid.classList.toggle('detail', crop);
+        zoom.setAttribute('aria-pressed', String(crop));
+        for (const key of [left, 'acr', right]) {
+          const fig = document.createElement('figure');
+          const link = document.createElement('a');
+          const img = new Image();
+          link.href = img.src = 'pairs/' + id + '-' + key + (crop ? '-detail.png' : '.jpg');
+          link.target = '_blank';
+          link.rel = 'noopener';
+          img.alt = labels[key];
+          link.append(img);
+          const legend = document.createElement('figcaption');
+          legend.textContent = labels[key];
+          const score = document.createElement('strong');
+          score.textContent = key === 'acr' ? '参考' : 'ΔE00 ' + num(images.find((r) => r.mode === key).dE00);
+          legend.append(score);
+          fig.append(link, legend);
+          grid.append(fig);
+        }
+        const scores = byId('scores');
+        scores.replaceChildren();
+        for (const row of images) {
+          const tr = document.createElement('tr');
+          const first = document.createElement('td');
+          const pick = document.createElement('button');
+          pick.textContent = labels[row.mode];
+          pick.onclick = () => {
+            if (row.mode === left) left = right;
+            right = row.mode;
+            draw();
+            byId('scores').querySelector('[aria-current="true"] button').focus({ preventScroll: true });
+          };
+          tr.setAttribute('aria-current', String(row.mode === right));
+          first.append(pick);
+          tr.append(first);
+          for (const val of [num(row.dE00), num(row.dE00P90), num(row.midEV), row.dE00Cells]) {
+            const cell = document.createElement('td');
+            cell.textContent = val;
+            tr.append(cell);
+          }
+          scores.append(tr);
+        }
+      }
+      for (const key of new Set(rows.map((r) => r.id))) photo.add(new Option(key, key));
+      photo.onchange = draw;
+      preset.onchange = () => {
+        [left, right] = pairs[preset.value];
+        draw();
+      };
+      zoom.onclick = () => {
+        crop = !crop;
+        draw();
+      };
+      draw();
+    </script>
+  </body>
+</html>

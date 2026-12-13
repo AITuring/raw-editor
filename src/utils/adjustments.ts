@@ -1,6 +1,8 @@
+import type { RawDefaults, SelectedImage } from '../components/ui/AppProperties';
 import { v4 as uuidv4 } from 'uuid';
 import { SubMask, SubMaskMode } from '../components/panel/right/Masks';
 import {
+  RAW_PROCESS_VERSIONS,
   type ParametricCurve,
   type Adjustments,
   type Coord,
@@ -163,9 +165,13 @@ export const normalizeLoadedAdjustments = (loadedAdjustments: Adjustments): any 
       ['showClipping', 'clippingWarnings', 'rating'].includes(key),
     )
       ? INITIAL_ADJUSTMENTS.processVersion
-      : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(loadedAdjustments.processVersion ?? 0)
-        ? loadedAdjustments.processVersion
-        : 2,
+      : (RAW_PROCESS_VERSIONS.find((v) => v === loadedAdjustments.processVersion) ?? 2),
+    dcpStyle:
+      loadedAdjustments.dcpStyle === 'look'
+        ? 'look'
+        : loadedAdjustments.dcpStyle === 'full' || (loadedAdjustments.dcpStyle as unknown) === true
+          ? 'full'
+          : 'calibration',
     dcpProfilePath:
       loadedAdjustments.dcpProfilePath === '' ||
       (typeof loadedAdjustments.dcpProfilePath === 'string' && /\.dcp$/i.test(loadedAdjustments.dcpProfilePath))
@@ -223,3 +229,34 @@ export const normalizeLoadedAdjustments = (loadedAdjustments: Adjustments): any 
     sharpnessThreshold: loadedAdjustments.sharpnessThreshold ?? INITIAL_ADJUSTMENTS.sharpnessThreshold,
   };
 };
+
+// Mirror the native sensor version. V1–V4 share a decoder, later versions
+// require their own buffer even when the DCP settings match.
+export function matchesRawRecipe(
+  image: Pick<SelectedImage, 'loadedDcpProfilePath' | 'loadedDcpStyle' | 'loadedSensorProcessing'>,
+  adjustments: Pick<Adjustments, 'dcpProfilePath' | 'dcpStyle' | 'processVersion'>,
+) {
+  const version = adjustments.processVersion ?? 2;
+  return (
+    (image.loadedDcpProfilePath ?? null) === (adjustments.dcpProfilePath ?? null) &&
+    (version < 15 || image.loadedDcpStyle === (adjustments.dcpStyle ?? 'calibration')) &&
+    (image.loadedSensorProcessing ?? 0) === (version >= 5 ? version : 0)
+  );
+}
+
+// The backend stores f32 values, while slider values use JavaScript numbers.
+export function matchesRawDefaults(
+  loaded: RawDefaults | null | undefined,
+  saved: RawDefaults | null,
+  choice: string | null | undefined,
+) {
+  if (!saved) return true;
+  if (!loaded) return false;
+  return (
+    (choice != null || (loaded.dcpProfilePath ?? null) === (saved.dcpProfilePath ?? null)) &&
+    (loaded.linearRawMode ?? 'auto') === (saved.linearRawMode ?? 'auto') &&
+    Math.fround(loaded.rawHighlightCompression ?? 2.5) === Math.fround(saved.rawHighlightCompression ?? 2.5) &&
+    Math.fround(loaded.rawPreprocessingColorNr ?? 0.5) === Math.fround(saved.rawPreprocessingColorNr ?? 0.5) &&
+    Math.fround(loaded.rawPreprocessingSharpening ?? 0.35) === Math.fround(saved.rawPreprocessingSharpening ?? 0.35)
+  );
+}

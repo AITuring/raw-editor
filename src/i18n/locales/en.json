@@ -13,6 +13,10 @@
         "vivid": "Camera Vivid"
       },
       "contrast": "Contrast",
+      "dcpCalibration": "Calibration only",
+      "dcpLook": "Add color look",
+      "dcpRendering": "DCP rendering",
+      "dcpStyle": "Full look and tone curve",
       "evShift": "EV Shift",
       "exposure": "Exposure",
       "highlights": "Highlights",
@@ -87,17 +91,25 @@
       "presence": "Presence",
       "processVersion": "Process Version",
       "processVersionV1": "Version 1 (Legacy)",
-      "processVersionV2": "Version 2 (2026 Bradford / Rec.2020)",
-      "processVersionV12": "Version 12 (shadow grain and subtle texture)",
-      "processVersionV11": "Version 11 (Bayer denoising and high ISO texture)",
       "processVersionV10": "Version 10 (dual-illuminant color, warm-light exposure and high ISO texture)",
-      "processVersionV9": "Version 9 (highlight roll-off, high ISO detail and Z6 warm-light color)",
-      "processVersionV8": "Version 8 (edge-aware demosaicing, luminance grain and Z6 color)",
-      "processVersionV7": "Version 7 (multiscale color NR, texture protection and camera color mapping)",
-      "processVersionV6": "Version 6 (high ISO luma NR, shadows and camera color)",
-      "processVersionV5": "Version 5 (RAW highlight recovery, camera exposure and color NR)",
-      "processVersionV4": "Version 4 (RAW base exposure and tone curve)",
+      "processVersionV11": "Version 11 (Bayer denoising and high ISO texture)",
+      "processVersionV12": "Version 12 (shadow grain and subtle texture)",
+      "processVersionV13": "Version 13 (non-local denoising and warm light color)",
+      "processVersionV14": "Version 14 (specular highlights and high ISO texture)",
+      "processVersionV15": "Version 15 (DCP color and RAW denoising)",
+      "processVersionV16": "Version 16 (directional demosaicing and highlight recovery)",
+      "processVersionV17": "Version 17 (AI RAW denoising)",
+      "processVersionV18": "Version 18 (adaptive denoising and texture preservation)",
+      "processVersionV19": "Version 19 (grain control and edge preservation)",
+      "processVersionV2": "Version 2 (2026 Bradford / Rec.2020)",
+      "processVersionV20": "Version 20 (high ISO AI denoising, experimental)",
       "processVersionV3": "Version 3 (RAW highlight roll-off)",
+      "processVersionV4": "Version 4 (RAW base exposure and tone curve)",
+      "processVersionV5": "Version 5 (RAW highlight recovery, camera exposure and color NR)",
+      "processVersionV6": "Version 6 (high ISO luma NR, shadows and camera color)",
+      "processVersionV7": "Version 7 (multiscale color NR, texture protection and camera color mapping)",
+      "processVersionV8": "Version 8 (edge-aware demosaicing, luminance grain and Z6 color)",
+      "processVersionV9": "Version 9 (highlight roll-off, high ISO detail and Z6 warm-light color)",
       "saturation": "Saturation",
       "tatHint": "Drag up/down on a color to adjust · Esc to exit",
       "tatToggle": "Targeted canvas drag (HSL)",
@@ -462,16 +474,6 @@
     }
   },
   "editor": {
-    "rawDecodeFailed": "RAW decoding failed. Editing and RAW export are unavailable.",
-    "rawPreviewOnly": "RAW decoding failed. Only the embedded JPEG is available.",
-    "saveEmbeddedPreview": "Save preview as JPEG",
-    "previewSaveFailed": "Could not save the preview. Choose a new filename. {{error}}",
-    "openingImage": "Opening image…",
-    "preparingDevelopedPreview": "Preparing editable preview…",
-    "whiteBalance": {
-      "pickNeutral": "Choose a neutral midtone with visible detail.",
-      "sampleFailed": "Could not sample white balance: {{error}}"
-    },
     "adjustments": {
       "actions": {
         "applyPrevious": "Apply Previous",
@@ -496,10 +498,10 @@
         "optics": "Optics"
       },
       "snapshots": {
-        "loadFailed": "Could not load snapshots: {{error}}",
-        "saveFailed": "Could not save snapshots: {{error}}",
         "delete": "Delete snapshot",
+        "loadFailed": "Could not load snapshots: {{error}}",
         "save": "Save",
+        "saveFailed": "Could not save snapshots: {{error}}",
         "title": "Snapshots"
       },
       "title": "Adjustments",
@@ -633,14 +635,13 @@
       "before": "Before"
     },
     "crop": {
-      "preparingPreview": "Preparing crop preview…",
-      "previewUnavailable": "Could not load the crop preview.",
       "angleLabel": "Angle",
       "aspectRatioHeading": "Aspect Ratio",
       "autoStraighten": "Auto",
       "autoStraightenFailed": "Auto straighten failed: {{error}}",
       "autoStraightenNoLines": "No reliable horizontal or vertical lines were detected.",
       "autoStraightenTooltip": "Analyze image lines and straighten automatically",
+      "backToCrop": "Back to Crop",
       "constrainDisabledHint": "Keep blank transform edges",
       "constrainEnabledHint": "Crop blank transform edges automatically",
       "constrainToImage": "Constrain to image",
@@ -692,6 +693,7 @@
           "name": "Triangle"
         }
       },
+      "preparingPreview": "Preparing crop preview…",
       "presets": {
         "custom": {
           "name": "Custom",
@@ -734,8 +736,18 @@
           "name": "1:1"
         }
       },
+      "previewResult": "Preview Crop",
+      "previewUnavailable": "Could not load the crop preview.",
       "resetTooltip": "Reset Crop",
       "rotationHeading": "Rotation",
+      "syncCrop": "Sync Crop",
+      "syncFrame": "Sync Crop Frame",
+      "syncFrameOutsideImage": "The crop frame does not fit the valid image area",
+      "syncPartialFailure": "Could not sync {{total}} photo(s). {{error}}",
+      "syncRatioOnly": "Sync Aspect Ratio Only",
+      "syncSelectMore": "Select more photos to sync cropping",
+      "syncTargetInUse": "The target photo is open for editing",
+      "syncTargetSaveFailed": "The target photo has unsaved changes",
       "title": "Crop & Transform",
       "tooltips": {
         "compositionOverlay": "Crop Guides",
@@ -758,16 +770,6 @@
         "unconstrainAspect": "Unlock aspect ratio"
       },
       "transferFailed": "Could not transfer edits: {{error}}",
-      "previewResult": "Preview Crop",
-      "backToCrop": "Back to Crop",
-      "syncCrop": "Sync Crop",
-      "syncRatioOnly": "Sync Aspect Ratio Only",
-      "syncFrame": "Sync Crop Frame",
-      "syncSelectMore": "Select more photos to sync cropping",
-      "syncTargetSaveFailed": "The target photo has unsaved changes",
-      "syncFrameOutsideImage": "The crop frame does not fit the valid image area",
-      "syncTargetInUse": "The target photo is open for editing",
-      "syncPartialFailure": "Could not sync {{total}} photo(s). {{error}}",
       "trimTransparent": "Trim",
       "trimTransparentTooltip": "Automatically trim blank edges from rotation or geometry warp",
       "upright": {
@@ -946,6 +948,8 @@
       },
       "title": "Metadata"
     },
+    "openingImage": "Opening image…",
+    "preparingDevelopedPreview": "Preparing editable preview…",
     "presets": {
       "amount": "Amount",
       "dialog": {
@@ -994,6 +998,10 @@
         "tool": "Tool"
       }
     },
+    "previewSaveFailed": "Could not save the preview. Choose a new filename. {{error}}",
+    "rawDecodeFailed": "RAW decoding failed. Editing and RAW export are unavailable.",
+    "rawPreviewOnly": "RAW decoding failed. Only the embedded JPEG is available.",
+    "saveEmbeddedPreview": "Save preview as JPEG",
     "switcher": {
       "tooltips": {
         "adjust": "Adjust",
@@ -1025,6 +1033,10 @@
         "undo": "Undo (Ctrl+Z) or History (Right-click)"
       },
       "vc": "VC"
+    },
+    "whiteBalance": {
+      "pickNeutral": "Choose a neutral midtone with visible detail.",
+      "sampleFailed": "Could not sample white balance: {{error}}"
     }
   },
   "export": {
@@ -1062,6 +1074,7 @@
       "copyrightTitle": "Copyright & Contact",
       "cropTransparentEdges": "The crop includes empty areas. JPEG cannot preserve transparency.",
       "description": "Description",
+      "displayP3": "Display P3",
       "embedProfile": "Embed color profile",
       "export": "Export",
       "exportAsPng": "Use PNG",
@@ -1074,12 +1087,11 @@
       "previewToolbar": "Export preview zoom",
       "previewZoomIn": "Zoom in",
       "previewZoomOut": "Zoom out",
+      "rec2020": "Rec.2020",
       "resample": "Resample",
       "resampleLanczos": "Lanczos 3",
       "restoreExportCrop": "Restore original framing",
       "scale": "Scale",
-      "displayP3": "Display P3",
-      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "Export Image",
       "trimExportEdges": "Trim empty edges",
@@ -2349,7 +2361,7 @@
         "colorNr": "Base Color Noise Reduction",
         "colorNrDesc": "Applies a cross-bilateral filter early in the pipeline to remove chroma noise. Higher value = Stronger NR.",
         "dcpProfile": "DCP Camera Profile",
-        "dcpProfileDesc": "Optional Adobe .dcp profile for dual-illuminant RAW color matrix, HueSatMap, and tone curve.",
+        "dcpProfileDesc": "Optional Adobe .dcp profile for dual-illuminant RAW color matrix, HueSatMap / LookTable, and tone curve.",
         "defaultNonRawTonemapper": "Default Non-RAW Tonemapper",
         "defaultNonRawTonemapperDesc": "The tonemapper to apply to non-RAW images (e.g., JPEG, PNG).",
         "defaultRawTonemapper": "Default RAW Tonemapper",

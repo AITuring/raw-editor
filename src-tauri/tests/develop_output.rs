@@ -140,6 +140,120 @@ fn export_in_space(
 
 #[test]
 #[ignore = "requires a desktop GPU and Tauri event loop"]
+fn oversized_exports_fail_without_replacing_existing_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let input = home.join("oversized.png");
+    // A narrow strip exceeds today's per-axis texture limits without a large allocation.
+    RgbImage::from_pixel(65_537, 8, Rgb([70, 90, 110]))
+        .save(&input)
+        .unwrap();
+    let original = fs::read(&input).unwrap();
+    // TIFF and DNG stream rows, while JPEG XL uses full-image readback.
+    for format in ["dng", "tiff", "jxl"] {
+        let output = home.join(format!("previous.{format}"));
+        fs::write(&output, b"preserve previous export").unwrap();
+        let result = desktop_export(home, &input, &output, json!({"exposure": 1.0}));
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stdout.contains("GPU limit") || stderr.contains("GPU limit"),
+            "{result:?}"
+        );
+        assert_eq!(fs::read(output).unwrap(), b"preserve previous export");
+        assert_eq!(fs::read(&input).unwrap(), original);
+    }
+}
+
+#[test]
+#[ignore = "requires a desktop GPU and Tauri event loop"]
+fn linear_dng_keeps_high_precision_and_matches_developed_tiff() {
+    use exif::Tag;
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let input = home.join("ramp.png");
+    let (w, h) = (4096, 515);
+    image::ImageBuffer::from_fn(w, h, |x, y| {
+        let v = ((x * 65535 + 2047) / 4095) as u16;
+        Rgb([v, 65535 - v, (y * 127) as u16])
+    })
+    .save(&input)
+    .unwrap();
+
+    let mut midtones = Vec::new();
+    for exposure in [0, 1] {
+        let output = home.join("ramp.dng");
+        let tiff = home.join("ramp.tiff");
+        let settings = json!({"exposure":exposure});
+        // A previously selected display gamut must not change the linear DNG primaries.
+        let result = export_in_space(
+            home,
+            &input,
+            &output,
+            settings.clone(),
+            OutputColorSpace::DisplayP3,
+        );
+        assert!(result.status.success(), "{result:?}");
+        let result = desktop_export(home, &input, &tiff, settings);
+        assert!(result.status.success(), "{result:?}");
+        let reference = image::open(tiff).unwrap().into_rgb16();
+        let bytes = fs::read(output).unwrap();
+        let metadata = exif::Reader::new()
+            .read_from_container(&mut std::io::Cursor::new(&bytes))
+            .unwrap();
+        let field = |tag| {
+            metadata
+                .get_field(tag, exif::In::PRIMARY)
+                .unwrap()
+                .value
+                .get_uint(0)
+                .unwrap()
+        };
+        assert!(metadata.little_endian());
+        assert_eq!(field(Tag::PhotometricInterpretation), 34892);
+        assert_eq!(field(Tag::SamplesPerPixel), 3);
+        assert_eq!(field(Tag::BitsPerSample), 16);
+        assert_eq!(field(Tag::Compression), 1);
+        assert_eq!((field(Tag::ImageWidth), field(Tag::ImageLength)), (w, h));
+        assert_eq!(field(Tag::StripByteCounts), w * h * 6);
+        let strip = &bytes[field(Tag::StripOffsets) as usize..];
+        assert_eq!(strip.len(), (w * h * 6) as usize);
+        let sample = |x: u32, y: u32, c: usize| {
+            let index = (y * w + x) as usize * 6 + 2 * c;
+            u16::from_le_bytes([strip[index], strip[index + 1]])
+        };
+        if exposure == 0 {
+            let levels = (0..w)
+                .map(|x| sample(x, 0, 0))
+                .collect::<std::collections::HashSet<_>>();
+            assert!(levels.len() > 4000, "{} distinct levels", levels.len());
+        }
+        midtones.push(sample(1024, 0, 0));
+        for y in [0, 1, 511, 512, 514] {
+            for x in 0..w {
+                for c in 0..3 {
+                    let value = f64::from(reference.get_pixel(x, y)[c]) / 65535.;
+                    let linear = if value <= 0.04045 {
+                        value / 12.92
+                    } else {
+                        ((value + 0.055) / 1.055).powf(2.4)
+                    };
+                    let expected = (linear * 65535.).round() as u16;
+                    let actual = sample(x, y, c);
+                    assert!(
+                        actual.abs_diff(expected) <= 3,
+                        "DNG ({x},{y}) channel {c}: {actual} vs {expected}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(midtones[1] > midtones[0]);
+}
+
+#[test]
+#[ignore = "requires a desktop GPU and Tauri event loop"]
 fn profile_amount_and_range_masks_change_exported_pixels() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();

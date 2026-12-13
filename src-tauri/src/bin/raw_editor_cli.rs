@@ -6,8 +6,8 @@ use image::GenericImageView;
 use mozjpeg_rs::{Encoder, Preset};
 use raw_editor_lib::{
     OutputColorSpace, apply_cpu_default_raw_processing, convert_rgb8_srgb_to_output_space,
-    dcp_profile, develop_raw_image_with_dcp, estimate_as_shot_temperature, is_raw_file,
-    load_image_with_orientation, read_exif_data,
+    dcp_profile, develop_profiled_raw, is_raw_file, load_image_with_orientation,
+    read_exif_data_from_bytes,
 };
 use serde_json::{Value, json};
 use std::env;
@@ -23,8 +23,8 @@ fn print_usage() {
         "Usage:
   raw-editor-cli inspect <image_path>
   raw-editor-cli dcp-info <dcp_path>
-  raw-editor-cli develop <input_path> <output_jpg_path> [--dcp <dcp_path>] [--highlight-compression <f32>] [--quality <u8>] [--max-edge <u32>] [--color-space srgb|display-p3|rec2020]
-  raw-editor-cli batch <input_dir> <output_dir> [--dcp <dcp_path>] [--highlight-compression <f32>] [--quality <u8>] [--max-edge <u32>] [--color-space srgb|display-p3|rec2020] [--recursive]
+  raw-editor-cli develop <input_path> <output_jpg_path> [--dcp <dcp_path>] [--dcp-style calibration|look|full] [--highlight-compression <f32>] [--quality <u8>] [--max-edge <u32>] [--color-space srgb|display-p3|rec2020]
+  raw-editor-cli batch <input_dir> <output_dir> [--dcp <dcp_path>] [--dcp-style calibration|look|full] [--highlight-compression <f32>] [--quality <u8>] [--max-edge <u32>] [--color-space srgb|display-p3|rec2020] [--recursive]
   raw-editor-cli mcp"
     );
 }
@@ -32,12 +32,12 @@ fn print_usage() {
 fn inspect_image_json(path_str: &str) -> Result<Value, String> {
     let bytes = fs::read(path_str).map_err(|e| format!("Failed to read '{path_str}': {e}"))?;
     let is_raw = is_raw_file(path_str);
-    let exif = read_exif_data(path_str, &bytes);
-    let estimated_kelvin = if is_raw {
-        estimate_as_shot_temperature(&bytes)
-    } else {
-        None
-    };
+    // CLI and MCP inspect the source without an application sidecar store.
+    // The byte reader already derives AsShotTemperature for RAW files.
+    let exif = read_exif_data_from_bytes(path_str, &bytes);
+    let estimated_kelvin = exif
+        .get("AsShotTemperature")
+        .and_then(|value| value.parse::<u32>().ok());
 
     Ok(json!({
         "path": path_str,
@@ -55,6 +55,7 @@ fn dcp_info_json(path_str: &str) -> Result<Value, String> {
 
 struct DevelopOptions {
     dcp_path: Option<String>,
+    dcp_style: dcp_profile::DcpStyle,
     highlight_compression: f32,
     quality: u8,
     max_edge: Option<u32>,
@@ -75,12 +76,13 @@ fn develop_one_json(
 
     let mut image = if is_raw_file(input_path) {
         let mut linear = std::panic::catch_unwind(|| {
-            develop_raw_image_with_dcp(
+            develop_profiled_raw(
                 &bytes,
                 false,
                 options.highlight_compression,
                 "auto".to_string(),
                 loaded_dcp.as_ref(),
+                options.dcp_style,
                 None,
             )
         })
@@ -134,6 +136,7 @@ fn develop_one_json(
         "input": input_path,
         "output": output_path,
         "dcp": options.dcp_path,
+        "dcpStyle": options.dcp_style,
         "colorSpace": options.color_space.as_str(),
         "sourceDimensions": [orig_w, orig_h],
         "outputDimensions": [out_w, out_h],
@@ -151,6 +154,7 @@ fn develop_one_json(
 fn parse_develop_flags(args: &[String]) -> Result<(DevelopOptions, bool), String> {
     let mut options = DevelopOptions {
         dcp_path: None,
+        dcp_style: dcp_profile::DcpStyle::Calibration,
         highlight_compression: 2.5,
         quality: 92,
         max_edge: None,
@@ -164,6 +168,13 @@ fn parse_develop_flags(args: &[String]) -> Result<(DevelopOptions, bool), String
             "--dcp" => {
                 i += 1;
                 options.dcp_path = Some(args.get(i).ok_or("Missing value for --dcp")?.clone());
+            }
+            "--dcp-style" => {
+                i += 1;
+                options.dcp_style = serde_json::from_value(json!(
+                    args.get(i).ok_or("Missing value for --dcp-style")?
+                ))
+                .map_err(|e| format!("Invalid --dcp-style: {e}"))?;
             }
             "--highlight-compression" => {
                 i += 1;
@@ -338,7 +349,7 @@ fn handle_mcp_request(req: &Value) -> Option<Value> {
                 },
                 {
                     "name": "inspect_dcp",
-                    "description": "Inspect an Adobe .dcp camera profile's illuminants, matrices, HueSatMap, and tone curve.",
+                    "description": "Inspect an Adobe .dcp camera profile's illuminants, matrices, HueSatMap, LookTable and tone curve.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -356,6 +367,7 @@ fn handle_mcp_request(req: &Value) -> Option<Value> {
                             "inputPath": { "type": "string" },
                             "outputPath": { "type": "string" },
                             "dcpPath": { "type": "string" },
+                            "dcpStyle": { "type": "string", "enum": ["calibration", "look", "full"] },
                             "highlightCompression": { "type": "number" },
                             "quality": { "type": "integer" },
                             "maxEdge": { "type": "integer" },
@@ -390,9 +402,16 @@ fn handle_mcp_request(req: &Value) -> Option<Value> {
                         .get("outputPath")
                         .and_then(Value::as_str)
                         .ok_or_else(|| "Missing required argument 'outputPath'".to_string());
-                    match (input, output) {
-                        (Ok(inp), Ok(outp)) => {
+                    let style = args
+                        .get("dcpStyle")
+                        .cloned()
+                        .map(serde_json::from_value)
+                        .transpose()
+                        .map_err(|e| format!("Invalid dcpStyle: {e}"));
+                    match (input, output, style) {
+                        (Ok(inp), Ok(outp), Ok(style)) => {
                             let options = DevelopOptions {
+                                dcp_style: style.unwrap_or_default(),
                                 dcp_path: args
                                     .get("dcpPath")
                                     .and_then(Value::as_str)
@@ -419,7 +438,7 @@ fn handle_mcp_request(req: &Value) -> Option<Value> {
                             };
                             develop_one_json(inp, outp, &options)
                         }
-                        (Err(e), _) | (_, Err(e)) => Err(e),
+                        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => Err(e),
                     }
                 }
                 other => Err(format!("Unknown MCP tool: {other}")),
@@ -554,6 +573,35 @@ mod mcp_tests {
     use super::*;
 
     #[test]
+    fn cli_and_mcp_inspect_embedded_exif_without_application_storage() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("相机.tif");
+        // Minimal little-endian TIFF directory with Model (ASCII, four bytes).
+        let tiff = b"II\x2a\0\x08\0\0\0\x01\0\x10\x01\x02\0\x04\0\0\0Z 6\0\0\0\0\0";
+        fs::write(&input, tiff).unwrap();
+        let inspected = inspect_image_json(input.to_str().unwrap()).unwrap();
+        assert_eq!(inspected["exif"]["Model"], "Z 6");
+        assert_eq!(inspected["isRaw"], false);
+        assert!(inspected["estimatedAsShotKelvin"].is_null());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+
+        let legacy = dir.path().join("相机.tif.rrexif");
+        let stale = br#"{"Model":"stale"}"#;
+        fs::write(&legacy, stale).unwrap();
+        let response = handle_mcp_request(&json!({
+            "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+            "params": {"name": "inspect_image", "arguments": {"path": input}}
+        }))
+        .unwrap();
+        assert_eq!(response["result"]["isError"], false);
+        let text = response["result"]["content"][0]["text"].as_str().unwrap();
+        assert_eq!(serde_json::from_str::<Value>(text).unwrap(), inspected);
+        assert_eq!(fs::read(input).unwrap(), tiff);
+        assert_eq!(fs::read(legacy).unwrap(), stale);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
     fn mcp_initialize_and_tools_list_return_valid_jsonrpc() {
         let init = handle_mcp_request(&json!({
             "jsonrpc": "2.0",
@@ -573,6 +621,28 @@ mod mcp_tests {
         .expect("tools/list response");
         let tools = list["result"]["tools"].as_array().expect("tools array");
         assert_eq!(tools.len(), 3);
+    }
+
+    #[test]
+    fn cli_and_mcp_validate_dcp_style() {
+        use dcp_profile::DcpStyle;
+        assert_eq!(
+            parse_develop_flags(&[]).unwrap().0.dcp_style,
+            DcpStyle::Calibration
+        );
+        let flags = |arg: &str| parse_develop_flags(&["--dcp-style".to_owned(), arg.to_owned()]);
+        assert_eq!(flags("look").unwrap().0.dcp_style, DcpStyle::Look);
+        assert_eq!(flags("full").unwrap().0.dcp_style, DcpStyle::Full);
+        assert!(flags("invalid").is_err());
+        let response = handle_mcp_request(&json!({"jsonrpc":"2.0", "id":1, "method":"tools/call",
+            "params":{"name":"develop_raw", "arguments":{"inputPath":"no.raw","outputPath":"no.jpg","dcpStyle":"unknown"}}})).unwrap();
+        assert_eq!(response["result"]["isError"], true);
+        assert!(
+            response["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Invalid dcpStyle")
+        );
     }
 
     #[test]

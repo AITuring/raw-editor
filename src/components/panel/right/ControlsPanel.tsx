@@ -53,6 +53,7 @@ const PHOTO_SPECIFIC_EDITS = [
   ...ADJUSTMENT_GROUPS.geometry.flatMap((group) => group.keys),
   'aiPatches',
   'dcpProfilePath',
+  'dcpStyle',
   'lensDistortionParams',
   'masks',
   'rating',
@@ -513,6 +514,25 @@ export default function Controls() {
                       </select>
                     </label>
                   )}
+                  {selectedImage.isRaw &&
+                    (adjustments.processVersion ?? 2) >= 15 &&
+                    (adjustments.dcpProfilePath ?? appSettings?.dcpProfilePath) && (
+                      <label className="develop-profile-strip">
+                        <span>{t('adjustments.basic.dcpRendering')}</span>
+                        <select
+                          className="camera-raw-select ui-native-select"
+                          disabled={!selectedImage.isReady}
+                          onChange={(event) =>
+                            setAdjustments({ dcpStyle: event.target.value as Adjustments['dcpStyle'] })
+                          }
+                          value={adjustments.dcpStyle ?? 'calibration'}
+                        >
+                          <option value="calibration">{t('adjustments.basic.dcpCalibration')}</option>
+                          <option value="look">{t('adjustments.basic.dcpLook')}</option>
+                          <option value="full">{t('adjustments.basic.dcpStyle')}</option>
+                        </select>
+                      </label>
+                    )}
                   {!appSettings?.tonemapperOverrideEnabled && (
                     <label className="develop-profile-strip">
                       <span>{t('adjustments.basic.toneMapper')}</span>

@@ -49,7 +49,12 @@ pub fn is_image_edited(
         return false;
     }
 
-    if is_raw && crate::image_loader::raw_profile_choice(adj).is_some() {
+    if is_raw
+        && (crate::image_loader::raw_profile_choice(adj).is_some()
+            || (super::process_version(adj) >= 15
+                && crate::dcp_profile::DcpStyle::from_edit(&adj["dcpStyle"])
+                    != crate::dcp_profile::DcpStyle::Calibration))
+    {
         return true;
     }
 
@@ -123,12 +128,19 @@ pub fn is_image_edited(
 }
 
 #[test]
-fn legacy_sensor_decode_counts_as_an_edit_even_with_agx_override() {
-    let previous = serde_json::json!({"processVersion":11});
-    assert!(is_image_edited(&previous, true, Some(1)));
-    assert!(!is_image_edited(&previous, false, None));
+fn nondefault_sensor_decode_counts_as_an_edit_even_with_agx_override() {
+    assert!(is_image_edited(
+        &serde_json::json!({"processVersion":19, "dcpStyle":"look"}),
+        true,
+        None
+    ));
+    for version in [17, 18, 20] {
+        let edits = serde_json::json!({"processVersion":version});
+        assert!(is_image_edited(&edits, true, Some(1)));
+        assert!(!is_image_edited(&edits, false, None));
+    }
     assert!(!is_image_edited(
-        &serde_json::json!({"processVersion":12}),
+        &serde_json::json!({"processVersion":19}),
         true,
         Some(1)
     ));

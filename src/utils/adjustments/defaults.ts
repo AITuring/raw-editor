@@ -1,12 +1,12 @@
-import {
-  type ColorCalibration,
-  type ParametricCurveSettings,
-  type ParametricCurve,
-  type Adjustments,
-  type ColorGradingProps,
-  type Curves,
-  type MaskAdjustments,
-  type MaskContainer,
+import type {
+  ColorCalibration,
+  ParametricCurveSettings,
+  ParametricCurve,
+  Adjustments,
+  ColorGradingProps,
+  Curves,
+  MaskAdjustments,
+  MaskContainer,
 } from './types';
 
 const INITIAL_COLOR_GRADING: ColorGradingProps = {
@@ -229,7 +229,9 @@ export const INITIAL_ADJUSTMENTS: Adjustments = {
   whiteBalanceMode: 'asShot',
   toneMapper: 'basic',
   blackAndWhite: false,
-  processVersion: 12,
+  // Keep in sync with the native DEFAULT_PROCESS_VERSION. V20 is opt-in.
+  processVersion: 19,
+  dcpStyle: 'calibration',
   hdrMode: false,
   hdrSdrPreview: false,
   hdrVisualizeRanges: false,

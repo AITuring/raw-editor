@@ -753,7 +753,7 @@ pub async fn estimate_export_sizes(
             &settings,
             None,
             true,
-            crate::image_processing::sensor_version(&js_adjustments),
+            &crate::image_loader::RawDecode::from_edits(is_raw, &js_adjustments),
         )
         .map_err(|e| e.to_string())?;
 

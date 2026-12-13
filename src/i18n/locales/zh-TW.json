@@ -13,6 +13,10 @@
         "vivid": "相機鮮豔"
       },
       "contrast": "對比",
+      "dcpCalibration": "僅校色",
+      "dcpLook": "加入色彩風格",
+      "dcpRendering": "DCP 顯影",
+      "dcpStyle": "完整風格與曲線",
       "evShift": "EV 偏移",
       "exposure": "曝光",
       "highlights": "亮部",
@@ -87,17 +91,25 @@
       "presence": "質感",
       "processVersion": "處理版本",
       "processVersionV1": "版本 1（相容舊版）",
-      "processVersionV2": "版本 2（2026 Bradford / Rec.2020）",
-      "processVersionV12": "版本 12（暗部顆粒與微弱紋理）",
-      "processVersionV11": "版本 11（Bayer 降噪與高感紋理）",
       "processVersionV10": "版本 10（雙光源校色、暖光曝光與高感紋理）",
-      "processVersionV9": "版本 9（高光過渡、高感細節與 Z6 暖光校色）",
-      "processVersionV8": "版本 8（邊緣感知去馬賽克、亮度顆粒與 Z6 校色）",
-      "processVersionV7": "版本 7（多尺度色彩降噪、紋理保護與機型色彩映射）",
-      "processVersionV6": "版本 6（高感光度亮度降噪、暗部與機型色彩）",
-      "processVersionV5": "版本 5（RAW 高光重建、機型曝光與色彩降噪）",
-      "processVersionV4": "版本 4（RAW 基準曝光與影調）",
+      "processVersionV11": "版本 11（Bayer 降噪與高感紋理）",
+      "processVersionV12": "版本 12（暗部顆粒與微弱紋理）",
+      "processVersionV13": "版本 13（非局部降噪與暖光校色）",
+      "processVersionV14": "版本 14（金屬高光與高感光度紋理）",
+      "processVersionV15": "版本 15（DCP 色彩與 RAW 降噪）",
+      "processVersionV16": "版本 16（方向性去馬賽克與高光重建）",
+      "processVersionV17": "版本 17（AI RAW 降噪）",
+      "processVersionV18": "版本 18（自適應降噪與紋理保護）",
+      "processVersionV19": "版本 19（顆粒控制與邊緣保護）",
+      "processVersionV2": "版本 2（2026 Bradford / Rec.2020）",
+      "processVersionV20": "版本 20（高感光度 AI 降噪，實驗）",
       "processVersionV3": "版本 3（RAW 高光平滑過渡）",
+      "processVersionV4": "版本 4（RAW 基準曝光與影調）",
+      "processVersionV5": "版本 5（RAW 高光重建、機型曝光與色彩降噪）",
+      "processVersionV6": "版本 6（高感光度亮度降噪、暗部與機型色彩）",
+      "processVersionV7": "版本 7（多尺度色彩降噪、紋理保護與機型色彩映射）",
+      "processVersionV8": "版本 8（邊緣感知去馬賽克、亮度顆粒與 Z6 校色）",
+      "processVersionV9": "版本 9（高光過渡、高感細節與 Z6 暖光校色）",
       "saturation": "飽和度",
       "tatHint": "按住畫面顏色上下拖曳調節 · 按 Esc 退出",
       "tatToggle": "畫布直接拖曳調節 (HSL)",
@@ -462,10 +474,6 @@
     }
   },
   "editor": {
-    "rawDecodeFailed": "RAW 解碼失敗，無法編輯或匯出原始檔。",
-    "rawPreviewOnly": "RAW 解碼失敗，目前僅顯示內嵌 JPEG，無法匯出原始檔。",
-    "saveEmbeddedPreview": "另存預覽 JPEG",
-    "previewSaveFailed": "預覽儲存失敗，請使用新檔名。{{error}}",
     "adjustments": {
       "actions": {
         "applyPrevious": "套用上一張",
@@ -491,7 +499,9 @@
       },
       "snapshots": {
         "delete": "刪除快照",
+        "loadFailed": "無法載入編輯快照。{{error}}",
         "save": "儲存快照",
+        "saveFailed": "無法儲存編輯快照。{{error}}",
         "title": "編輯快照"
       },
       "title": "調整",
@@ -629,6 +639,7 @@
       "autoStraightenFailed": "自動拉直失敗：{{error}}",
       "autoStraightenNoLines": "未偵測到可靠的水平線或垂直線。",
       "autoStraightenTooltip": "分析畫面線條並自動拉直",
+      "backToCrop": "返回裁剪",
       "constrainDisabledHint": "保留變形產生的空白邊緣",
       "constrainEnabledHint": "自動裁除變形產生的空白邊緣",
       "constrainToImage": "限制於影像",
@@ -680,6 +691,7 @@
           "name": "三角"
         }
       },
+      "preparingPreview": "正在產生裁剪預覽…",
       "presets": {
         "custom": {
           "name": "自定義",
@@ -722,8 +734,18 @@
           "name": "1:1"
         }
       },
+      "previewResult": "預覽裁剪結果",
+      "previewUnavailable": "無法載入裁剪預覽。",
       "resetTooltip": "重置裁剪",
       "rotationHeading": "旋轉",
+      "syncCrop": "同步裁剪",
+      "syncFrame": "同步裁剪框",
+      "syncFrameOutsideImage": "裁剪框超出照片的有效影像區域",
+      "syncPartialFailure": "{{total}} 張照片同步失敗。{{error}}",
+      "syncRatioOnly": "僅同步比例",
+      "syncSelectMore": "選取多張照片後可同步裁剪",
+      "syncTargetInUse": "目標照片正在編輯",
+      "syncTargetSaveFailed": "目標照片還有未儲存的修改",
       "title": "裁剪與變換",
       "tooltips": {
         "compositionOverlay": "裁剪參考線",
@@ -745,16 +767,7 @@
         "transform": "透視和梯形校正",
         "unconstrainAspect": "取消約束寬高比"
       },
-      "previewResult": "預覽裁剪結果",
-      "backToCrop": "返回裁剪",
-      "syncCrop": "同步裁剪",
-      "syncRatioOnly": "僅同步比例",
-      "syncFrame": "同步裁剪框",
-      "syncSelectMore": "選取多張照片後可同步裁剪",
-      "syncTargetSaveFailed": "目標照片還有未儲存的修改",
-      "syncFrameOutsideImage": "裁剪框超出照片的有效影像區域",
-      "syncTargetInUse": "目標照片正在編輯",
-      "syncPartialFailure": "{{total}} 張照片同步失敗。{{error}}",
+      "transferFailed": "無法同步調整。{{error}}",
       "trimTransparent": "裁切黑邊",
       "trimTransparentTooltip": "自動裁切旋轉或幾何透視產生的空白邊緣",
       "upright": {
@@ -933,6 +946,8 @@
       },
       "title": "後設資料"
     },
+    "openingImage": "正在開啟照片…",
+    "preparingDevelopedPreview": "正在產生可編輯的預覽…",
     "presets": {
       "amount": "強度",
       "dialog": {
@@ -981,6 +996,10 @@
         "tool": "工具"
       }
     },
+    "previewSaveFailed": "預覽儲存失敗，請使用新檔名。{{error}}",
+    "rawDecodeFailed": "RAW 解碼失敗，無法編輯或匯出原始檔。",
+    "rawPreviewOnly": "RAW 解碼失敗，目前僅顯示內嵌 JPEG，無法匯出原始檔。",
+    "saveEmbeddedPreview": "另存預覽 JPEG",
     "switcher": {
       "tooltips": {
         "adjust": "調整",
@@ -1012,6 +1031,10 @@
         "undo": "復原（Ctrl+Z）或歷史記錄（右鍵單擊）"
       },
       "vc": "VC"
+    },
+    "whiteBalance": {
+      "pickNeutral": "請選取一處細節清晰的中性灰區域。",
+      "sampleFailed": "無法取樣白平衡。{{error}}"
     }
   },
   "export": {
@@ -1047,9 +1070,12 @@
       "convertTo": "轉換為",
       "copyright": "版權聲明",
       "copyrightTitle": "版權與聯絡資訊",
+      "cropTransparentEdges": "裁剪範圍包含空白區域，JPEG 無法保留透明度。",
       "description": "說明",
+      "displayP3": "Display P3",
       "embedProfile": "嵌入色彩描述檔",
       "export": "匯出",
+      "exportAsPng": "改用 PNG",
       "height": "高度",
       "metadataAll": "全部 EXIF 資訊",
       "metadataCopyright": "僅版權與聯絡資訊",
@@ -1059,13 +1085,15 @@
       "previewToolbar": "匯出預覽縮放",
       "previewZoomIn": "放大",
       "previewZoomOut": "縮小",
+      "rec2020": "Rec.2020",
       "resample": "重新取樣",
       "resampleLanczos": "Lanczos 3",
+      "restoreExportCrop": "還原原始裁剪框",
       "scale": "縮放",
-      "displayP3": "Display P3",
-      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "匯出影像",
+      "trimExportEdges": "裁去空白邊緣",
+      "trimmedExportEdges": "本次匯出已裁去空白邊緣。",
       "width": "寬度"
     },
     "file": {
@@ -1120,6 +1148,7 @@
       "cancelExport": "取消匯出",
       "cancelled": "匯出已取消",
       "cancelling": "正在取消匯出…",
+      "choosingDestination": "請選擇儲存位置…",
       "estimatedAverageSize": "（平均 {{size}}）",
       "estimatedSize": "預計檔案大小：約 {{size}}",
       "estimatedTotalSize": "預計總大小：約 {{size}}",
@@ -2323,7 +2352,7 @@
         "colorNr": "基礎顏色降噪",
         "colorNrDesc": "在管線早期應用交叉雙邊濾波器以去除彩色噪點。值越高 = 降噪越強。",
         "dcpProfile": "DCP 相機設定檔",
-        "dcpProfileDesc": "可選 Adobe .dcp 設定檔，用於雙光源 RAW 色彩矩陣、HueSatMap 與色調曲線。",
+        "dcpProfileDesc": "可選 Adobe .dcp 設定檔，用於雙光源 RAW 色彩矩陣、HueSatMap / LookTable 與色調曲線。",
         "defaultNonRawTonemapper": "預設非 RAW 色調映射",
         "defaultNonRawTonemapperDesc": "應用於非 RAW 影像（如 JPEG、PNG）的色調映射器。",
         "defaultRawTonemapper": "預設 RAW 色調映射",

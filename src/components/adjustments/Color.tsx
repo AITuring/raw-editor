@@ -53,18 +53,17 @@ function getWhiteBalanceSource(image: SelectedImage | null | undefined, revision
 function canEditPhotoWhiteBalance(state: ReturnType<typeof useEditorStore.getState>): boolean {
   return Boolean(
     state.selectedImage?.isReady &&
-      state.selectedImage.isNativeReady !== false &&
-      !state.imageLoadError &&
-      !state.provisionalPreviewSize &&
-      (state.finalPreviewUrl || state.hasRenderedFirstFrame),
+    state.selectedImage.isNativeReady !== false &&
+    !state.imageLoadError &&
+    !state.provisionalPreviewSize &&
+    (state.finalPreviewUrl || state.hasRenderedFirstFrame),
   );
 }
 
 function matchesWhiteBalanceSource(source: string): boolean {
   const editor = useEditorStore.getState();
   return (
-    canEditPhotoWhiteBalance(editor) &&
-    getWhiteBalanceSource(editor.selectedImage, editor.imageLoadRevision) === source
+    canEditPhotoWhiteBalance(editor) && getWhiteBalanceSource(editor.selectedImage, editor.imageLoadRevision) === source
   );
 }
 
@@ -421,7 +420,8 @@ export default function ColorPanel({
   );
   const whiteBalanceMode = (adjustments.whiteBalanceMode ||
     (adjustments.temperature !== 0 || adjustments.tint !== 0 ? 'custom' : 'asShot')) as WhiteBalanceMode;
-  const isCalculatingWhiteBalance = whiteBalanceRequestSource !== null && whiteBalanceRequestSource === whiteBalanceSource;
+  const isCalculatingWhiteBalance =
+    whiteBalanceRequestSource !== null && whiteBalanceRequestSource === whiteBalanceSource;
   const whiteBalanceOptions = useMemo(
     () => [
       {
@@ -498,7 +498,9 @@ export default function ColorPanel({
       };
 
       if (mode === 'auto') {
-        void calculateWhiteBalance(whiteBalanceSource, selectedImage.path).then(showPreview).catch(() => {});
+        void calculateWhiteBalance(whiteBalanceSource, selectedImage.path)
+          .then(showPreview)
+          .catch(() => {});
       } else {
         showPreview(getWhiteBalancePreset(mode, asShotKelvin));
       }
@@ -563,11 +565,7 @@ export default function ColorPanel({
   const tatMode = useEditorStore((state) => state.tatMode);
   const setEditorState = useEditorStore((state) => state.setEditor);
   const activeTatTarget: 'hsl-hue' | 'hsl-saturation' | 'hsl-luminance' =
-    mixerChannel === 'hue'
-      ? 'hsl-hue'
-      : mixerChannel === 'luminance'
-        ? 'hsl-luminance'
-        : 'hsl-saturation';
+    mixerChannel === 'hue' ? 'hsl-hue' : mixerChannel === 'luminance' ? 'hsl-luminance' : 'hsl-saturation';
   const isTatActive = tatMode !== 'off';
   const visibleMixerChannels =
     mixerChannel === 'all' ? (['hue', 'saturation', 'luminance'] as const) : ([mixerChannel] as const);
@@ -823,6 +821,14 @@ export default function ColorPanel({
               }
               value={adjustments.processVersion ?? 2}
             >
+              <option value={20}>{t('adjustments.color.processVersionV20')}</option>
+              <option value={19}>{t('adjustments.color.processVersionV19')}</option>
+              <option value={18}>{t('adjustments.color.processVersionV18')}</option>
+              <option value={17}>{t('adjustments.color.processVersionV17')}</option>
+              <option value={16}>{t('adjustments.color.processVersionV16')}</option>
+              <option value={15}>{t('adjustments.color.processVersionV15')}</option>
+              <option value={14}>{t('adjustments.color.processVersionV14')}</option>
+              <option value={13}>{t('adjustments.color.processVersionV13')}</option>
               <option value={12}>{t('adjustments.color.processVersionV12')}</option>
               <option value={11}>{t('adjustments.color.processVersionV11')}</option>
               <option value={10}>{t('adjustments.color.processVersionV10')}</option>
@@ -838,12 +844,12 @@ export default function ColorPanel({
             </select>
           </label>
           <ColorCalibrationPanel
-          adjustments={adjustments}
-          setAdjustments={setAdjustments}
-          appSettings={appSettings}
-          onDragStateChange={onDragStateChange}
-          variant={variant}
-        />
+            adjustments={adjustments}
+            setAdjustments={setAdjustments}
+            appSettings={appSettings}
+            onDragStateChange={onDragStateChange}
+            variant={variant}
+          />
         </>
       )}
     </div>

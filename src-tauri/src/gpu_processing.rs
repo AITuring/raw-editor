@@ -100,9 +100,6 @@ pub trait GpuInputSource: Sync {
             .enumerate()
             .try_for_each(|(row, output)| self.write_rgba_f16_row(y + row as u32, output))
     }
-    fn materialize_cpu_fallback(&self) -> Option<DynamicImage> {
-        None
-    }
 }
 
 type RgbaRowSink<'a> = dyn FnMut(&[u8]) -> Result<(), String> + 'a;
@@ -145,10 +142,6 @@ impl GpuInputSource for DynamicImage {
     fn write_rgba_f16_row(&self, y: u32, output: &mut [f16]) -> Result<(), String> {
         write_rgba_f16_row(self, y, output, self.width() as usize)
     }
-
-    fn materialize_cpu_fallback(&self) -> Option<DynamicImage> {
-        Some(self.clone())
-    }
 }
 
 impl GpuInputSource for Arc<DynamicImage> {
@@ -161,10 +154,6 @@ impl GpuInputSource for Arc<DynamicImage> {
 
     fn write_rgba_f16_row(&self, y: u32, output: &mut [f16]) -> Result<(), String> {
         write_rgba_f16_row(self.as_ref(), y, output, self.width() as usize)
-    }
-
-    fn materialize_cpu_fallback(&self) -> Option<DynamicImage> {
-        Some(self.as_ref().clone())
     }
 }
 
@@ -189,10 +178,6 @@ impl GpuInputSource for GeometryWarpRows<'_> {
     ) -> Result<(), String> {
         self.write_rgba16f_band(y, rows, row_stride_samples, output)
     }
-
-    fn materialize_cpu_fallback(&self) -> Option<DynamicImage> {
-        Some(self.materialize())
-    }
 }
 
 impl GpuInputSource for CompositeGeometryRows<'_> {
@@ -215,10 +200,6 @@ impl GpuInputSource for CompositeGeometryRows<'_> {
         output: &mut [f16],
     ) -> Result<(), String> {
         self.write_rgba16f_band(y, rows, row_stride_samples, output)
-    }
-
-    fn materialize_cpu_fallback(&self) -> Option<DynamicImage> {
-        Some(self.materialize())
     }
 }
 

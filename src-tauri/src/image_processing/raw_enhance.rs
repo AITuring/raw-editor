@@ -6,7 +6,11 @@ use image::DynamicImage;
 use image::Rgb32FImage;
 use rayon::prelude::*;
 
+mod fringe;
+mod grain;
 mod multiscale;
+mod nonlocal;
+mod spatial;
 mod wavelet;
 
 #[inline(always)]
@@ -96,7 +100,7 @@ fn enhance_buffer(
             let noise = ((iso.max(400) as f32 / 400.0).log2() / 4.0).clamp(0.0, 1.0);
             let strength = (color_nr_inv_sigma * 2.0).min(1.0);
             let sigma = (0.009 + 0.027 * noise) * (0.5 + color_nr_inv_sigma);
-            filter_sensor_chroma(buffer, &ycbcr_buffer, strength, sigma, 1);
+            filter_sensor_chroma(buffer, &ycbcr_buffer, strength, sigma, 1, version >= 14);
             // At high ISO, demosaicing spreads chroma noise over several
             // pixels. Filter this residual on a wider grid, reusing the
             // original luma and the same allocation for the second pass.
@@ -115,9 +119,17 @@ fn enhance_buffer(
                     strength * noise.sqrt(),
                     sigma * 0.8,
                     3,
+                    false,
                 );
                 if version >= 7 {
-                    multiscale::reduce_color_noise(buffer, strength, noise, sigma);
+                    // Widen only the coarse chroma affinity at high ISO.
+                    // Keep the two fine passes and the user's strength intact.
+                    let coarse_sigma = if version >= 13 && iso > 1600 {
+                        sigma * (1. + 0.09 * (noise * 4. - 2.).min(1.))
+                    } else {
+                        sigma
+                    };
+                    multiscale::reduce_color_noise(buffer, strength, noise, coarse_sigma);
                 }
             }
         }
@@ -209,6 +221,15 @@ fn enhance_buffer(
         && let Some(iso) = sensor_iso.filter(|&iso| iso > 400)
     {
         filter_sensor_luma(buffer, &mut ycbcr_buffer, sharpening_amount, iso, version);
+        if version >= 19 && iso > 1600 {
+            spatial::refine(
+                buffer,
+                &mut ycbcr_buffer,
+                iso,
+                sharpening_amount,
+                version >= 20,
+            );
+        }
     } else if sharpening_amount > 0.0 {
         apply_gentle_detail_enhance(
             buffer,
@@ -366,6 +387,15 @@ fn filter_sensor_luma(
     } else {
         0.
     };
+    // V17 already removed a fraction of the variance before interpolation.
+    // The old estimate would classify the remaining weak detail as noise.
+    let variance_scale = if version >= 17 {
+        variance_scale * (1. - 0.24 * grain_weight)
+    } else {
+        variance_scale
+    };
+    // Compensate for the non-local filter only on supported broad slopes.
+    let broad_gain = if version >= 13 { 4.0 } else { 2.7 };
     let fine_gain = 1.45 + 2.65 * variance_scale.min(1.).powi(2);
     let wavelet_weight = ((stops - 1.) * 0.5).clamp(0., 1.);
     src.par_chunks_mut(3 * w).for_each(|row| {
@@ -462,8 +492,20 @@ fn filter_sensor_luma(
                                         sharpening: boost,
                                         grain_weight,
                                         fine_gain,
+                                        adaptive: version >= 14,
+                                        preserve_texture: version >= 17,
                                     },
                                 );
+                        }
+                        if version >= 13
+                            && grain_weight > 0.
+                            && x >= 10
+                            && y >= 10
+                            && x + 10 < w
+                            && y + 10 < h
+                        {
+                            correction += grain_weight
+                                * nonlocal::correction(src, i, 3 * w, noise, ratio, line, boost);
                         }
                         if x >= 6 && y >= 6 && x + 6 < w && y + 6 < h && ratio < 8. {
                             // Four overlapping 5x5 means at 4px distance.
@@ -492,15 +534,43 @@ fn filter_sensor_luma(
                                 // opposite neighbors. A ramp gives a large slope
                                 // but zero broad residual, so it stays unchanged.
                                 let [left, right, up, down] = offsets;
+                                if version >= 18 {
+                                    correction += grain_weight
+                                        * grain::correction(
+                                            src,
+                                            i,
+                                            3 * w,
+                                            grain::Band {
+                                                offsets,
+                                                mean,
+                                                local,
+                                                noise,
+                                                ratio,
+                                                sharpening: boost,
+                                            },
+                                        );
+                                }
                                 let slope = (left - right).powi(2) + (up - down).powi(2);
                                 let support = (slope / (contrast + 0.08 * noise)).min(1.);
                                 let spread = 1. / (1. + ratio * ratio);
+                                if version >= 17 && boost > 0. {
+                                    // Recover the wider band only on a supported slope.
+                                    // Opposite samples agree for an isolated clump,
+                                    // while the broad residual vanishes on a pure ramp.
+                                    let signal = contrast / (contrast + 0.50 * noise);
+                                    let falloff =
+                                        (1. - ratio / 8.) / (1. + contrast / (9. * noise));
+                                    let gain =
+                                        boost.min(0.5) * grain_weight * support * signal * falloff;
+                                    correction += gain * 0.50 * (0.25 * broad);
+                                }
                                 correction += grain_weight
                                     * flat
                                     * spread
                                     * 0.25
                                     * broad
-                                    * (boost.min(0.5) * 2.7 * support - 0.35 * (1. - support));
+                                    * (boost.min(0.5) * broad_gain * support
+                                        - 0.35 * (1. - support));
                             }
                         }
                     }
@@ -521,6 +591,7 @@ fn filter_sensor_chroma(
     strength: f32,
     sigma: f32,
     stride: isize,
+    repair_fringe: bool,
 ) {
     let w = buffer.width() as usize;
     let h = buffer.height() as usize;
@@ -563,6 +634,9 @@ fn filter_sensor_chroma(
                 out[0] += r;
                 out[1] += g;
                 out[2] += b;
+                if repair_fringe {
+                    fringe::repair(out, src, start, w, strength);
+                }
             }
         });
 }

@@ -1,5 +1,6 @@
-use crate::app_settings::get_cached_settings;
+use crate::app_settings::{AppSettings, get_cached_settings};
 use crate::app_state::{AppState, LoadedImage};
+use crate::dcp_profile::DcpStyle;
 use crate::exif_processing;
 use crate::file_management::{parse_virtual_path, read_file_mapped};
 use crate::formats::is_raw_file;
@@ -22,15 +23,21 @@ pub struct LoadImageResult {
     pub is_raw: bool,
     pub dcp_profile_path: Option<String>,
     pub sensor_processing: u32,
+    pub dcp_style: DcpStyle,
+    pub raw_defaults: Option<RawDefaults>,
 }
 
+#[cfg(test)]
+mod dcp_tests;
 mod source_decode;
 
+use source_decode::extract_fast_embedded_preview;
 pub(crate) use source_decode::load_base_image_from_bytes_with_exif_persistence;
 pub(crate) use source_decode::raw_profile_choice;
 #[cfg(test)]
 use source_decode::read_embedded_icc;
-use source_decode::{extract_fast_embedded_preview, settings_with_raw_profile};
+#[cfg(test)]
+use source_decode::settings_with_raw_profile;
 pub use source_decode::{
     load_base_image_from_bytes, load_base_image_from_bytes_without_exif_persistence,
     load_image_with_orientation,
@@ -49,33 +56,118 @@ fn decoded_cache_key(source: &str, raw_profile: Option<&str>) -> String {
     }
 }
 
-fn render_cache_key(source: &str, profile: Option<&str>, sensor: u32) -> String {
-    let mut key = decoded_cache_key(source, profile);
-    if sensor != 0 {
-        key.push_str(&format!("\0\0v{sensor}"));
-    }
-    key
+/// The UI compares this snapshot with acknowledged settings. Explicit
+/// per-photo profiles (including the built-in choice) mask the global DCP.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RawDefaults {
+    dcp_profile_path: Option<String>,
+    raw_highlight_compression: f32,
+    raw_preprocessing_color_nr: f32,
+    raw_preprocessing_sharpening: f32,
+    linear_raw_mode: String,
 }
 
-fn saved_decode(source: &str, sidecar_path: &Path) -> (String, Option<String>, u32) {
-    if !is_raw_file(source) {
-        return (source.to_owned(), None, 0);
+/// All options that change the decoded buffer. The loader, prefetch,
+/// batch export and cache lookup must agree before sharing an image.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct RawDecode {
+    profile: Option<String>,
+    version: u32,
+    style: DcpStyle,
+    defaults: Option<RawDefaults>,
+    profile_revision: Option<(u64, Option<std::time::SystemTime>)>,
+}
+
+impl RawDecode {
+    pub(crate) fn from_edits(is_raw: bool, edits: &Value) -> Self {
+        if !is_raw {
+            return Self::default();
+        }
+        let version = crate::image_processing::sensor_version(edits);
+        Self {
+            profile: raw_profile_choice(edits).map(str::to_owned),
+            version,
+            style: if version >= 15 {
+                DcpStyle::from_edit(&edits["dcpStyle"])
+            } else {
+                DcpStyle::Calibration
+            },
+            ..Self::default()
+        }
     }
-    let edits = exif_processing::load_sidecar(sidecar_path).adjustments;
-    let profile = raw_profile_choice(&edits);
-    let sensor = crate::image_processing::sensor_version(&edits);
-    (
-        render_cache_key(source, profile, sensor),
-        profile.map(str::to_owned),
-        sensor,
-    )
+
+    pub(crate) fn for_cache(is_raw: bool, edits: &Value, settings: &AppSettings) -> Self {
+        let mut decode = Self::from_edits(is_raw, edits);
+        if !is_raw {
+            return decode;
+        }
+        let global = if decode.profile.is_none() {
+            settings.dcp_profile_path.clone()
+        } else {
+            None
+        };
+        decode.profile_revision = decode
+            .profile
+            .as_deref()
+            .or(global.as_deref())
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+            .and_then(|path| fs::metadata(path).ok())
+            .map(|info| (info.len(), info.modified().ok()));
+        decode.defaults = Some(RawDefaults {
+            dcp_profile_path: global,
+            raw_highlight_compression: settings.raw_highlight_compression.unwrap_or(2.5),
+            raw_preprocessing_color_nr: settings.raw_preprocessing_color_nr.unwrap_or(0.5),
+            raw_preprocessing_sharpening: settings.raw_preprocessing_sharpening.unwrap_or(0.35),
+            linear_raw_mode: settings.linear_raw_mode.clone(),
+        });
+        decode
+    }
+
+    fn cache_key(&self, source: &str) -> String {
+        let mut key = decoded_cache_key(source, self.profile.as_deref());
+        if self.version != 0 {
+            key.push_str(&format!("\0\0v{}", self.version));
+        }
+        if let Some(defaults) = &self.defaults {
+            key.push_str(&format!("\0{defaults:?}\0{:?}", self.profile_revision));
+        }
+        match self.style {
+            DcpStyle::Calibration => (),
+            DcpStyle::Look => key.push_str("\0look"),
+            DcpStyle::Full => key.push_str("\0full"),
+        }
+        key
+    }
+}
+
+fn saved_decode(source: &str, sidecar_path: &Path, settings: &AppSettings) -> (String, RawDecode) {
+    let decode = if is_raw_file(source) {
+        RawDecode::for_cache(
+            true,
+            &exif_processing::load_sidecar(sidecar_path).adjustments,
+            settings,
+        )
+    } else {
+        RawDecode::default()
+    };
+    (decode.cache_key(source), decode)
 }
 
 #[tauri::command]
-pub fn is_image_cached(path: String, state: tauri::State<'_, AppState>) -> bool {
+pub fn is_image_cached(
+    path: String,
+    app_handle: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> bool {
     let (source_path, sidecar_path) = parse_virtual_path(&path);
     let source_path_str = source_path.to_string_lossy().to_string();
-    let (cache_key, _, _) = saved_decode(&source_path_str, &sidecar_path);
+    let (cache_key, _) = saved_decode(
+        &source_path_str,
+        &sidecar_path,
+        &get_cached_settings(&app_handle),
+    );
     state
         .decoded_image_cache
         .lock()
@@ -131,21 +223,8 @@ pub async fn load_image(
     let decode_edits = raw_profile_override
         .as_ref()
         .unwrap_or(&metadata.adjustments);
-    let raw_profile = is_raw
-        .then(|| raw_profile_choice(decode_edits))
-        .flatten()
-        .map(str::to_owned);
-    let settings = if raw_profile.is_some() {
-        settings_with_raw_profile(&app_settings, raw_profile.as_deref()).into_owned()
-    } else {
-        app_settings
-    };
-    let sensor_processing = if is_raw {
-        crate::image_processing::sensor_version(decode_edits)
-    } else {
-        0
-    };
-    let cache_key = render_cache_key(&source_path_str, raw_profile.as_deref(), sensor_processing);
+    let decode = RawDecode::for_cache(is_raw, decode_edits, &app_settings);
+    let cache_key = decode.cache_key(&source_path_str);
 
     let path_clone = source_path_str.clone();
 
@@ -161,6 +240,7 @@ pub async fn load_image(
             ));
         }
 
+        let decode = decode.clone();
         let (pristine_img, exif_data_loaded) = tokio::task::spawn_blocking(move || {
             if generation_tracker.load(Ordering::SeqCst) != my_generation {
                 return Err("Load cancelled".to_string());
@@ -177,10 +257,10 @@ pub async fn load_image(
                             &mmap,
                             &path_clone,
                             false,
-                            &settings,
+                            &app_settings,
                             cancel_token.clone(),
                             true,
-                            sensor_processing,
+                            &decode,
                         )
                         .map_err(|e| e.to_string())?;
                         let exif = exif_processing::read_exif_data(&path_clone, &mmap);
@@ -204,10 +284,10 @@ pub async fn load_image(
                             &bytes,
                             &path_clone,
                             false,
-                            &settings,
+                            &app_settings,
                             cancel_token.clone(),
                             true,
-                            sensor_processing,
+                            &decode,
                         )
                         .map_err(|e| e.to_string())?;
                         let exif = exif_processing::read_exif_data(&path_clone, &bytes);
@@ -246,8 +326,7 @@ pub async fn load_image(
         path,
         image: pristine_arc,
         is_raw,
-        raw_profile_choice: raw_profile.clone(),
-        sensor_processing,
+        decode: decode.clone(),
     });
 
     Ok(LoadImageResult {
@@ -256,8 +335,10 @@ pub async fn load_image(
         metadata,
         exif: exif_data,
         is_raw,
-        dcp_profile_path: raw_profile,
-        sensor_processing,
+        dcp_profile_path: decode.profile,
+        sensor_processing: decode.version,
+        dcp_style: decode.style,
+        raw_defaults: decode.defaults,
     })
 }
 
@@ -266,6 +347,7 @@ const FAST_EMBEDDED_PREVIEW_MAX_EDGE: u32 = 1920;
 #[tauri::command]
 pub async fn load_fast_embedded_preview(
     path: String,
+    app_handle: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<tauri::ipc::Response, String> {
     let (source_path, sidecar_path) = parse_virtual_path(&path);
@@ -276,7 +358,11 @@ pub async fn load_fast_embedded_preview(
         return Ok(tauri::ipc::Response::new(Vec::new()));
     }
 
-    let (cache_key, _, _) = saved_decode(&source_path_str, &sidecar_path);
+    let (cache_key, _) = saved_decode(
+        &source_path_str,
+        &sidecar_path,
+        &get_cached_settings(&app_handle),
+    );
     let already_cached = state
         .decoded_image_cache
         .lock()
@@ -409,9 +495,8 @@ pub fn prefetch_neighbor_images(
             }
 
             let app_state = app_handle.state::<AppState>();
-            let (cache_key, raw_profile, sensor_processing) =
-                saved_decode(&source_path_str, &sidecar_path);
-            let image_settings = settings_with_raw_profile(&settings, raw_profile.as_deref());
+            let (cache_key, decode) = saved_decode(&source_path_str, &sidecar_path, &settings);
+
             let already_cached = app_state
                 .decoded_image_cache
                 .lock()
@@ -428,10 +513,10 @@ pub fn prefetch_neighbor_images(
                     &mmap,
                     &source_path_str,
                     false,
-                    &image_settings,
+                    &settings,
                     cancel_token,
                     false,
-                    sensor_processing,
+                    &decode,
                 )
                 .ok()
                 .map(|img| {
@@ -443,10 +528,10 @@ pub fn prefetch_neighbor_images(
                         &bytes,
                         &source_path_str,
                         false,
-                        &image_settings,
+                        &settings,
                         cancel_token,
                         false,
-                        sensor_processing,
+                        &decode,
                     )
                     .ok()
                     .map(|img| {
@@ -482,40 +567,56 @@ mod raw_profile_tests {
     use serde_json::json;
 
     #[test]
+    fn raw_cache_uses_only_effective_defaults_and_detects_restored_profiles() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = temp.path().join("global.dcp");
+        let mut settings = AppSettings::default();
+        let decode =
+            |edits: Value, settings: &AppSettings| RawDecode::for_cache(true, &edits, settings);
+        let inherited = decode(Value::Null, &settings);
+        let builtin = decode(json!({"dcpProfilePath": ""}), &settings);
+        let custom = decode(json!({"dcpProfilePath": "other.dcp"}), &settings);
+        settings.dcp_profile_path = Some(profile.to_string_lossy().into_owned());
+        let missing = decode(Value::Null, &settings);
+        assert_ne!(missing.cache_key("x"), inherited.cache_key("x"));
+        fs::write(profile, b"changed").unwrap();
+        let restored = decode(Value::Null, &settings);
+        assert_ne!(missing, restored);
+        assert_ne!(missing.cache_key("x"), restored.cache_key("x"));
+        assert_eq!(builtin, decode(json!({"dcpProfilePath": ""}), &settings));
+        assert_eq!(
+            custom,
+            decode(json!({"dcpProfilePath": "other.dcp"}), &settings)
+        );
+        settings.raw_preprocessing_color_nr = Some(0.8);
+        assert_ne!(restored, decode(Value::Null, &settings));
+        assert_ne!(builtin, decode(json!({"dcpProfilePath": ""}), &settings));
+        assert_eq!(
+            RawDecode::default(),
+            RawDecode::for_cache(false, &Value::Null, &settings)
+        );
+    }
+
+    #[test]
     fn raw_cache_separates_sensor_and_legacy_decodes() {
+        let mut keys = std::collections::HashSet::new();
         for profile in [None, Some(""), Some("camera.dcp")] {
-            assert_ne!(
-                render_cache_key("sample.NEF", profile, 5),
-                render_cache_key("sample.NEF", profile, 0)
-            );
-            assert_ne!(
-                render_cache_key("sample.NEF", profile, 5),
-                render_cache_key("sample.NEF", profile, 6)
-            );
-            assert_ne!(
-                render_cache_key("sample.NEF", profile, 6),
-                render_cache_key("sample.NEF", profile, 7)
-            );
-            assert_ne!(
-                render_cache_key("sample.NEF", profile, 7),
-                render_cache_key("sample.NEF", profile, 8)
-            );
-            assert_ne!(
-                render_cache_key("sample.NEF", profile, 8),
-                render_cache_key("sample.NEF", profile, 9)
-            );
-            assert_ne!(
-                render_cache_key("sample.NEF", profile, 9),
-                render_cache_key("sample.NEF", profile, 10)
-            );
-            assert_ne!(
-                render_cache_key("sample.NEF", profile, 10),
-                render_cache_key("sample.NEF", profile, 11)
-            );
-            assert_ne!(
-                render_cache_key("sample.NEF", profile, 11),
-                render_cache_key("sample.NEF", profile, 12)
-            );
+            for version in
+                std::iter::once(2).chain(5..=crate::image_processing::MAX_PROCESS_VERSION)
+            {
+                let edits = json!({"processVersion": version, "dcpProfilePath": profile});
+                let decode = RawDecode::from_edits(true, &edits);
+                assert!(keys.insert(decode.cache_key("sample.NEF")));
+                assert_eq!(decode.style, DcpStyle::Calibration);
+                for mode in ["look", "full"] {
+                    let mut styled = edits.clone();
+                    styled["dcpStyle"] = json!(mode);
+                    let other = RawDecode::from_edits(true, &styled);
+                    assert_eq!(decode != other, version >= 15);
+                    assert_eq!(keys.insert(other.cache_key("sample.NEF")), version >= 15);
+                }
+                assert_eq!(RawDecode::from_edits(false, &edits), RawDecode::default());
+            }
         }
     }
 

@@ -168,7 +168,9 @@ pub(super) fn convert_points_to_aligned(frontend_points: Vec<serde_json::Value>)
     aligned_points
 }
 
-pub(crate) const DEFAULT_PROCESS_VERSION: u32 = 12;
+pub(crate) const DEFAULT_PROCESS_VERSION: u32 = 19;
+// New sensor pipelines can be offered explicitly before becoming the default.
+pub(crate) const MAX_PROCESS_VERSION: u32 = 20;
 
 // Keep in sync with normalizeLoadedAdjustments. A missing sidecar is a new
 // render, but unversioned edits predate the versioned RAW baseline.
@@ -183,14 +185,14 @@ pub(crate) fn process_version(adjustments: &serde_json::Value) -> u32 {
     }
     adjustments["processVersion"]
         .as_u64()
-        .filter(|version| (1..=u64::from(DEFAULT_PROCESS_VERSION)).contains(version))
+        .filter(|version| (1..=u64::from(MAX_PROCESS_VERSION)).contains(version))
         .unwrap_or(2) as u32
 }
 
 /// Distinct decoded RAW buffers. Older process versions share one decoder.
 pub(crate) fn sensor_version(adjustments: &serde_json::Value) -> u32 {
     match process_version(adjustments) {
-        v @ 5..=DEFAULT_PROCESS_VERSION => v,
+        v @ 5..=MAX_PROCESS_VERSION => v,
         _ => 0,
     }
 }
@@ -887,28 +889,35 @@ fn new_raw_defaults_and_legacy_adjustments_are_distinct() {
     use serde_json::json;
     for input in [json!(null), json!({}), json!({"showClipping": true})] {
         let global = get_all_adjustments_from_json(&input, true, None).global;
-        assert_eq!(global.process_version, 12);
+        assert_eq!(global.process_version, 19);
         assert_eq!(global.exposure, 0.0);
         assert_eq!(global.tonemapper_mode, 0);
     }
     for (mut input, version) in [
-        (json!(null), 12),
-        (json!({}), 12),
-        (json!({"rating": 3}), 12),
+        (json!(null), DEFAULT_PROCESS_VERSION),
+        (json!({}), DEFAULT_PROCESS_VERSION),
+        (json!({"rating": 3}), DEFAULT_PROCESS_VERSION),
         (json!({"exposure": 0.5}), 2),
         (json!({"processVersion": 3}), 3),
+        (json!({"processVersion": 18}), 18),
+        (json!({"processVersion": 19}), 19),
+        (json!({"processVersion": 20}), 20),
     ] {
         pin_process_version(&mut input);
         input["contrast"] = json!(12);
         assert_eq!(process_version(&input), version);
     }
-    for v in 1..=DEFAULT_PROCESS_VERSION {
-        assert_eq!(process_version(&json!({"processVersion": v})), v);
+    for v in 1..=MAX_PROCESS_VERSION {
+        let input = json!({"processVersion": v});
+        assert_eq!(process_version(&input), v);
+        assert_eq!(sensor_version(&input), if v >= 5 { v } else { 0 });
     }
     for input in [
         json!({"exposure": 0.5}),
         json!({"processVersion": 0}),
-        json!({"processVersion": 13}),
+        json!({"processVersion": MAX_PROCESS_VERSION + 1}),
+        json!({"processVersion": "20"}),
+        json!({"processVersion": 19.5}),
     ] {
         assert_eq!(process_version(&input), 2);
     }

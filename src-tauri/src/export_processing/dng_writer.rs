@@ -10,6 +10,7 @@ use image::GenericImageView;
 use image::GrayImage;
 use image::ImageEncoder;
 use image::codecs::jpeg::JpegEncoder;
+use std::io::Write;
 
 struct IfdEntry {
     tag: u16,
@@ -18,39 +19,29 @@ struct IfdEntry {
     value_bytes: Vec<u8>,
 }
 
-/// Encodes any `DynamicImage` as an uncompressed 16-bit Linear DNG 1.4 file.
+#[inline]
+pub(super) fn append_linear_rgb(bytes: &mut Vec<u8>, rgb: &[f32]) {
+    debug_assert_eq!(rgb.len(), 3);
+    for &c in rgb {
+        let v = (c.clamp(0.0, 1.0) * 65535.0).round() as u16;
+        bytes.extend_from_slice(&v.to_le_bytes());
+    }
+}
+
+/// Already materialized images, e.g. mask exports and in-memory encoders.
 pub(super) fn encode_linear_dng(image: &DynamicImage) -> Result<Vec<u8>, String> {
     let (width, height) = image.dimensions();
-    if width == 0 || height == 0 {
-        return Err("Cannot encode empty image as DNG".to_string());
-    }
-
-    let pixel_count = (width as usize)
-        .checked_mul(height as usize)
-        .ok_or_else(|| "DNG image dimensions overflow".to_string())?;
-    let strip_byte_count = pixel_count
-        .checked_mul(6)
-        .ok_or_else(|| "DNG strip size overflow".to_string())?;
-    let strip_byte_count_u32 = u32::try_from(strip_byte_count)
-        .map_err(|_| "Image exceeds 4GB classic DNG limit".to_string())?;
-
-    // Convert pixels to 16-bit little-endian linear RGB
-    let mut pixel_bytes = Vec::with_capacity(strip_byte_count);
+    let mut bytes = linear_dng_header(width, height)?;
+    bytes.reserve(width as usize * height as usize * 6);
     match image {
         DynamicImage::ImageRgb32F(buf) => {
             for p in buf.pixels() {
-                for c in p.0 {
-                    let v = (c.clamp(0.0, 1.0) * 65535.0).round() as u16;
-                    pixel_bytes.extend_from_slice(&v.to_le_bytes());
-                }
+                append_linear_rgb(&mut bytes, &p.0);
             }
         }
         DynamicImage::ImageRgba32F(buf) => {
             for p in buf.pixels() {
-                for c in &p.0[..3] {
-                    let v = (c.clamp(0.0, 1.0) * 65535.0).round() as u16;
-                    pixel_bytes.extend_from_slice(&v.to_le_bytes());
-                }
+                append_linear_rgb(&mut bytes, &p.0[..3]);
             }
         }
         DynamicImage::ImageRgb16(buf) => {
@@ -58,7 +49,7 @@ pub(super) fn encode_linear_dng(image: &DynamicImage) -> Result<Vec<u8>, String>
                 for c in p.0 {
                     let lin = srgb_to_linear_channel(f32::from(c) / 65535.0);
                     let v = (lin * 65535.0).round() as u16;
-                    pixel_bytes.extend_from_slice(&v.to_le_bytes());
+                    bytes.extend_from_slice(&v.to_le_bytes());
                 }
             }
         }
@@ -68,11 +59,50 @@ pub(super) fn encode_linear_dng(image: &DynamicImage) -> Result<Vec<u8>, String>
                 for c in p.0 {
                     let lin = srgb_to_linear_channel(f32::from(c) / 255.0);
                     let v = (lin * 65535.0).round() as u16;
-                    pixel_bytes.extend_from_slice(&v.to_le_bytes());
+                    bytes.extend_from_slice(&v.to_le_bytes());
                 }
             }
         }
     }
+    Ok(bytes)
+}
+
+/// Write a single uncompressed strip without staging the full RGB16 image.
+pub(super) fn encode_streaming_linear_dng(
+    output: &mut impl Write,
+    width: u32,
+    height: u32,
+    render: impl FnOnce(&mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String>,
+) -> Result<(), String> {
+    let header = linear_dng_header(width, height)?;
+    output
+        .write_all(&header)
+        .map_err(|e| format!("Failed to write DNG header: {e}"))?;
+    let mut rows = 0;
+    render(&mut |row| {
+        if rows >= height || row.len() != width as usize * 6 {
+            return Err(format!("Invalid DNG RGB16 row at index {rows}"));
+        }
+        output
+            .write_all(row)
+            .map_err(|e| format!("Failed to write DNG row {rows}: {e}"))?;
+        rows += 1;
+        Ok(())
+    })?;
+    if rows != height {
+        return Err(format!("Received {rows} of {height} DNG rows"));
+    }
+    Ok(())
+}
+
+fn linear_dng_header(width: u32, height: u32) -> Result<Vec<u8>, String> {
+    if width == 0 || height == 0 {
+        return Err("Cannot encode empty image as DNG".to_string());
+    }
+    let strip_byte_count_u32 = width
+        .checked_mul(height)
+        .and_then(|n| n.checked_mul(6))
+        .ok_or_else(|| "Image exceeds 4GB classic DNG limit".to_string())?;
 
     let make = b"RAW Editor\0";
     let model = b"Linear DNG\0";
@@ -277,6 +307,9 @@ pub(super) fn encode_linear_dng(image: &DynamicImage) -> Result<Vec<u8>, String>
         extra_data.push(0);
     }
     let pixel_offset = extra_base + extra_data.len() as u32;
+    pixel_offset
+        .checked_add(strip_byte_count_u32)
+        .ok_or_else(|| "Image and header exceed 4GB classic DNG limit".to_string())?;
 
     // Patch StripOffsets tag (273)
     for entry in &mut entries {
@@ -285,7 +318,7 @@ pub(super) fn encode_linear_dng(image: &DynamicImage) -> Result<Vec<u8>, String>
         }
     }
 
-    let mut out = Vec::with_capacity(pixel_offset as usize + pixel_bytes.len());
+    let mut out = Vec::with_capacity(pixel_offset as usize);
     // Little-endian TIFF header
     out.extend_from_slice(b"II");
     out.extend_from_slice(&42u16.to_le_bytes());
@@ -308,7 +341,7 @@ pub(super) fn encode_linear_dng(image: &DynamicImage) -> Result<Vec<u8>, String>
     // Next IFD offset = 0
     out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(&extra_data);
-    out.extend_from_slice(&pixel_bytes);
+    debug_assert_eq!(out.len(), pixel_offset as usize);
 
     Ok(out)
 }
@@ -444,6 +477,39 @@ fn gain_map_mpf_index(
 mod tests {
     use super::*;
     use image::RgbImage;
+
+    #[test]
+    fn dng_stream_matches_float_image_and_rejects_invalid_strips() {
+        let pixels = image::Rgba32FImage::from_pixel(3, 2, image::Rgba([0.25, 1.2, -0.5, 0.4]));
+        let encoded = encode_linear_dng(&DynamicImage::ImageRgba32F(pixels)).unwrap();
+        let row = [0, 64, 255, 255, 0, 0].repeat(3);
+        let mut streamed = vec![];
+        encode_streaming_linear_dng(&mut streamed, 3, 2, |send| {
+            send(&row)?;
+            send(&row)
+        })
+        .unwrap();
+        assert_eq!(streamed, encoded);
+        for (w, h) in [(0, 1), (1, 0), (u32::MAX, 1), (u32::MAX / 6, 1)] {
+            let mut output = vec![];
+            assert!(encode_streaming_linear_dng(&mut output, w, h, |_| unreachable!()).is_err());
+            assert!(output.is_empty());
+        }
+        for (count, length) in [(1, 18), (3, 18), (2, 17), (2, 19)] {
+            let result = encode_streaming_linear_dng(&mut vec![], 3, 2, |send| {
+                for _ in 0..count {
+                    send(&vec![0; length])?;
+                }
+                Ok(())
+            });
+            assert!(result.is_err());
+        }
+        let err = encode_streaming_linear_dng(&mut vec![], 3, 2, |send| {
+            send(&row)?;
+            Err("cancelled".to_string())
+        });
+        assert_eq!(err.unwrap_err(), "cancelled");
+    }
 
     #[test]
     fn encodes_valid_linear_dng_header_and_tags() {

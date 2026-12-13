@@ -12,9 +12,9 @@ use crate::file_management::read_file_mapped;
 use crate::formats::is_raw_file;
 use crate::gpu_processing::reclaim_gpu_resources_after_export;
 use crate::hydrate_adjustments;
+use crate::image_loader::RawDecode;
 use crate::image_loader::composite_patches_on_image_cow;
 use crate::image_loader::load_and_composite;
-use crate::image_loader::raw_profile_choice;
 use crate::image_processing::get_or_init_gpu_context;
 use crate::load_settings;
 use image::DynamicImage;
@@ -337,25 +337,14 @@ pub(super) async fn export_images_impl(
                     }
 
                     let active_original_arc = if is_current_edit {
+                        let requested = RawDecode::for_cache(is_raw, &js_adjustments, &settings);
                         state
                             .original_image
                             .lock()
                             .unwrap()
                             .as_ref()
                             .filter(|loaded| {
-                                loaded.path == image_path_str
-                                    && loaded.sensor_processing
-                                        == if is_raw {
-                                            crate::image_processing::sensor_version(&js_adjustments)
-                                        } else {
-                                            0
-                                        }
-                                    && loaded.raw_profile_choice.as_deref()
-                                        == if is_raw {
-                                            raw_profile_choice(&js_adjustments)
-                                        } else {
-                                            None
-                                        }
+                                loaded.path == image_path_str && loaded.decode == requested
                             })
                             .map(|loaded| Arc::clone(&loaded.image))
                     } else {

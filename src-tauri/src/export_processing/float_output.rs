@@ -145,28 +145,40 @@ impl Sharpen {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Clone, Copy)]
+pub(super) enum FloatRowFormat {
+    EncodedRgba(OutputColorSpace, u8),
+    // The edited SDR image is already linear-light sRGB at GPU readback.
+    // DNG stores these three channels directly, little-endian, without alpha.
+    LinearDng,
+}
+
 pub(super) fn transform_float_rows(
     source: (u32, u32),
     target: (u32, u32),
     watermark: Option<&WatermarkSettings>,
     sigma: f32,
-    space: OutputColorSpace,
-    depth: u8,
+    format: FloatRowFormat,
     sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
     render: impl FnOnce(&mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String>,
 ) -> Result<(), String> {
     let (sw, sh) = source;
     let (tw, th) = target;
-    if [sw, sh, tw, th].contains(&0) || !matches!(depth, 8 | 16) {
-        return Err("Invalid float export dimensions or depth".into());
+    if [sw, sh, tw, th].contains(&0) {
+        return Err("Invalid float export dimensions".into());
     }
+    let bytes_per_pixel = match format {
+        FloatRowFormat::EncodedRgba(_, 8) => 4,
+        FloatRowFormat::EncodedRgba(_, 16) => 8,
+        FloatRowFormat::EncodedRgba(..) => return Err("Invalid float export depth".into()),
+        FloatRowFormat::LinearDng => 6,
+    };
     let mark = watermark
         .map(|m| Mark::new(target, m))
         .transpose()?
         .flatten();
     let mut work = Vec::new();
-    let mut bytes = Vec::with_capacity(tw as usize * 4 * usize::from(depth / 8));
+    let mut bytes = Vec::with_capacity(tw as usize * bytes_per_pixel);
     let mut written = 0;
     let mut emit = |row: &[f32]| {
         if row.len() != tw as usize * 4 || written >= th {
@@ -181,13 +193,22 @@ pub(super) fn transform_float_rows(
             row
         };
         bytes.clear();
-        for p in samples.chunks_exact(4) {
-            let [r, g, b] = space.encode_linear_rgb([p[0], p[1], p[2]]);
-            for v in [r, g, b, p[3].clamp(0., 1.)] {
-                if depth == 16 {
-                    bytes.extend_from_slice(&((v * 65535.).round() as u16).to_be_bytes());
-                } else {
-                    bytes.push((v * 255.).round() as u8);
+        match format {
+            FloatRowFormat::LinearDng => {
+                for p in samples.chunks_exact(4) {
+                    super::dng_writer::append_linear_rgb(&mut bytes, &p[..3]);
+                }
+            }
+            FloatRowFormat::EncodedRgba(space, depth) => {
+                for p in samples.chunks_exact(4) {
+                    let [r, g, b] = space.encode_linear_rgb([p[0], p[1], p[2]]);
+                    for v in [r, g, b, p[3].clamp(0., 1.)] {
+                        if depth == 16 {
+                            bytes.extend_from_slice(&((v * 65535.).round() as u16).to_be_bytes());
+                        } else {
+                            bytes.push((v * 255.).round() as u8);
+                        }
+                    }
                 }
             }
         }
@@ -278,8 +299,7 @@ mod tests {
             (1024, 12),
             Some(&mark),
             1.15,
-            OutputColorSpace::Srgb,
-            16,
+            FloatRowFormat::EncodedRgba(OutputColorSpace::Srgb, 16),
             &mut |bytes| {
                 rows.push(
                     bytes
@@ -316,6 +336,37 @@ mod tests {
             assert!(px[3].abs_diff(32768) <= 1);
             last = px[1];
         }
+
+        // The same resize, sharpening and semi-transparent watermark must
+        // reach DNG before the display transfer function and alpha packing.
+        let mut expected = rows.iter();
+        transform_float_rows(
+            (2048, 24),
+            (1024, 12),
+            Some(&mark),
+            1.15,
+            FloatRowFormat::LinearDng,
+            &mut |bytes| {
+                let reference = expected.next().unwrap();
+                assert_eq!(bytes.len(), 1024 * 6);
+                for (px, encoded) in bytes.chunks_exact(6).zip(reference.chunks_exact(4)) {
+                    for (v, c) in px.chunks_exact(2).zip(encoded) {
+                        let linear = srgb_to_linear_channel(f32::from(*c) / 65535.);
+                        let actual = u16::from_le_bytes([v[0], v[1]]);
+                        assert!(actual.abs_diff((linear * 65535.).round() as u16) <= 2);
+                    }
+                }
+                Ok(())
+            },
+            |send| {
+                for _ in 0..24 {
+                    send(bytemuck::cast_slice(&row))?;
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(expected.next().is_none());
     }
 
     #[test]
@@ -326,8 +377,7 @@ mod tests {
             (8, 1),
             None,
             2.2,
-            OutputColorSpace::Srgb,
-            16,
+            FloatRowFormat::EncodedRgba(OutputColorSpace::Srgb, 16),
             &mut |bytes| {
                 for px in bytes.chunks_exact(8) {
                     assert_eq!(&px[..6], &[0, 0, 0, 0, 255, 255]);
@@ -348,8 +398,7 @@ mod tests {
                 (1, 2),
                 None,
                 0.,
-                OutputColorSpace::Srgb,
-                16,
+                FloatRowFormat::EncodedRgba(OutputColorSpace::Srgb, 16),
                 &mut |_| {
                     if fail {
                         Err("cancelled".into())

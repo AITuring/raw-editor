@@ -428,55 +428,6 @@ pub(super) fn process_preview_job(
     }
 }
 
-#[cfg(test)]
-mod transparency_tests {
-    use super::*;
-    use crate::color_management::srgb_v4_profile;
-    use image::{ImageDecoder, Rgba, codecs::jpeg::JpegDecoder};
-    use std::io::Cursor;
-
-    #[test]
-    fn preview_checker_marks_alpha_without_changing_opaque_black() {
-        let mut frame = RgbaImage::new(24, 1);
-        frame.put_pixel(0, 0, Rgba([0, 0, 0, 255]));
-        frame.put_pixel(1, 0, Rgba([153, 0, 88, 128]));
-        let full = composite_preview_alpha(&frame, (0, 0));
-        assert_eq!(full.get_pixel(0, 0).0, [0; 3]);
-        assert_eq!(full.get_pixel(1, 0).0, [94, 17, 62]);
-        assert_eq!(full.get_pixel(2, 0).0, [35; 3]);
-        assert_eq!(full.get_pixel(12, 0).0, [47; 3]);
-        let patch = composite_preview_alpha(&RgbaImage::new(14, 1), (10, 0));
-        assert_eq!(patch.get_pixel(2, 0), full.get_pixel(12, 0));
-    }
-
-    #[test]
-    fn transparent_pixels_are_visible_in_the_decoded_jpeg_preview() {
-        let frame = RgbaImage::from_fn(72, 24, |x, _| {
-            if x >= 48 {
-                Rgba([0, 0, 0, 255])
-            } else {
-                Rgba([0, 0, 0, 0])
-            }
-        });
-        let encoder = srgb_preview_encoder(Preset::BaselineFastest)
-            .quality(94)
-            .subsampling(Subsampling::S444);
-        let jpeg = encode_preview_jpeg(&encoder, &frame, true, (0, 0)).unwrap();
-        let mut decoder = JpegDecoder::new(Cursor::new(jpeg)).unwrap();
-        assert_eq!(
-            decoder.icc_profile().unwrap().as_deref(),
-            Some(srgb_v4_profile())
-        );
-        let decoded = DynamicImage::from_decoder(decoder).unwrap().to_rgb8();
-
-        for (x, expected) in [(4, 35), (16, 47), (64, 0)] {
-            for actual in decoded.get_pixel(x, 4).0 {
-                assert!(actual.abs_diff(expected) <= 2);
-            }
-        }
-    }
-}
-
 pub(super) fn start_analytics_worker(app_handle: tauri::AppHandle) {
     let state = app_handle.state::<AppState>();
     let (tx, rx): (Sender<AnalyticsJob>, Receiver<AnalyticsJob>) = mpsc::channel();
@@ -549,4 +500,53 @@ pub(super) fn start_preview_worker(app_handle: tauri::AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod transparency_tests {
+    use super::*;
+    use crate::color_management::srgb_v4_profile;
+    use image::{ImageDecoder, Rgba, codecs::jpeg::JpegDecoder};
+    use std::io::Cursor;
+
+    #[test]
+    fn preview_checker_marks_alpha_without_changing_opaque_black() {
+        let mut frame = RgbaImage::new(24, 1);
+        frame.put_pixel(0, 0, Rgba([0, 0, 0, 255]));
+        frame.put_pixel(1, 0, Rgba([153, 0, 88, 128]));
+        let full = composite_preview_alpha(&frame, (0, 0));
+        assert_eq!(full.get_pixel(0, 0).0, [0; 3]);
+        assert_eq!(full.get_pixel(1, 0).0, [94, 17, 62]);
+        assert_eq!(full.get_pixel(2, 0).0, [35; 3]);
+        assert_eq!(full.get_pixel(12, 0).0, [47; 3]);
+        let patch = composite_preview_alpha(&RgbaImage::new(14, 1), (10, 0));
+        assert_eq!(patch.get_pixel(2, 0), full.get_pixel(12, 0));
+    }
+
+    #[test]
+    fn transparent_pixels_are_visible_in_the_decoded_jpeg_preview() {
+        let frame = RgbaImage::from_fn(72, 24, |x, _| {
+            if x >= 48 {
+                Rgba([0, 0, 0, 255])
+            } else {
+                Rgba([0, 0, 0, 0])
+            }
+        });
+        let encoder = srgb_preview_encoder(Preset::BaselineFastest)
+            .quality(94)
+            .subsampling(Subsampling::S444);
+        let jpeg = encode_preview_jpeg(&encoder, &frame, true, (0, 0)).unwrap();
+        let mut decoder = JpegDecoder::new(Cursor::new(jpeg)).unwrap();
+        assert_eq!(
+            decoder.icc_profile().unwrap().as_deref(),
+            Some(srgb_v4_profile())
+        );
+        let decoded = DynamicImage::from_decoder(decoder).unwrap().to_rgb8();
+
+        for (x, expected) in [(4, 35), (16, 47), (64, 0)] {
+            for actual in decoded.get_pixel(x, 4).0 {
+                assert!(actual.abs_diff(expected) <= 2);
+            }
+        }
+    }
 }

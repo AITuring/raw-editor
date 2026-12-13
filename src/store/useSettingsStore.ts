@@ -1,11 +1,13 @@
 import { create } from 'zustand';
 import { invoke } from '@tauri-apps/api/core';
 import { platform } from '@tauri-apps/plugin-os';
-import { AppSettings, SupportedTypes, Invokes } from '../components/ui/AppProperties';
+import { AppSettings, SupportedTypes, Invokes, type RawDefaults } from '../components/ui/AppProperties';
 import { DEFAULT_THEME_ID } from '../utils/themes';
 
 interface SettingsState {
   appSettings: AppSettings | null;
+  // Re-decode against settings acknowledged by the native loader, never an optimistic UI value.
+  savedRawDefaults: RawDefaults | null;
   theme: string;
   supportedTypes: SupportedTypes | null;
   osPlatform: string;
@@ -20,6 +22,7 @@ interface SettingsState {
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   appSettings: null,
+  savedRawDefaults: null,
   theme: DEFAULT_THEME_ID,
   supportedTypes: null,
   osPlatform: '',
@@ -32,7 +35,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }
   },
 
-  setAppSettings: (settings) => set({ appSettings: settings }),
+  setAppSettings: (settings) => set({ appSettings: settings, savedRawDefaults: settings }),
 
   setTheme: (theme) => set({ theme }),
 
@@ -53,6 +56,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
     try {
       await invoke(Invokes.SaveSettings, { settings: settingsToSave });
+      set({ savedRawDefaults: newSettings });
     } catch (err) {
       console.error('Failed to save settings:', err);
     }

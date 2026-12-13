@@ -13,6 +13,10 @@
         "vivid": "Camera Vivid"
       },
       "contrast": "Контрастность",
+      "dcpCalibration": "Только калибровка",
+      "dcpLook": "Добавить цветовой стиль",
+      "dcpRendering": "Обработка DCP",
+      "dcpStyle": "Стиль и тоновая кривая",
       "evShift": "Сдвиг экспозиции",
       "exposure": "Экспозиция",
       "highlights": "Света",
@@ -87,17 +91,25 @@
       "presence": "Внешний вид",
       "processVersion": "Версия процесса",
       "processVersionV1": "Версия 1 (Совместимость)",
-      "processVersionV2": "Версия 2 (2026 Bradford / Rec.2020)",
-      "processVersionV12": "Версия 12 (зерно в тенях и слабые текстуры)",
-      "processVersionV11": "Версия 11 (подавление шума Байера и текстура при высоких ISO)",
       "processVersionV10": "Версия 10 (калибровка по двум источникам света, экспозиция при тёплом свете и текстура при высоком ISO)",
-      "processVersionV9": "Версия 9 (переходы в светах, детали на высоких ISO и цвет Z6 при тёплом свете)",
-      "processVersionV8": "Версия 8 (демозаика с учётом границ, яркостное зерно и цвет Z6)",
-      "processVersionV7": "Версия 7 (многоуровневое подавление цветового шума, текстуры и цвет камеры)",
-      "processVersionV6": "Версия 6 (яркостный шум, тени и цвет камеры)",
-      "processVersionV5": "Версия 5 (света RAW, экспозиция камеры и цветовой шум)",
-      "processVersionV4": "Версия 4 (базовая экспозиция и тоновая кривая RAW)",
+      "processVersionV11": "Версия 11 (подавление шума Байера и текстура при высоких ISO)",
+      "processVersionV12": "Версия 12 (зерно в тенях и слабые текстуры)",
+      "processVersionV13": "Версия 13 (нелокальное шумоподавление и коррекция тёплого света)",
+      "processVersionV14": "Версия 14 (блики и текстура при высоком ISO)",
+      "processVersionV15": "Версия 15 (цвет DCP и шумоподавление RAW)",
+      "processVersionV16": "Версия 16 (направленная демозаика и восстановление светов)",
+      "processVersionV17": "Версия 17 (шумоподавление RAW с ИИ)",
+      "processVersionV18": "Версия 18 (адаптивное шумоподавление и сохранение текстур)",
+      "processVersionV19": "Версия 19 (контроль зернистости и сохранение контуров)",
+      "processVersionV2": "Версия 2 (2026 Bradford / Rec.2020)",
+      "processVersionV20": "Версия 20 (шумоподавление с ИИ при высоких ISO, экспериментальная)",
       "processVersionV3": "Версия 3 (плавное сжатие светов RAW)",
+      "processVersionV4": "Версия 4 (базовая экспозиция и тоновая кривая RAW)",
+      "processVersionV5": "Версия 5 (света RAW, экспозиция камеры и цветовой шум)",
+      "processVersionV6": "Версия 6 (яркостный шум, тени и цвет камеры)",
+      "processVersionV7": "Версия 7 (многоуровневое подавление цветового шума, текстуры и цвет камеры)",
+      "processVersionV8": "Версия 8 (демозаика с учётом границ, яркостное зерно и цвет Z6)",
+      "processVersionV9": "Версия 9 (переходы в светах, детали на высоких ISO и цвет Z6 при тёплом свете)",
       "saturation": "Насыщенность",
       "tatHint": "Тяните ↑↓ по цвету · Esc для выхода",
       "tatToggle": "Точечная настройка на холсте (HSL)",
@@ -494,10 +506,6 @@
     }
   },
   "editor": {
-    "rawDecodeFailed": "Не удалось декодировать RAW. Правка и экспорт недоступны.",
-    "rawPreviewOnly": "Не удалось декодировать RAW. Доступен только встроенный JPEG.",
-    "saveEmbeddedPreview": "Сохранить превью JPEG",
-    "previewSaveFailed": "Не удалось сохранить превью. Выберите новое имя. {{error}}",
     "adjustments": {
       "actions": {
         "applyPrevious": "Apply Previous",
@@ -523,7 +531,9 @@
       },
       "snapshots": {
         "delete": "Удалить снимок",
+        "loadFailed": "Не удалось загрузить снимки состояния. {{error}}",
         "save": "Сохранить",
+        "saveFailed": "Не удалось сохранить снимки состояния. {{error}}",
         "title": "Снимки состояния"
       },
       "title": "Настройки",
@@ -671,6 +681,7 @@
       "autoStraightenFailed": "Не удалось автоматически выровнять изображение: {{error}}",
       "autoStraightenNoLines": "Надёжные горизонтальные или вертикальные линии не обнаружены.",
       "autoStraightenTooltip": "Проанализировать линии и автоматически выровнять изображение",
+      "backToCrop": "Вернуться к кадрированию",
       "constrainDisabledHint": "Сохранять пустые края после трансформации",
       "constrainEnabledHint": "Автоматически обрезать пустые края",
       "constrainToImage": "Ограничить изображением",
@@ -722,6 +733,7 @@
           "name": "Треугольники"
         }
       },
+      "preparingPreview": "Подготовка предпросмотра кадрирования…",
       "presets": {
         "custom": {
           "name": "Свой формат",
@@ -764,8 +776,18 @@
           "name": "1:1"
         }
       },
+      "previewResult": "Предпросмотр кадрирования",
+      "previewUnavailable": "Не удалось загрузить предпросмотр кадрирования.",
       "resetTooltip": "Сбросить кадрирование",
       "rotationHeading": "Вращение",
+      "syncCrop": "Синхронизировать кадрирование",
+      "syncFrame": "Синхронизировать рамку кадрирования",
+      "syncFrameOutsideImage": "Рамка кадрирования выходит за пределы допустимой области изображения.",
+      "syncPartialFailure": "Не удалось синхронизировать {{total}} фото. {{error}}",
+      "syncRatioOnly": "Синхронизировать только соотношение сторон",
+      "syncSelectMore": "Выберите ещё несколько фото для синхронизации кадрирования.",
+      "syncTargetInUse": "Целевое фото открыто для редактирования.",
+      "syncTargetSaveFailed": "На целевом фото есть несохранённые изменения.",
       "title": "Обрезка и трансформация",
       "tooltips": {
         "compositionOverlay": "Направляющие кадрирования",
@@ -787,6 +809,7 @@
         "transform": "Коррекция перспективы и искажений",
         "unconstrainAspect": "Снять фиксацию соотношения сторон"
       },
+      "transferFailed": "Не удалось перенести настройки. {{error}}",
       "trimTransparent": "Trim",
       "trimTransparentTooltip": "Automatically trim blank edges from rotation or geometry warp",
       "upright": {
@@ -956,6 +979,8 @@
       },
       "title": "Метаданные"
     },
+    "openingImage": "Открытие изображения…",
+    "preparingDevelopedPreview": "Подготовка предварительного просмотра для редактирования…",
     "presets": {
       "amount": "Интенсивность",
       "dialog": {
@@ -1004,6 +1029,10 @@
         "tool": "Инструмент"
       }
     },
+    "previewSaveFailed": "Не удалось сохранить превью. Выберите новое имя. {{error}}",
+    "rawDecodeFailed": "Не удалось декодировать RAW. Правка и экспорт недоступны.",
+    "rawPreviewOnly": "Не удалось декодировать RAW. Доступен только встроенный JPEG.",
+    "saveEmbeddedPreview": "Сохранить превью JPEG",
     "switcher": {
       "tooltips": {
         "adjust": "Коррекция",
@@ -1035,6 +1064,10 @@
         "undo": "Отменить (Ctrl+Z) или история (правый клик)"
       },
       "vc": "ВК"
+    },
+    "whiteBalance": {
+      "pickNeutral": "Выберите нейтральный серый участок средней яркости с различимыми деталями.",
+      "sampleFailed": "Не удалось взять пробу для баланса белого. {{error}}"
     }
   },
   "export": {
@@ -1072,9 +1105,12 @@
       "convertTo": "Convert to",
       "copyright": "Copyright notice",
       "copyrightTitle": "Copyright and contact information",
+      "cropTransparentEdges": "В кадре есть пустые области. Формат JPEG не поддерживает прозрачность.",
       "description": "Description",
+      "displayP3": "Display P3",
       "embedProfile": "Embed color profile",
       "export": "Export",
+      "exportAsPng": "Использовать PNG",
       "height": "Height",
       "metadataAll": "All EXIF information",
       "metadataCopyright": "Copyright and contact information only",
@@ -1084,13 +1120,15 @@
       "previewToolbar": "Export preview zoom",
       "previewZoomIn": "Zoom in",
       "previewZoomOut": "Zoom out",
+      "rec2020": "Rec.2020",
       "resample": "Resample",
       "resampleLanczos": "Lanczos 3",
+      "restoreExportCrop": "Восстановить исходное кадрирование",
       "scale": "Scale",
-      "displayP3": "Display P3",
-      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "Export Image",
+      "trimExportEdges": "Обрезать пустые края",
+      "trimmedExportEdges": "Пустые края обрезаны для этого экспорта.",
       "width": "Width"
     },
     "file": {
@@ -1145,6 +1183,7 @@
       "cancelExport": "Отменить экспорт",
       "cancelled": "Экспорт отменен",
       "cancelling": "Отмена экспорта…",
+      "choosingDestination": "Выберите место сохранения…",
       "estimatedAverageSize": " (~{{size}} в среднем)",
       "estimatedSize": "Оценочный размер файла: ~{{size}}",
       "estimatedTotalSize": "Оценочный общий размер: ~{{size}}",
@@ -2385,7 +2424,7 @@
         "colorNr": "Базовое шумоподавление цвета",
         "colorNrDesc": "Применяет двусторонний пространственный фильтр на раннем этапе обработки для удаления хроматического шума. Больше значение — сильнее эффект.",
         "dcpProfile": "Профиль камеры DCP",
-        "dcpProfileDesc": "Необязательный профиль Adobe .dcp для цветовой матрицы RAW, HueSatMap и тоновой кривой.",
+        "dcpProfileDesc": "Необязательный профиль Adobe .dcp для цветовой матрицы RAW, HueSatMap / LookTable и тоновой кривой.",
         "defaultNonRawTonemapper": "Тон-маппер для не-RAW",
         "defaultNonRawTonemapperDesc": "Алгоритм тонального компрессора, применяемый по умолчанию к изображениям не в формате RAW (например, JPEG, PNG).",
         "defaultRawTonemapper": "Тон-маппер для RAW",

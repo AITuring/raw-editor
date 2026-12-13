@@ -1,4 +1,5 @@
 use crate::color_management::srgb_to_linear_channel;
+use crate::dcp_profile::{DcpProfile, DcpStyle};
 use crate::image_processing::apply_orientation;
 use anyhow::{Result, anyhow};
 use image::{DynamicImage, ImageBuffer, Rgb};
@@ -27,14 +28,16 @@ pub fn develop_raw_image(
     linear_mode: String,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
 ) -> Result<DynamicImage> {
-    develop_raw_image_with_dcp(
+    develop_for_render(
         file_bytes,
         fast_demosaic,
         highlight_compression,
         linear_mode,
         None,
         cancel_token,
+        0,
     )
+    .map(|(image, _)| image)
 }
 
 pub fn develop_raw_image_with_dcp(
@@ -42,22 +45,100 @@ pub fn develop_raw_image_with_dcp(
     fast_demosaic: bool,
     highlight_compression: f32,
     linear_mode: String,
-    dcp_profile: Option<&crate::dcp_profile::DcpProfile>,
+    dcp_profile: Option<&DcpProfile>,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
 ) -> Result<DynamicImage> {
-    develop_for_render(
+    develop_profiled_raw(
+        file_bytes,
+        fast_demosaic,
+        highlight_compression,
+        linear_mode,
+        dcp_profile,
+        DcpStyle::Calibration,
+        cancel_token,
+    )
+}
+
+/// Linear input for CLI / MCP. Share the desktop sensor processing and
+/// profile stages, independent of the renderer used for display mapping.
+pub fn develop_profiled_raw(
+    file_bytes: &[u8],
+    fast_demosaic: bool,
+    highlight_compression: f32,
+    linear_mode: String,
+    dcp_profile: Option<&DcpProfile>,
+    style: DcpStyle,
+    cancel_token: Option<(Arc<AtomicUsize>, usize)>,
+) -> Result<DynamicImage> {
+    let version = crate::image_processing::DEFAULT_PROCESS_VERSION;
+    let (mut image, sensor) = develop_for_render(
         file_bytes,
         fast_demosaic,
         highlight_compression,
         linear_mode,
         dcp_profile,
         cancel_token,
-        0,
-    )
-    .map(|(image, _)| image)
+        version,
+    )?;
+    if let Some(sensor) = sensor {
+        SensorEnhancement {
+            version: sensor.enhancement_version,
+            iso: sensor.iso,
+            fast: fast_demosaic,
+            color_nr: 0.5,
+            sharpening: 0.35,
+            style,
+        }
+        .apply(&mut image, dcp_profile);
+    }
+    Ok(image)
 }
 
-fn correlated_color_temperature(wb_coeffs: [f32; 4], color_matrix: &[f32]) -> Option<u32> {
+pub(crate) struct SensorEnhancement {
+    pub version: u32,
+    pub iso: u32,
+    pub fast: bool,
+    pub color_nr: f32,
+    pub sharpening: f32,
+    pub style: DcpStyle,
+}
+
+impl SensorEnhancement {
+    pub fn apply(&self, image: &mut DynamicImage, dcp: Option<&DcpProfile>) {
+        let Some(rgb) = image.as_mut_rgb32f() else {
+            return;
+        };
+        if !self.fast
+            && (self.color_nr > 0. || self.sharpening > 0. || (self.version >= 6 && self.iso > 400))
+        {
+            crate::image_processing::enhance_sensor_rgb(
+                rgb,
+                self.color_nr,
+                self.sharpening,
+                self.iso,
+                self.version,
+            );
+        }
+        // Never feed a creative curve into the noise estimator. Fast previews
+        // skip the full filters but use the same profile and look.
+        let Some(profile) = dcp else {
+            return;
+        };
+        let apply = match self.style {
+            DcpStyle::Look if profile.has_look_table_v15() => DcpProfile::apply_look_only_v15,
+            DcpStyle::Full if profile.has_style_v15() => DcpProfile::apply_style_v15,
+            _ => return,
+        };
+        rgb.par_chunks_exact_mut(3).for_each(|p| {
+            p.copy_from_slice(&apply(profile, [p[0], p[1], p[2]]));
+        });
+    }
+}
+
+pub(crate) fn correlated_color_temperature(
+    wb_coeffs: [f32; 4],
+    color_matrix: &[f32],
+) -> Option<u32> {
     if color_matrix.len() < 9
         || wb_coeffs[..3]
             .iter()
@@ -327,7 +408,46 @@ fn apply_dcp_matrix_rgb32f(pixels: &mut [[f32; 3]], matrix: &Matrix3<f32>) {
     });
 }
 
-// Some(iso) marks the V5 camera-space pipeline. ISO 0 means missing metadata.
+// The post-filter must only compensate for neural denoising if it actually
+// ran. A non-Bayer decoder, fast path or rejected model has the V16 noise
+// distribution even when the recipe asks for V17 or above.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SensorOutput {
+    pub iso: u32,
+    pub enhancement_version: u32,
+}
+
+impl SensorOutput {
+    fn new(iso: u32, version: u32, neural_version: Option<u32>) -> Self {
+        Self {
+            iso,
+            // Match the residual correction to the predictor actually used.
+            enhancement_version: version.min(neural_version.unwrap_or(16)),
+        }
+    }
+}
+
+#[test]
+fn v17_preserves_the_classic_rgb_filter_when_the_network_was_skipped() {
+    for version in 5..=16 {
+        assert_eq!(
+            SensorOutput::new(3200, version, None).enhancement_version,
+            version
+        );
+    }
+    for version in 17..=crate::image_processing::MAX_PROCESS_VERSION {
+        assert_eq!(
+            SensorOutput::new(6400, version, None),
+            SensorOutput::new(6400, 16, None)
+        );
+        assert_eq!(
+            SensorOutput::new(6400, version, Some(version)).enhancement_version,
+            version
+        );
+    }
+}
+
+// Some marks the camera-space pipeline. ISO 0 means missing metadata.
 pub(crate) fn develop_for_render(
     file_bytes: &[u8],
     fast_demosaic: bool,
@@ -336,7 +456,7 @@ pub(crate) fn develop_for_render(
     dcp_profile: Option<&crate::dcp_profile::DcpProfile>,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
     sensor_version: u32,
-) -> Result<(DynamicImage, Option<u32>)> {
+) -> Result<(DynamicImage, Option<SensorOutput>)> {
     let check_cancel = || -> Result<()> {
         if let Some((tracker, generation)) = &cancel_token
             && tracker.load(Ordering::SeqCst) != *generation
@@ -385,18 +505,43 @@ pub(crate) fn develop_for_render(
 
     raw_image.wb_coeffs =
         crate::multi_exposure::neutralize_wb_if_multiexposure(raw_image.wb_coeffs, file_bytes);
-    let sensor = (sensor_version >= 5 && !is_linear_format && dcp_profile.is_none())
-        .then(|| sensor::SensorTransform::new(&raw_image, sensor_version))
-        .flatten();
-    let sensor_iso = sensor.as_ref().map(|_| {
-        metadata
-            .exif
-            .iso_speed_ratings
-            .map(u32::from)
-            .filter(|iso| *iso > 0 && *iso < 65535)
-            .or(metadata.exif.iso_speed)
-            .unwrap_or_default()
-    });
+    let iso = metadata
+        .exif
+        .iso_speed_ratings
+        .map(u32::from)
+        .filter(|iso| *iso > 0 && *iso < 65535)
+        .or(metadata.exif.iso_speed)
+        .unwrap_or_default();
+    let estimated_temp_k = raw_image
+        .color_matrix
+        .get(&Illuminant::D65)
+        .or_else(|| raw_image.color_matrix.values().next())
+        .and_then(|cm| correlated_color_temperature(raw_image.wb_coeffs, cm))
+        .map(|k| k as f32)
+        .unwrap_or(5500.0);
+
+    // Select a single calibration before overriding the native white
+    // levels. Both calibration modes share interpolation and recovery.
+    let sensor = if is_linear_format {
+        None
+    } else {
+        sensor::CameraTransform::prepare(
+            &raw_image,
+            sensor_version,
+            iso,
+            dcp_profile,
+            estimated_temp_k,
+        )?
+    };
+    let mut sensor_output = sensor
+        .as_ref()
+        .map(|_| SensorOutput::new(iso, sensor_version, None));
+    // Do not silently substitute the legacy profile curve for V15 calibration
+    // when the sensor cannot provide normalized three-channel camera data.
+    if sensor_version >= 15 && sensor.is_none() && dcp_profile.is_some() {
+        log::warn!("Skipping DCP: incompatible RAW layout, white level or white balance");
+    }
+    let legacy_dcp = dcp_profile.filter(|_| sensor_version < 15 && !is_linear_format);
 
     for level in raw_image.whitelevel.0.iter_mut() {
         *level = u32::MAX;
@@ -419,16 +564,8 @@ pub(crate) fn develop_for_render(
 
     let highlight_clip_thresholds = derive_highlight_clip_thresholds(raw_image.wb_coeffs);
 
-    let estimated_temp_k = raw_image
-        .color_matrix
-        .get(&Illuminant::D65)
-        .or_else(|| raw_image.color_matrix.values().next())
-        .and_then(|cm| correlated_color_temperature(raw_image.wb_coeffs, cm))
-        .map(|k| k as f32)
-        .unwrap_or(5500.0);
-
-    let active_dcp_matrix = dcp_profile
-        .filter(|_| !is_linear_format && apply_calibration)
+    let active_dcp_matrix = legacy_dcp
+        .filter(|_| apply_calibration)
         .and_then(|dcp| dcp.camera_to_linear_srgb_matrix(estimated_temp_k));
 
     if active_dcp_matrix.is_some() || sensor.is_some() {
@@ -443,12 +580,9 @@ pub(crate) fn develop_for_render(
     let mut developed_intermediate =
         if sensor_version >= 8 && !fast_demosaic && sensor.is_some() && bayer::supports(&raw_image)
         {
-            let rgb = bayer::develop(
-                &mut raw_image,
-                rescale_factor,
-                sensor_iso.unwrap_or_default(),
-                sensor_version,
-            )?;
+            let (rgb, neural_version) =
+                bayer::develop(&mut raw_image, rescale_factor, iso, sensor_version)?;
+            sensor_output = Some(SensorOutput::new(iso, sensor_version, neural_version));
             rescale_factor = 1.;
             Intermediate::ThreeColor(rgb)
         } else {
@@ -505,7 +639,7 @@ pub(crate) fn develop_for_render(
             }
 
             if let Some(sensor) = sensor {
-                sensor.apply(&mut pixels.data, clamp_limit);
+                sensor.apply(&mut pixels.data, pixels.width, clamp_limit, fast_demosaic);
             } else {
                 reconstruct_clipped_highlights_rgb32f(
                     &mut pixels.data,
@@ -515,8 +649,7 @@ pub(crate) fn develop_for_render(
                 );
             }
 
-            if let Some(dcp) = dcp_profile
-                && !is_linear_format
+            if let Some(dcp) = legacy_dcp
                 && !fast_demosaic
             {
                 dcp.apply_look_to_rgb32f(&mut pixels.data, estimated_temp_k);
@@ -541,7 +674,7 @@ pub(crate) fn develop_for_render(
 
     let dynamic_image = developed_intermediate_into_dynamic_image(developed_intermediate)?;
 
-    Ok((apply_orientation(dynamic_image, orientation), sensor_iso))
+    Ok((apply_orientation(dynamic_image, orientation), sensor_output))
 }
 
 pub fn get_fast_demosaic_scale_factor(

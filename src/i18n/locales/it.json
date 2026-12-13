@@ -13,6 +13,10 @@
         "vivid": "Camera Vivid"
       },
       "contrast": "Contrasto",
+      "dcpCalibration": "Solo calibrazione",
+      "dcpLook": "Aggiungi stile colore",
+      "dcpRendering": "Resa DCP",
+      "dcpStyle": "Stile e curva tonale",
       "evShift": "Compensazione EV",
       "exposure": "Esposizione",
       "highlights": "Luci",
@@ -87,17 +91,25 @@
       "presence": "Presenza",
       "processVersion": "Versione processo",
       "processVersionV1": "Versione 1 (Legacy)",
-      "processVersionV2": "Versione 2 (2026 Bradford / Rec.2020)",
-      "processVersionV12": "Versione 12 (grana nelle ombre e texture sottili)",
-      "processVersionV11": "Versione 11 (riduzione del rumore Bayer e texture ad alti ISO)",
       "processVersionV10": "Versione 10 (calibrazione con due illuminanti, esposizione in luce calda e texture ad alti ISO)",
-      "processVersionV9": "Versione 9 (alte luci, dettagli ad alti ISO e colori Z6 con luce calda)",
-      "processVersionV8": "Versione 8 (demosaicizzazione adattiva ai bordi, grana di luminanza e colore Z6)",
-      "processVersionV7": "Versione 7 (riduzione del rumore cromatico multiscala, texture e colore fotocamera)",
-      "processVersionV6": "Versione 6 (rumore di luminanza, ombre e colore fotocamera)",
-      "processVersionV5": "Versione 5 (alte luci RAW, esposizione per fotocamera e rumore cromatico)",
-      "processVersionV4": "Versione 4 (esposizione di base e curva tonale RAW)",
+      "processVersionV11": "Versione 11 (riduzione del rumore Bayer e texture ad alti ISO)",
+      "processVersionV12": "Versione 12 (grana nelle ombre e texture sottili)",
+      "processVersionV13": "Versione 13 (riduzione del rumore non locale e luce calda)",
+      "processVersionV14": "Versione 14 (riflessi speculari e texture ad alti ISO)",
+      "processVersionV15": "Versione 15 (colore DCP e riduzione rumore RAW)",
+      "processVersionV16": "Versione 16 (demosaicizzazione direzionale e recupero delle alte luci)",
+      "processVersionV17": "Versione 17 (riduzione rumore RAW con IA)",
+      "processVersionV18": "Versione 18 (riduzione adattiva del rumore e conservazione delle texture)",
+      "processVersionV19": "Versione 19 (controllo della grana e preservazione dei bordi)",
+      "processVersionV2": "Versione 2 (2026 Bradford / Rec.2020)",
+      "processVersionV20": "Versione 20 (riduzione del rumore con IA ad alti ISO, sperimentale)",
       "processVersionV3": "Versione 3 (transizione morbida delle luci RAW)",
+      "processVersionV4": "Versione 4 (esposizione di base e curva tonale RAW)",
+      "processVersionV5": "Versione 5 (alte luci RAW, esposizione per fotocamera e rumore cromatico)",
+      "processVersionV6": "Versione 6 (rumore di luminanza, ombre e colore fotocamera)",
+      "processVersionV7": "Versione 7 (riduzione del rumore cromatico multiscala, texture e colore fotocamera)",
+      "processVersionV8": "Versione 8 (demosaicizzazione adattiva ai bordi, grana di luminanza e colore Z6)",
+      "processVersionV9": "Versione 9 (alte luci, dettagli ad alti ISO e colori Z6 con luce calda)",
       "saturation": "Saturazione",
       "tatHint": "Trascina ↑↓ su un colore · Esc per uscire",
       "tatToggle": "Trascinamento mirato su tela (HSL)",
@@ -478,10 +490,6 @@
     }
   },
   "editor": {
-    "rawDecodeFailed": "Decodifica RAW non riuscita. Modifica ed esportazione non disponibili.",
-    "rawPreviewOnly": "Decodifica RAW non riuscita. È disponibile solo il JPEG incorporato.",
-    "saveEmbeddedPreview": "Salva anteprima JPEG",
-    "previewSaveFailed": "Impossibile salvare l’anteprima. Scegli un altro nome. {{error}}",
     "adjustments": {
       "actions": {
         "applyPrevious": "Apply Previous",
@@ -507,7 +515,9 @@
       },
       "snapshots": {
         "delete": "Elimina istantanea",
+        "loadFailed": "Impossibile caricare le istantanee. {{error}}",
         "save": "Salva",
+        "saveFailed": "Impossibile salvare le istantanee. {{error}}",
         "title": "Istantanee"
       },
       "title": "Regolazioni",
@@ -651,6 +661,7 @@
       "autoStraightenFailed": "Raddrizzamento automatico non riuscito: {{error}}",
       "autoStraightenNoLines": "Non sono state rilevate linee orizzontali o verticali affidabili.",
       "autoStraightenTooltip": "Analizza le linee dell’immagine e raddrizza automaticamente",
+      "backToCrop": "Torna al ritaglio",
       "constrainDisabledHint": "Mantieni i bordi vuoti della trasformazione",
       "constrainEnabledHint": "Ritaglia automaticamente i bordi vuoti",
       "constrainToImage": "Limita all’immagine",
@@ -702,6 +713,7 @@
           "name": "Triangolo"
         }
       },
+      "preparingPreview": "Preparazione dell’anteprima del ritaglio…",
       "presets": {
         "custom": {
           "name": "Personalizzato",
@@ -744,8 +756,18 @@
           "name": "1:1"
         }
       },
+      "previewResult": "Anteprima del ritaglio",
+      "previewUnavailable": "Impossibile caricare l’anteprima del ritaglio.",
       "resetTooltip": "Ripristina ritaglio",
       "rotationHeading": "Rotazione",
+      "syncCrop": "Sincronizza ritaglio",
+      "syncFrame": "Sincronizza riquadro di ritaglio",
+      "syncFrameOutsideImage": "Il riquadro di ritaglio supera i limiti dell’area valida dell’immagine.",
+      "syncPartialFailure": "Foto non sincronizzate ({{total}}). {{error}}",
+      "syncRatioOnly": "Sincronizza solo le proporzioni",
+      "syncSelectMore": "Seleziona altre foto per sincronizzare il ritaglio.",
+      "syncTargetInUse": "La foto di destinazione è aperta per la modifica.",
+      "syncTargetSaveFailed": "La foto di destinazione contiene modifiche non salvate.",
       "title": "Ritaglio e Trasformazione",
       "tooltips": {
         "compositionOverlay": "Guide di ritaglio",
@@ -767,6 +789,7 @@
         "transform": "Correzione prospettiva e distorsione trapezoidale",
         "unconstrainAspect": "Sblocca proporzioni"
       },
+      "transferFailed": "Impossibile trasferire le regolazioni. {{error}}",
       "trimTransparent": "Trim",
       "trimTransparentTooltip": "Automatically trim blank edges from rotation or geometry warp",
       "upright": {
@@ -935,6 +958,8 @@
       },
       "title": "Metadati"
     },
+    "openingImage": "Apertura dell’immagine…",
+    "preparingDevelopedPreview": "Preparazione dell’anteprima modificabile…",
     "presets": {
       "amount": "Quantità",
       "dialog": {
@@ -983,6 +1008,10 @@
         "tool": "Strumento"
       }
     },
+    "previewSaveFailed": "Impossibile salvare l’anteprima. Scegli un altro nome. {{error}}",
+    "rawDecodeFailed": "Decodifica RAW non riuscita. Modifica ed esportazione non disponibili.",
+    "rawPreviewOnly": "Decodifica RAW non riuscita. È disponibile solo il JPEG incorporato.",
+    "saveEmbeddedPreview": "Salva anteprima JPEG",
     "switcher": {
       "tooltips": {
         "adjust": "Regola",
@@ -1014,6 +1043,10 @@
         "undo": "Annulla (Ctrl+Z) o Cronologia (Tasto destro)"
       },
       "vc": "CV"
+    },
+    "whiteBalance": {
+      "pickNeutral": "Scegli un grigio medio neutro con dettagli visibili.",
+      "sampleFailed": "Impossibile campionare il bilanciamento del bianco. {{error}}"
     }
   },
   "export": {
@@ -1050,9 +1083,12 @@
       "convertTo": "Convert to",
       "copyright": "Copyright notice",
       "copyrightTitle": "Copyright and contact information",
+      "cropTransparentEdges": "Il ritaglio include aree vuote. Il formato JPEG non supporta la trasparenza.",
       "description": "Description",
+      "displayP3": "Display P3",
       "embedProfile": "Embed color profile",
       "export": "Export",
+      "exportAsPng": "Usa PNG",
       "height": "Height",
       "metadataAll": "All EXIF information",
       "metadataCopyright": "Copyright and contact information only",
@@ -1062,13 +1098,15 @@
       "previewToolbar": "Export preview zoom",
       "previewZoomIn": "Zoom in",
       "previewZoomOut": "Zoom out",
+      "rec2020": "Rec.2020",
       "resample": "Resample",
       "resampleLanczos": "Lanczos 3",
+      "restoreExportCrop": "Ripristina inquadratura originale",
       "scale": "Scale",
-      "displayP3": "Display P3",
-      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "Export Image",
+      "trimExportEdges": "Rimuovi i bordi vuoti",
+      "trimmedExportEdges": "I bordi vuoti sono stati rimossi per questa esportazione.",
       "width": "Width"
     },
     "file": {
@@ -1123,6 +1161,7 @@
       "cancelExport": "Annulla Esportazione",
       "cancelled": "Esportazione annullata",
       "cancelling": "Annullamento esportazione…",
+      "choosingDestination": "Scegli dove salvare…",
       "estimatedAverageSize": " ({{size}} media)",
       "estimatedSize": "Dimensione file stimata: ~{{size}}",
       "estimatedTotalSize": "Dimensione totale stimata: ~{{size}}",
@@ -2347,7 +2386,7 @@
         "colorNr": "Riduzione Rumore Cromatico di Base",
         "colorNrDesc": "Applica un filtro bilaterale incrociato all'inizio del processo per rimuovere il rumore cromatico. Valore più alto = Riduzione Rumore (NR) più forte.",
         "dcpProfile": "Profilo fotocamera DCP",
-        "dcpProfileDesc": "Profilo Adobe .dcp opzionale per matrice colore RAW, HueSatMap e curva tonale.",
+        "dcpProfileDesc": "Profilo Adobe .dcp opzionale per matrice colore RAW, HueSatMap / LookTable e curva tonale.",
         "defaultNonRawTonemapper": "Tonemapper Predefinito per Non-RAW",
         "defaultNonRawTonemapperDesc": "Il tonemapper da applicare alle immagini non RAW (es. JPEG, PNG).",
         "defaultRawTonemapper": "Tonemapper Predefinito per RAW",

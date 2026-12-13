@@ -13,6 +13,10 @@
         "vivid": "Camera Vivid"
       },
       "contrast": "대비",
+      "dcpCalibration": "색상 보정만",
+      "dcpLook": "색상 스타일 추가",
+      "dcpRendering": "DCP 렌더링",
+      "dcpStyle": "스타일 및 톤 곡선",
       "evShift": "EV 시프트",
       "exposure": "노출",
       "highlights": "하이라이트",
@@ -87,17 +91,25 @@
       "presence": "외관",
       "processVersion": "프로세스 버전",
       "processVersionV1": "버전 1 (레거시)",
-      "processVersionV2": "버전 2 (2026 Bradford / Rec.2020)",
-      "processVersionV12": "버전 12 (암부 입자와 미세 질감)",
-      "processVersionV11": "버전 11 (베이어 노이즈 감소 및 고감도 질감)",
       "processVersionV10": "버전 10 (두 광원 색상 보정, 따뜻한 조명의 노출 및 고감도 질감)",
-      "processVersionV9": "버전 9 (하이라이트 계조, 고감도 디테일 및 따뜻한 조명에서의 Z6 색상 보정)",
-      "processVersionV8": "버전 8 (에지 인식 디모자이킹, 휘도 입자 및 Z6 색상 보정)",
-      "processVersionV7": "버전 7 (다중 스케일 색상 노이즈 감소, 질감 보호 및 기종별 색상 보정)",
-      "processVersionV6": "버전 6 (고감도 휘도 노이즈 감소, 어두운 영역 및 기종별 색상)",
-      "processVersionV5": "버전 5 (RAW 하이라이트 복원, 기종별 노출 및 색상 노이즈 감소)",
-      "processVersionV4": "버전 4 (RAW 기본 노출 및 톤 곡선)",
+      "processVersionV11": "버전 11 (베이어 노이즈 감소 및 고감도 질감)",
+      "processVersionV12": "버전 12 (암부 입자와 미세 질감)",
+      "processVersionV13": "버전 13 (비국소 노이즈 감소 및 난색광 색 보정)",
+      "processVersionV14": "버전 14 (정반사 하이라이트 및 고감도 질감)",
+      "processVersionV15": "버전 15 (DCP 색상 및 RAW 노이즈 감소)",
+      "processVersionV16": "버전 16 (방향성 디모자이킹 및 하이라이트 복원)",
+      "processVersionV17": "버전 17 (AI RAW 노이즈 제거)",
+      "processVersionV18": "버전 18 (적응형 노이즈 제거 및 질감 보존)",
+      "processVersionV19": "버전 19 (입자감 조절 및 가장자리 보호)",
+      "processVersionV2": "버전 2 (2026 Bradford / Rec.2020)",
+      "processVersionV20": "버전 20 (고감도 AI 노이즈 제거, 실험용)",
       "processVersionV3": "버전 3 (RAW 하이라이트 완만하게 압축)",
+      "processVersionV4": "버전 4 (RAW 기본 노출 및 톤 곡선)",
+      "processVersionV5": "버전 5 (RAW 하이라이트 복원, 기종별 노출 및 색상 노이즈 감소)",
+      "processVersionV6": "버전 6 (고감도 휘도 노이즈 감소, 어두운 영역 및 기종별 색상)",
+      "processVersionV7": "버전 7 (다중 스케일 색상 노이즈 감소, 질감 보호 및 기종별 색상 보정)",
+      "processVersionV8": "버전 8 (에지 인식 디모자이킹, 휘도 입자 및 Z6 색상 보정)",
+      "processVersionV9": "버전 9 (하이라이트 계조, 고감도 디테일 및 따뜻한 조명에서의 Z6 색상 보정)",
       "saturation": "채도",
       "tatHint": "색상 위에서 위/아래로 드래그 · Esc로 종료",
       "tatToggle": "캔버스 직접 드래그 조정 (HSL)",
@@ -462,10 +474,6 @@
     }
   },
   "editor": {
-    "rawDecodeFailed": "RAW 디코딩에 실패해 편집하거나 내보낼 수 없습니다.",
-    "rawPreviewOnly": "RAW 디코딩에 실패했습니다. 내장 JPEG만 볼 수 있습니다.",
-    "saveEmbeddedPreview": "미리보기 JPEG 저장",
-    "previewSaveFailed": "미리보기를 저장하지 못했습니다. 새 파일 이름을 선택하세요. {{error}}",
     "adjustments": {
       "actions": {
         "applyPrevious": "Apply Previous",
@@ -491,7 +499,9 @@
       },
       "snapshots": {
         "delete": "스냅샷 삭제",
+        "loadFailed": "스냅샷을 불러올 수 없습니다. {{error}}",
         "save": "저장",
+        "saveFailed": "스냅샷을 저장할 수 없습니다. {{error}}",
         "title": "스냅샷"
       },
       "title": "조정",
@@ -629,6 +639,7 @@
       "autoStraightenFailed": "자동 수평 맞추기 실패: {{error}}",
       "autoStraightenNoLines": "신뢰할 수 있는 수평선 또는 수직선을 감지하지 못했습니다.",
       "autoStraightenTooltip": "이미지의 선을 분석하여 자동으로 수평 맞추기",
+      "backToCrop": "자르기로 돌아가기",
       "constrainDisabledHint": "변형으로 생긴 빈 가장자리를 유지",
       "constrainEnabledHint": "변형으로 생긴 빈 가장자리를 자동으로 자르기",
       "constrainToImage": "이미지로 제한",
@@ -680,6 +691,7 @@
           "name": "삼각형"
         }
       },
+      "preparingPreview": "자르기 미리 보기 준비 중…",
       "presets": {
         "custom": {
           "name": "사용자 지정",
@@ -722,8 +734,18 @@
           "name": "1:1"
         }
       },
+      "previewResult": "자르기 결과 미리 보기",
+      "previewUnavailable": "자르기 미리 보기를 불러올 수 없습니다.",
       "resetTooltip": "자르기 초기화",
       "rotationHeading": "회전",
+      "syncCrop": "자르기 동기화",
+      "syncFrame": "자르기 프레임 동기화",
+      "syncFrameOutsideImage": "자르기 프레임이 이미지의 유효 영역을 벗어납니다.",
+      "syncPartialFailure": "사진 {{total}}장을 동기화하지 못했습니다. {{error}}",
+      "syncRatioOnly": "종횡비만 동기화",
+      "syncSelectMore": "자르기를 동기화하려면 사진을 더 선택하세요.",
+      "syncTargetInUse": "대상 사진을 편집 중입니다.",
+      "syncTargetSaveFailed": "대상 사진에 저장하지 않은 변경 사항이 있습니다.",
       "title": "자르기 및 변형",
       "tooltips": {
         "compositionOverlay": "자르기 안내선",
@@ -745,6 +767,7 @@
         "transform": "원근 및 키스톤 보정",
         "unconstrainAspect": "종횡비 제한 해제"
       },
+      "transferFailed": "조정 내용을 전송할 수 없습니다. {{error}}",
       "trimTransparent": "Trim",
       "trimTransparentTooltip": "Automatically trim blank edges from rotation or geometry warp",
       "upright": {
@@ -912,6 +935,8 @@
       },
       "title": "메타데이터"
     },
+    "openingImage": "이미지 여는 중…",
+    "preparingDevelopedPreview": "편집 가능한 미리 보기 준비 중…",
     "presets": {
       "amount": "양",
       "dialog": {
@@ -960,6 +985,10 @@
         "tool": "도구"
       }
     },
+    "previewSaveFailed": "미리보기를 저장하지 못했습니다. 새 파일 이름을 선택하세요. {{error}}",
+    "rawDecodeFailed": "RAW 디코딩에 실패해 편집하거나 내보낼 수 없습니다.",
+    "rawPreviewOnly": "RAW 디코딩에 실패했습니다. 내장 JPEG만 볼 수 있습니다.",
+    "saveEmbeddedPreview": "미리보기 JPEG 저장",
     "switcher": {
       "tooltips": {
         "adjust": "조정",
@@ -991,6 +1020,10 @@
         "undo": "실행 취소 (Ctrl+Z) 또는 기록 (우클릭)"
       },
       "vc": "VC"
+    },
+    "whiteBalance": {
+      "pickNeutral": "세부 묘사가 보이는 중간 밝기의 중성 회색 영역을 선택하세요.",
+      "sampleFailed": "화이트 밸런스 샘플을 추출할 수 없습니다. {{error}}"
     }
   },
   "export": {
@@ -1026,9 +1059,12 @@
       "convertTo": "Convert to",
       "copyright": "Copyright notice",
       "copyrightTitle": "Copyright and contact information",
+      "cropTransparentEdges": "자르기 영역에 빈 공간이 있습니다. JPEG는 투명도를 지원하지 않습니다.",
       "description": "Description",
+      "displayP3": "Display P3",
       "embedProfile": "Embed color profile",
       "export": "Export",
+      "exportAsPng": "PNG 사용",
       "height": "Height",
       "metadataAll": "All EXIF information",
       "metadataCopyright": "Copyright and contact information only",
@@ -1038,13 +1074,15 @@
       "previewToolbar": "Export preview zoom",
       "previewZoomIn": "Zoom in",
       "previewZoomOut": "Zoom out",
+      "rec2020": "Rec.2020",
       "resample": "Resample",
       "resampleLanczos": "Lanczos 3",
+      "restoreExportCrop": "원래 자르기 프레임 복원",
       "scale": "Scale",
-      "displayP3": "Display P3",
-      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "Export Image",
+      "trimExportEdges": "빈 가장자리 잘라내기",
+      "trimmedExportEdges": "이번 내보내기에서 빈 가장자리를 잘라냈습니다.",
       "width": "Width"
     },
     "file": {
@@ -1099,6 +1137,7 @@
       "cancelExport": "내보내기 취소",
       "cancelled": "내보내기가 취소되었습니다",
       "cancelling": "내보내기 취소 중…",
+      "choosingDestination": "저장 위치 선택…",
       "estimatedAverageSize": " ({{size}} 평균)",
       "estimatedSize": "예상 파일 크기: ~{{size}}",
       "estimatedTotalSize": "예상 총 크기: ~{{size}}",
@@ -2302,7 +2341,7 @@
         "colorNr": "기본 색상 노이즈 감소",
         "colorNrDesc": "파이프라인 초기에 교차 양방향 필터를 적용하여 색차 노이즈를 제거합니다. 값이 높을수록 노이즈 감소가 강해집니다.",
         "dcpProfile": "DCP 카메라 프로필",
-        "dcpProfileDesc": "RAW 이중 광원 색상 행렬, HueSatMap 및 톤 커브용 선택적 Adobe .dcp 프로필.",
+        "dcpProfileDesc": "RAW 이중 광원 색상 행렬, HueSatMap / LookTable 및 톤 커브용 선택적 Adobe .dcp 프로필.",
         "defaultNonRawTonemapper": "기본 비RAW 톤매퍼",
         "defaultNonRawTonemapperDesc": "RAW가 아닌 이미지(예: JPEG, PNG)에 적용할 톤매퍼입니다.",
         "defaultRawTonemapper": "기본 RAW 톤매퍼",

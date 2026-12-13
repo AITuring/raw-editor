@@ -11,28 +11,88 @@ const { outputFiles } = await build({
 const {
   INITIAL_ADJUSTMENTS,
   normalizeLoadedAdjustments: load,
+  matchesRawDefaults,
+  matchesRawRecipe,
   CAMERA_RAW_ADJUSTMENT_SECTIONS,
 } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`);
 
-test('fresh images start at V12 with no user exposure offset', () => {
-  for (const settings of [null, {}, { rating: 3 }, { showClipping: true }, INITIAL_ADJUSTMENTS]) {
+test('fresh images start at V19 with no user exposure offset', () => {
+  for (const settings of [
+    null,
+    {},
+    { rating: 3 },
+    { showClipping: true },
+    { clippingWarnings: {} },
+    INITIAL_ADJUSTMENTS,
+  ]) {
     const loaded = load(settings);
-    assert.equal(loaded.processVersion, 12);
+    assert.equal(loaded.processVersion, 19);
     assert.equal(loaded.exposure, 0);
     assert.equal(loaded.toneMapper, 'basic');
     assert.equal(loaded.cameraProfile, 'standard');
-    assert.equal(load(JSON.parse(JSON.stringify(loaded))).processVersion, 12);
+    assert.equal(load(JSON.parse(JSON.stringify(loaded))).processVersion, 19);
   }
   assert.ok(CAMERA_RAW_ADJUSTMENT_SECTIONS.calibration.includes('processVersion'));
 });
 
 test('saved edits retain their rendering version and exposure after reopening', () => {
-  for (const version of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, undefined, 0, 13, '5']) {
+  const versions = Array.from({ length: 20 }, (_, index) => index + 1);
+  for (const version of [...versions, undefined, null, 0, 19.5, 21, '5', '17', '18', '19', '20']) {
     const input = { processVersion: version, exposure: -0.6 };
     const loaded = load(JSON.parse(JSON.stringify(input)));
-    const expected = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(version) ? version : 2;
+    const expected = versions.includes(version) ? version : 2;
     assert.equal(loaded.processVersion, expected);
     assert.equal(load(loaded).processVersion, expected);
     assert.equal(loaded.exposure, input.exposure);
   }
+});
+
+test('DCP style remains separate from the input calibration and the editor look', () => {
+  assert.equal(load({}).dcpStyle, 'calibration');
+  assert.equal(load({ processVersion: 15, dcpStyle: 'false' }).dcpStyle, 'calibration');
+  for (const processVersion of [15, 16, 17, 18, 19, 20])
+    for (const dcpProfilePath of [null, '', '/profiles/Test.DCP']) {
+      for (const dcpStyle of ['calibration', 'look', 'full']) {
+        const value = load({ processVersion, dcpProfilePath, dcpStyle, cameraProfile: 'portrait' });
+        const saved = load(JSON.parse(JSON.stringify(value)));
+        assert.equal(saved.processVersion, processVersion);
+        assert.equal(saved.dcpProfilePath, dcpProfilePath);
+        assert.equal(saved.dcpStyle, dcpStyle);
+        assert.equal(saved.cameraProfile, 'portrait');
+      }
+    }
+});
+
+test('switching between versions V16 through V20 requires a fresh decode with or without DCP', () => {
+  const versions = [16, 17, 18, 19, 20];
+  for (const path of [null, '', '/profiles/Test.dcp']) {
+    for (const version of versions) {
+      const image = { loadedSensorProcessing: version, loadedDcpProfilePath: path, loadedDcpStyle: 'look' };
+      const settings = load({ processVersion: version, dcpProfilePath: path, dcpStyle: 'look' });
+      for (const processVersion of versions)
+        assert.equal(matchesRawRecipe(image, { ...settings, processVersion }), version === processVersion);
+      assert.equal(matchesRawRecipe(image, { ...settings, dcpStyle: 'full' }), false);
+      assert.equal(matchesRawRecipe(image, { ...settings, dcpProfilePath: '/profiles/Other.dcp' }), false);
+      assert.equal(matchesRawRecipe(image, { ...settings, exposure: 0.8 }), true);
+    }
+  }
+  assert.equal(matchesRawRecipe({}, load({ processVersion: 4 })), true);
+  assert.equal(matchesRawRecipe({}, load({})), false);
+});
+
+test('effective global RAW changes invalidate only the affected decodes', () => {
+  const old = { dcpProfilePath: 'one.dcp' };
+  const next = { dcpProfilePath: 'two.dcp' };
+  assert.equal(matchesRawDefaults(old, next, null), false);
+  assert.equal(matchesRawDefaults(old, {}, undefined), false);
+  assert.equal(matchesRawDefaults(old, next, ''), true);
+  assert.equal(matchesRawDefaults(old, next, 'local.dcp'), true);
+  assert.equal(matchesRawDefaults({}, { rawPreprocessingSharpening: Math.fround(0.35) }, null), true);
+  for (const change of [
+    { rawPreprocessingColorNr: 0 },
+    { rawPreprocessingSharpening: 0 },
+    { rawHighlightCompression: 2 },
+    { linearRawMode: 'gamma' },
+  ])
+    assert.equal(matchesRawDefaults({}, change, 'local.dcp'), false);
 });

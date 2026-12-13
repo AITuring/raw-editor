@@ -415,3 +415,187 @@ fn v12_keeps_legacy_low_iso_color_and_zero_sharpening() {
         assert!(tiny.as_raw().iter().all(|v| v.is_finite()));
     }
 }
+
+#[test]
+fn v13_matches_patches_without_importing_color_or_crossing_the_search_border() {
+    for n in 1..=22 {
+        let mut image = rgb_fixture(n, 23);
+        enhance_sensor_rgb(&mut image, 0., 0.35, 6400, 13);
+        assert!(image.as_raw().iter().all(|v| v.is_finite()));
+    }
+    let mut input = Rgb32FImage::from_fn(48, 48, |x, y| {
+        let v = 0.02 + 0.00015 * ((x * 19 + y * 37) % 15) as f32;
+        image::Rgb([v + 0.006, v, v - 0.003])
+    });
+    let mut old = input.clone();
+    enhance_sensor_rgb(&mut old, 0., 0.35, 1600, 12);
+    let mut low = input.clone();
+    enhance_sensor_rgb(&mut low, 0., 0.35, 1600, 13);
+    assert_eq!(low, old);
+    enhance_sensor_rgb(&mut input, 0., 0.35, 6400, 13);
+    for p in input.pixels() {
+        assert!((p[0] - p[1] - 0.006).abs() < 1e-6 && (p[1] - p[2] - 0.003).abs() < 1e-6);
+    }
+}
+
+// Independent or correlated noise with identical expected variance. The
+// 5x5 moving sum of an independent field has 25 times its variance.
+fn compare_texture(
+    mut seed: u32,
+    level: f32,
+    period: f32,
+    angle: f32,
+    iso: u32,
+    correlated: bool,
+    baseline: u32,
+) -> [(f32, f32); 2] {
+    let mut random = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 8) as f32 / 16777216. - 0.5
+    };
+    let field: Vec<f32> = (0..164 * 164).map(|_| random()).collect();
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let pattern = |x: u32, y: u32| {
+        0.004 * ((x as f32 * cos + y as f32 * sin) * std::f32::consts::TAU / period).sin()
+    };
+    let sigma = ((iso as f32 / 6400.) * (0.000004 + level * 0.00085)).sqrt();
+    let input = Rgb32FImage::from_fn(160, 160, |x, y| {
+        let mut sum = 0.;
+        for dy in 0..5 {
+            for dx in 0..5 {
+                sum += field[((y + dy) * 164 + x + dx) as usize];
+            }
+        }
+        let n = if correlated {
+            0.6 * random() + 0.16 * sum
+        } else {
+            random()
+        };
+        image::Rgb([level + pattern(x, y) + n * sigma * 12f32.sqrt(); 3])
+    });
+    let measure = |version| {
+        let mut image = input.clone();
+        enhance_sensor_rgb(&mut image, 0., 0.35, iso, version);
+        let (mut error, mut projection, mut power) = (0., 0., 0.);
+        for y in 8..152 {
+            for x in 8..152 {
+                let v = image.get_pixel(x, y)[1] - level;
+                let clean = pattern(x, y);
+                error += (v - clean).powi(2);
+                projection += clean * v;
+                power += clean * clean;
+            }
+        }
+        ((error / 20736_f32).sqrt(), projection / power)
+    };
+    [measure(baseline), measure(baseline + 1)]
+}
+
+#[test]
+fn v13_noise_reduction_keeps_weak_directional_texture() {
+    for correlated in [false, true] {
+        let [old, new] = compare_texture(7799, 0.06, 9., 45., 6400, correlated, 12);
+        assert!(new.0 < old.0, "{correlated} {old:?} {new:?}");
+        assert!((0.9..1.1).contains(&(new.1 / old.1)));
+    }
+}
+
+#[test]
+#[ignore = "full V13 texture sweep, use --ignored --nocapture"]
+fn v13_texture_sweep() {
+    texture_sweep(12);
+}
+
+#[test]
+#[ignore = "full V14 texture sweep, use --ignored --nocapture"]
+fn v14_texture_sweep() {
+    texture_sweep(13);
+}
+
+fn texture_sweep(baseline: u32) {
+    for (seed, levels, periods, angles) in [
+        (7799, [0.016, 0.06], [5., 9., 15.], [0., 22.5, 45., 90.]),
+        (32531, [0.021, 0.075], [6., 11., 17.], [12., 35., 63., 125.]),
+    ] {
+        for correlated in [false, true] {
+            let mut errors = Vec::new();
+            for iso in [2000, 3200, 6400] {
+                for level in levels {
+                    for period in periods {
+                        for angle in angles {
+                            let [old, new] = compare_texture(
+                                seed, level, period, angle, iso, correlated, baseline,
+                            );
+                            assert!((0.9..1.1).contains(&(new.1 / old.1)));
+                            errors.push([old.0, new.0]);
+                        }
+                    }
+                }
+            }
+            let count = errors.iter().filter(|pair| pair[1] < pair[0]).count();
+            let median = [0, 1].map(|index| {
+                errors.sort_unstable_by(|a, b| a[index].total_cmp(&b[index]));
+                0.5 * (errors[35][index] + errors[36][index])
+            });
+            println!("seed={seed} correlated={correlated} improved={count}/72 RMSE={median:?}");
+            assert!(median[1] < median[0] && count >= 65);
+        }
+    }
+}
+
+#[test]
+fn v14_recovers_a_narrow_fringe_without_desaturating_a_purple_surface() {
+    let render = |version, amount, wide, bright| {
+        let mut img = Rgb32FImage::from_fn(17, 17, |x, _| {
+            image::Rgb(if x < 8 {
+                [bright; 3]
+            } else if x == 8 || wide {
+                [0.22, 0.045, 0.18]
+            } else {
+                [0.08, 0.065, 0.052]
+            })
+        });
+        enhance_sensor_rgb(&mut img, amount, 0., 200, version);
+        img
+    };
+    let narrow = render(14, 0.5, false, 1.);
+    let old = render(13, 0.5, false, 1.);
+    let a = old.get_pixel(8, 8);
+    let b = narrow.get_pixel(8, 8);
+    let luma = |p: &image::Rgb<f32>| rgb_to_yc_only(p[0], p[1], p[2]).0;
+    assert!(a[2] - a[1] > 0.1 && b[0] > b[1] && b[2] < b[1]);
+    assert!((luma(a) - luma(b)).abs() < 1e-6);
+    for (amount, wide, bright) in [(0., false, 1.), (0.5, true, 1.), (0.5, false, 0.18)] {
+        assert_eq!(
+            render(14, amount, wide, bright),
+            render(13, amount, wide, bright)
+        );
+    }
+}
+
+#[test]
+fn v14_stays_in_bounds_and_leaves_low_iso_texture_alone() {
+    for n in 1..=22 {
+        let mut small = Rgb32FImage::from_fn(n, 23, |x, y| {
+            image::Rgb(if (x + y) % 2 == 0 {
+                [0.25, 0.05, 0.2]
+            } else {
+                [1.; 3]
+            })
+        });
+        enhance_sensor_rgb(&mut small, 0.5, 0.35, 6400, 14);
+        assert!(small.as_raw().iter().all(|x| x.is_finite()));
+    }
+    let mut old = rgb_fixture(32, 32);
+    let mut new = old.clone();
+    enhance_sensor_rgb(&mut old, 0., 0.35, 1600, 13);
+    enhance_sensor_rgb(&mut new, 0., 0.35, 1600, 14);
+    assert_eq!(old, new);
+    for correlated in [true, false] {
+        let [a, b] = compare_texture(7799, 0.06, 9., 45., 6400, correlated, 13);
+        assert!(
+            b.0 < a.0 && (0.9..1.1).contains(&(b.1 / a.1)),
+            "{a:?} {b:?}"
+        );
+    }
+}

@@ -23,8 +23,8 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicUsize;
 
+use super::RawDecode;
 use super::load_base_image_from_bytes_with_exif_persistence;
-use super::source_decode::{raw_profile_choice, settings_with_raw_profile};
 use crate::formats::is_raw_file;
 
 #[derive(Deserialize)]
@@ -77,18 +77,14 @@ pub(super) fn load_and_composite_with_exif_persistence(
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
     persist_exif: bool,
 ) -> Result<DynamicImage> {
-    let profile = is_raw_file(path)
-        .then(|| raw_profile_choice(adjustments))
-        .flatten();
-    let settings = settings_with_raw_profile(settings, profile);
     let base_image = load_base_image_from_bytes_with_exif_persistence(
         base_image,
         path,
         use_fast_raw_dev,
-        &settings,
+        settings,
         cancel_token,
         persist_exif,
-        crate::image_processing::sensor_version(adjustments),
+        &RawDecode::from_edits(is_raw_file(path), adjustments),
     )?;
     match composite_patches_on_image_cow(&base_image, adjustments)? {
         Cow::Borrowed(_) => Ok(base_image),

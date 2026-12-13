@@ -13,7 +13,9 @@ use rayon::prelude::*;
 use serde_json::Value;
 use std::mem::size_of;
 
-use super::{Crop, GeometryParams, GeometryWarpContext, apply_coarse_rotation, apply_flip};
+use super::{Crop, GeometryParams, GeometryWarpContext};
+#[cfg(test)]
+use super::{apply_coarse_rotation, apply_flip};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct GeometryCropRect {
@@ -66,6 +68,7 @@ impl GeometryOrthogonalTransform {
         matches!(self.orientation_steps, 1 | 3)
     }
 
+    #[cfg(test)]
     pub(super) fn is_identity(self) -> bool {
         self.orientation_steps == 0 && !self.flip_horizontal && !self.flip_vertical
     }
@@ -437,6 +440,7 @@ impl<'a> GeometryWarpRows<'a> {
             .saturating_mul(size_of::<f16>())
     }
 
+    #[cfg(test)]
     pub fn materialize(&self) -> DynamicImage {
         if !self.transform.is_identity() {
             let row_samples = self.context.width as usize * 4;

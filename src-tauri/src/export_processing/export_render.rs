@@ -39,6 +39,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use super::float_output::FloatRowFormat;
 #[cfg(not(target_os = "android"))]
 use super::preserve_existing_export_permissions;
 use super::streaming_encoders::encode_streaming_jpeg_with_icc;
@@ -278,8 +279,7 @@ fn render_gain_map(
     process_and_stream_rgba_rows(
         context,
         state,
-        prepared.source.gpu_input(),
-        prepared.unique_hash,
+        (prepared.source.gpu_input(), prepared.unique_hash),
         RenderRequest {
             adjustments,
             mask_layers: MaskLayerProvider::OnDemandTiled(&on_demand_masks),
@@ -374,8 +374,7 @@ where
             };
             encode_streaming_tiff(
                 output,
-                width,
-                height,
+                (width, height),
                 bit_depth,
                 alpha,
                 icc_profile,
@@ -420,8 +419,10 @@ pub(super) fn process_and_save_streaming_export(
         .unwrap_or((source_width, source_height));
     let is_tiff_output = matches!(output_format.to_ascii_lowercase().as_str(), "tif" | "tiff");
     let is_webp_output = output_format.eq_ignore_ascii_case("webp");
+    let is_dng_output = output_format.eq_ignore_ascii_case("dng");
     let target_space = export_settings.output_color_space(output_format);
-    let export_exif = if is_tiff_output || is_webp_output {
+    // Linear DNG carries its own D65 matrix and metadata in the primary IFD.
+    let export_exif = if is_tiff_output || is_webp_output || is_dng_output {
         None
     } else {
         exif_processing::export_metadata_tiff_payload(
@@ -458,16 +459,18 @@ pub(super) fn process_and_save_streaming_export(
     let lut = prepared.lut.clone();
     let unique_hash = prepared.unique_hash;
     let output_may_have_alpha = prepared.output_may_have_alpha;
-    let icc_profile =
-        if export_settings.embed_color_profile || target_space != OutputColorSpace::Srgb {
-            Some(target_space.icc_profile()?)
-        } else {
-            None
-        };
+    let icc_profile = if !is_dng_output
+        && (export_settings.embed_color_profile || target_space != OutputColorSpace::Srgb)
+    {
+        Some(target_space.icc_profile()?)
+    } else {
+        None
+    };
     let stream_gpu_rows = |encoder_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
         let depth = super::effective_export_bit_depth(output_format, export_settings.bit_depth);
         let sigma = super::watermark::sharpen_sigma(export_settings);
-        let float_export = depth == 16 || target_space != OutputColorSpace::Srgb || sigma > 0.0;
+        let float_export =
+            is_dng_output || depth == 16 || target_space != OutputColorSpace::Srgb || sigma > 0.0;
         let render = |transform_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
             let mut checked_sink = |row: &[u8]| -> Result<(), String> {
                 ensure_export_not_cancelled(cancellation_token)?;
@@ -476,8 +479,7 @@ pub(super) fn process_and_save_streaming_export(
             let rendered_dimensions = process_and_stream_rgba_rows(
                 context,
                 state,
-                source.gpu_input(),
-                unique_hash,
+                (source.gpu_input(), unique_hash),
                 RenderRequest {
                     adjustments,
                     mask_layers: MaskLayerProvider::OnDemandTiled(&on_demand_masks),
@@ -506,8 +508,11 @@ pub(super) fn process_and_save_streaming_export(
                 (target_width, target_height),
                 export_settings.watermark.as_ref(),
                 sigma,
-                target_space,
-                depth,
+                if is_dng_output {
+                    FloatRowFormat::LinearDng
+                } else {
+                    FloatRowFormat::EncodedRgba(target_space, depth)
+                },
                 &mut checked_sink,
                 render,
             )
@@ -523,7 +528,14 @@ pub(super) fn process_and_save_streaming_export(
             )
         }
     };
-    if is_webp_output {
+    if is_dng_output {
+        super::dng_writer::encode_streaming_linear_dng(
+            temporary.as_file_mut(),
+            target_width,
+            target_height,
+            stream_gpu_rows,
+        )?;
+    } else if is_webp_output {
         encode_streaming_webp(
             temporary.as_file_mut(),
             output_path,

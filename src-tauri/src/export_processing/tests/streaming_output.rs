@@ -262,6 +262,15 @@ fn streaming_export_requires_exactly_one_complete_frame() {
     assert!(supports_streaming_export("jpeg", &settings));
     assert!(supports_streaming_export("png", &settings));
     assert!(supports_streaming_export("tiff", &settings));
+    assert!(supports_streaming_export("DNG", &settings));
+    assert!(!supports_streaming_export("jxl", &settings));
+    assert!(!supports_streaming_export(
+        "dng",
+        &ExportSettings {
+            hdr_output: true,
+            ..settings.clone()
+        }
+    ));
     // RM.4 P2: WebP now streams through banded `WebPPictureView` import.
     assert!(supports_streaming_export("webp", &settings));
 

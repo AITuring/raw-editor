@@ -6,7 +6,7 @@ import { useEditorStore } from '../store/useEditorStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { Invokes } from '../components/ui/AppProperties';
-import { normalizeLoadedAdjustments } from '../utils/adjustments';
+import { matchesRawDefaults, matchesRawRecipe, normalizeLoadedAdjustments } from '../utils/adjustments';
 import { normalizeCropToSourcePixels } from '../utils/cropUtils';
 import { createImageObjectUrl, revokeImageObjectUrlLater } from '../utils/imageObjectUrl';
 import { BASIC_MODE } from '../basic/runtime';
@@ -30,6 +30,7 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
   const resetHistory = useEditorStore((s) => s.resetHistory);
   const setLibrary = useLibraryStore((s) => s.setLibrary);
   const appSettings = useSettingsStore((s) => s.appSettings);
+  const savedRawDefaults = useSettingsStore((s) => s.savedRawDefaults);
 
   const isWgpuActive =
     !BASIC_MODE && appSettings?.useWgpuRenderer !== false && selectedImage?.isReady && hasRenderedFirstFrame;
@@ -42,28 +43,25 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
   useLayoutEffect(() => {
     if (pendingProfileReload.current !== selectedImage?.path) pendingProfileReload.current = null;
     if (!selectedImage?.isReady || !selectedImage.isRaw) return;
-    if (
-      (selectedImage.loadedDcpProfilePath ?? null) === (adjustments.dcpProfilePath ?? null) &&
-      (selectedImage.loadedSensorProcessing ?? 0) ===
-        (adjustments.processVersion && adjustments.processVersion >= 5 ? adjustments.processVersion : 0)
-    )
+    const sameRecipe = matchesRawRecipe(selectedImage, adjustments);
+    if (sameRecipe && matchesRawDefaults(selectedImage.loadedRawDefaults, savedRawDefaults, adjustments.dcpProfilePath))
       return;
     pendingProfileReload.current = selectedImage.path;
-    debouncedSave(selectedImage.path, adjustments);
+    if (!sameRecipe) debouncedSave(selectedImage.path, adjustments);
     setEditor({
       selectedImage: { ...selectedImage, isReady: false, originalUrl: null },
       transformedOriginalUrl: null,
       uncroppedAdjustedPreviewUrl: null,
       imageLoadRevision: imageLoadRevision + 1,
     });
-  }, [adjustments, imageLoadRevision, selectedImage, setEditor]);
+  }, [adjustments, imageLoadRevision, savedRawDefaults, selectedImage, setEditor]);
 
   useEffect(() => {
     if (selectedImage && !selectedImage.isReady && selectedImage.path) {
       let isEffectActive = true;
       const isProfileReload = pendingProfileReload.current === selectedImage.path;
       if (!isProfileReload) pendingProfileReload.current = null;
-      const { dcpProfilePath = null, processVersion } = useEditorStore.getState().adjustments;
+      const { dcpProfilePath = null, dcpStyle, processVersion } = useEditorStore.getState().adjustments;
       setEditor({ imageLoadError: null });
 
       let provisionalPreviewUrl: string | null = null;
@@ -126,7 +124,7 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
             try {
               loadImageResult = await invoke(Invokes.LoadImage, {
                 path: selectedImage.path,
-                rawProfileOverride: isProfileReload ? { dcpProfilePath, processVersion } : null,
+                rawProfileOverride: isProfileReload ? { dcpProfilePath, dcpStyle, processVersion } : null,
               });
               lastError = null;
               break;
@@ -180,7 +178,9 @@ export function useImageLoader(cachedEditStateRef: React.RefObject<any>) {
                   isRaw: loadImageResult.is_raw,
                   isNativeReady: true,
                   isReady: true,
+                  loadedRawDefaults: loadImageResult.raw_defaults,
                   loadedDcpProfilePath: loadImageResult.dcp_profile_path,
+                  loadedDcpStyle: loadImageResult.dcp_style,
                   loadedSensorProcessing: loadImageResult.sensor_processing,
                   metadata: loadImageResult.metadata,
                   originalUrl: null,

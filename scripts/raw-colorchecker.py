@@ -8,10 +8,14 @@ import csv
 import io
 from pathlib import Path
 import re
+import runpy
 
 import numpy as np
 from PIL import Image, ImageCms
 
+HERE = Path(__file__).resolve().parent
+color = runpy.run_path(str(HERE / 'color-difference.py'))
+lab_d50 = color['lab_d50']
 KEYS = [f'{col}{row}' for row in '1234' for col in 'ABCDEF']
 
 
@@ -27,18 +31,6 @@ def reference(path):
     if set(patches) != set(KEYS) or not np.isfinite(list(patches.values())).all():
         raise ValueError('Expected 24 distinct Lab reference values A1 to F4')
     return np.array([patches[k] for k in KEYS])
-
-
-def lab_d50(rgb):
-    linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055)**2.4)
-    # Bradford-adapted sRGB -> D50 XYZ, relative to the D50 white point.
-    xyz = linear @ np.array([[.4360747, .3850649, .1430804],
-                            [.2225045, .7168786, .0606169],
-                            [.0139322, .0971045, .7141733]]).T
-    xyz /= [.96422, 1., .82521]
-    d = 6/29
-    x, y, z = np.where(xyz > d**3, np.cbrt(xyz), xyz/(3*d*d)+4/29).T
-    return np.stack([116*y-16, 500*(x-y), 200*(y-z)], axis=-1)
 
 
 def centers(corners, width, height):
@@ -61,7 +53,13 @@ def centers(corners, width, height):
     return xy, radius
 
 
-def sample(path, corners):
+def sample(path, corners, *, rgb16=False):
+    if rgb16:
+        # Pillow's RGB mode drops the low byte of a 16-bit TIFF.
+        data, _ = runpy.run_path(str(HERE / 'four-camera-report.py'))['read_rgb16'](path)
+        xy, radius = centers(corners, data.shape[1], data.shape[0])
+        samples = np.array([data[y-radius:y+radius, x-radius:x+radius] for x, y in xy]) / 65535
+        return xy, radius, samples, np.median(samples, axis=(1, 2))
     with Image.open(path) as im:
         if im.mode != 'RGB' or im.getexif().get(274, 1) != 1:
             raise ValueError('Expected upright RGB image')
@@ -77,8 +75,11 @@ def sample(path, corners):
     return xy, radius, samples, rgb
 
 
-def measure(path, corners, target):
-    return metrics(*sample(path, corners), target)
+def measure(path, corners, target, *, rgb16=False):
+    rows = metrics(*sample(path, corners, rgb16=rgb16), target)
+    for row in rows:
+        row['sampleBits'] = 16 if rgb16 else 8
+    return rows
 
 
 def metrics(xy, radius, samples, rgb, target):
@@ -86,13 +87,14 @@ def metrics(xy, radius, samples, rgb, target):
     if not np.all(np.diff(observed[-6:, 0]) < 0):
         raise ValueError('Neutral row out of order. Check corner centers and orientation.')
     error = observed-target
+    delta = color['ciede2000'](target, observed)
     rows = []
     for i, key in enumerate(KEYS):
         pixels = samples[i]
         rows.append(dict(patch=key, x=int(xy[i, 0]), y=int(xy[i, 1]), radius=radius,
                          L=observed[i, 0], a=observed[i, 1], b=observed[i, 2],
                          dL=error[i, 0], da=error[i, 1], db=error[i, 2],
-                         dE76=np.linalg.norm(error[i]), ab=np.linalg.norm(error[i, 1:]),
+                         dE76=np.linalg.norm(error[i]), dE00=delta[i], ab=np.linalg.norm(error[i, 1:]),
                          clippedFraction=np.mean(np.any((pixels == 0) | (pixels == 1), axis=2)),
                          spreadP90=np.percentile(np.max(abs(pixels-rgb[i]), axis=2), 90)*255))
     return rows
@@ -104,14 +106,16 @@ def main():
     parser.add_argument('render', type=Path)
     parser.add_argument('--corners', type=float, nargs=8, required=True)
     parser.add_argument('--csv', type=Path, required=True)
+    parser.add_argument('--rgb16', action='store_true',
+                        help='Read full-precision uncompressed sRGB TIFF instead of 8-bit display values')
     args = parser.parse_args()
-    rows = measure(args.render, args.corners, reference(args.reference))
+    rows = measure(args.render, args.corners, reference(args.reference), rgb16=args.rgb16)
     with args.csv.open('w', newline='') as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    print(args.render.name, args.reference.name, 'median dE76 / ab, clipped patches, max P90',
-          *(round(float(np.median([r[k] for r in rows])), 3) for k in ('dE76', 'ab')),
+    print(args.render.name, args.reference.name, rows[0]['sampleBits'], 'bit, median dE00 / dE76 / ab, clipped patches, max P90',
+          *(round(float(np.median([r[k] for r in rows])), 3) for k in ('dE00', 'dE76', 'ab')),
           sum(r['clippedFraction'] > .01 for r in rows), round(max(r['spreadP90'] for r in rows), 2))
 
 

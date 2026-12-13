@@ -3,6 +3,7 @@
 //! Only the dedicated preview commands may use an embedded JPEG. The
 //! editor cache, full renders and batch exports require a successful decode.
 
+use super::RawDecode;
 use crate::Cursor;
 use crate::app_settings::AppSettings;
 use crate::color_management::{
@@ -71,7 +72,7 @@ pub fn load_base_image_from_bytes(
         settings,
         cancel_token,
         true,
-        0,
+        &RawDecode::default(),
     )
 }
 
@@ -92,7 +93,7 @@ pub fn load_base_image_from_bytes_without_exif_persistence(
         settings,
         cancel_token,
         false,
-        0,
+        &RawDecode::default(),
     )
 }
 
@@ -103,7 +104,7 @@ pub(crate) fn load_base_image_from_bytes_with_exif_persistence(
     settings: &AppSettings,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
     persist_exif: bool,
-    sensor_version: u32,
+    decode: &RawDecode,
 ) -> Result<DynamicImage> {
     let highlight_compression = settings.raw_highlight_compression.unwrap_or(2.5);
     let linear_mode = settings.linear_raw_mode.clone();
@@ -126,6 +127,8 @@ pub(crate) fn load_base_image_from_bytes_with_exif_persistence(
     }
 
     if is_raw_file(path_for_ext_check) {
+        let sensor_version = decode.version;
+        let settings = settings_with_raw_profile(settings, decode.profile.as_deref());
         let dcp_profile = settings
             .dcp_profile_path
             .as_deref()
@@ -140,7 +143,7 @@ pub(crate) fn load_base_image_from_bytes_with_exif_persistence(
                     }
                 },
             );
-        match panic::catch_unwind(move || {
+        match panic::catch_unwind(|| {
             crate::raw_processing::develop_for_render(
                 bytes,
                 use_fast_raw_dev,
@@ -151,35 +154,28 @@ pub(crate) fn load_base_image_from_bytes_with_exif_persistence(
                 sensor_version,
             )
         }) {
-            Ok(Ok((mut image, sensor_iso))) => {
-                if !use_fast_raw_dev
-                    && (color_nr_amount > 0.0
-                        || sharpening_amount > 0.0
-                        || (sensor_version >= 6 && sensor_iso.is_some_and(|iso| iso > 400)))
-                {
+            Ok(Ok((mut image, sensor))) => {
+                if let Some(sensor) = sensor {
                     let start = Instant::now();
-                    if let Some(iso) = sensor_iso
-                        && let Some(rgb) = image.as_mut_rgb32f()
-                    {
-                        crate::image_processing::enhance_sensor_rgb(
-                            rgb,
-                            color_nr_setting,
-                            sharpening_amount,
-                            iso,
-                            sensor_version,
-                        );
-                    } else {
-                        remove_raw_artifacts_and_enhance(
-                            &mut image,
-                            color_nr_amount,
-                            sharpening_amount,
-                        );
+                    crate::raw_processing::SensorEnhancement {
+                        version: sensor.enhancement_version,
+                        iso: sensor.iso,
+                        fast: use_fast_raw_dev,
+                        color_nr: color_nr_setting,
+                        sharpening: sharpening_amount,
+                        style: decode.style,
                     }
-                    let duration = start.elapsed();
+                    .apply(&mut image, dcp_profile.as_ref());
                     log::info!(
                         "Raw enhancing for '{}' took {:?}",
                         path_for_ext_check,
-                        duration
+                        start.elapsed()
+                    );
+                } else if !use_fast_raw_dev && (color_nr_amount > 0. || sharpening_amount > 0.) {
+                    remove_raw_artifacts_and_enhance(
+                        &mut image,
+                        color_nr_amount,
+                        sharpening_amount,
                     );
                 }
                 Ok(image)

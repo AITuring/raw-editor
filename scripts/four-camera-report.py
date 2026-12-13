@@ -10,12 +10,19 @@ import subprocess
 import numpy as np
 from PIL import Image, ImageCms
 
+
+def float_box_rgb(image):
+    """Downsample each channel before rounding, preserving fractional codes."""
+    channels = [np.asarray(c.convert('F').resize((96, 96), Image.Resampling.BOX))
+                for c in image.split()]
+    return np.stack(channels, axis=2) / 255
+
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / 'tests/acceptance/four-camera-raw.json'
 DEFAULT_DIR = ROOT / 'src/assets/test/four-camera'
 
 
-def inspect_tiff(path):
+def read_rgb16(path):
     # Pillow presents RGB16 as RGB8. Read the actual unsigned samples from strips.
     with path.open('rb') as src:
         order = '<' if src.read(2) == b'II' else '>'
@@ -33,6 +40,12 @@ def inspect_tiff(path):
                 or any(a + b != c for a, b, c in zip(offsets, counts, offsets[1:]))):
             raise ValueError(f'{path}: incomplete or discontiguous TIFF')
     data = np.memmap(path, mode='r', dtype=order + 'u2', offset=offsets[0], shape=(h, w, 3))
+    return data, profile
+
+
+def inspect_tiff(path):
+    data, profile = read_rgb16(path)
+    h, w, _ = data.shape
     hist = np.zeros(65536, dtype=np.int64)
     black = white = high = zero = 0
     for start in range(0, h, 128):
@@ -103,12 +116,14 @@ def inspect(sample, root, out):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('out', type=Path)
+    parser.add_argument('--extra', action='store_true', help='Use the 40 independent samples under --root')
     parser.add_argument('--root', type=Path, default=Path(os.getenv('RAW_EDITOR_FOUR_CAMERA_DIR', DEFAULT_DIR)))
     parser.add_argument('--only', nargs='+')
     args = parser.parse_args()
     out = args.out.resolve()
     (out / 'pairs').mkdir(exist_ok=True)
-    samples = json.loads(MANIFEST.read_text(encoding='utf-8'))['samples']
+    manifest = MANIFEST.with_name('four-camera-extra-40.json') if args.extra else MANIFEST
+    samples = json.loads(manifest.read_text(encoding='utf-8'))['samples']
     if args.only:
         samples = [s for s in samples if s['id'] in args.only]
         if len(samples) != len(set(args.only)):

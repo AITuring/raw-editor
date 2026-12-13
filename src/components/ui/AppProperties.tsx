@@ -224,6 +224,8 @@ export interface AppSettings {
   uiVisibility?: UiVisibility;
   adjustmentVisibility?: { [key: string]: boolean };
   rawHighlightCompression?: number;
+  rawPreprocessingColorNr?: number;
+  rawPreprocessingSharpening?: number;
   processingBackend?: string;
   linuxGpuOptimization?: boolean;
   exportPresets?: ExportPreset[];
@@ -348,7 +350,9 @@ export interface Progress {
 
 export interface SelectedImage {
   isNativeReady?: boolean;
+  loadedRawDefaults?: RawDefaults | null;
   loadedDcpProfilePath?: string | null;
+  loadedDcpStyle?: Adjustments['dcpStyle'];
   loadedSensorProcessing?: number;
   exif: any;
   group_id?: string | null;
@@ -466,3 +470,12 @@ export interface AlbumGroup {
   icon?: string;
   children: AlbumItem[];
 }
+
+export type RawDefaults = Pick<
+  AppSettings,
+  | 'dcpProfilePath'
+  | 'rawHighlightCompression'
+  | 'rawPreprocessingColorNr'
+  | 'rawPreprocessingSharpening'
+  | 'linearRawMode'
+>;

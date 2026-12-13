@@ -2,8 +2,12 @@
 //!
 //! Supports standard little-endian (`II`) and big-endian (`MM`) DCP TIFF containers
 //! (magic `0x4352`), including `ColorMatrix1/2`, `ForwardMatrix1/2`,
-//! `CalibrationIlluminant1/2`, `ProfileHueSatMapDims/Data1/Data2`, and
-//! `ProfileToneCurve`.
+//! `CalibrationIlluminant1/2`, `ProfileHueSatMapDims/Data1/Data2`,
+//! `ProfileLookTableDims/Data`, both table encodings, `BaselineExposureOffset`
+//! and `ProfileToneCurve`. V15 rendering is separate to preserve older edits.
+
+mod v15;
+pub use v15::DcpTransform;
 
 use nalgebra::Matrix3;
 use rayon::prelude::*;
@@ -27,6 +31,33 @@ const TAG_HUE_SAT_MAP_DATA_2: u16 = 50939;
 const TAG_PROFILE_TONE_CURVE: u16 = 50940;
 const TAG_FORWARD_MATRIX_1: u16 = 50964;
 const TAG_FORWARD_MATRIX_2: u16 = 50965;
+const TAG_LOOK_TABLE_DIMS: u16 = 50981;
+const TAG_LOOK_TABLE_DATA: u16 = 50982;
+const TAG_HUE_SAT_MAP_ENCODING: u16 = 51107;
+const TAG_LOOK_TABLE_ENCODING: u16 = 51108;
+const TAG_BASELINE_EXPOSURE_OFFSET: u16 = 51109;
+
+/// The matrix and HueSatMap always belong to calibration. A look can
+/// be used without also applying the profile's exposure and tone curve.
+#[derive(serde::Deserialize, Serialize, Debug, Default, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum DcpStyle {
+    #[default]
+    Calibration,
+    Look,
+    Full,
+}
+
+impl DcpStyle {
+    pub(crate) fn from_edit(value: &serde_json::Value) -> Self {
+        match value {
+            serde_json::Value::Bool(true) => Self::Full,
+            serde_json::Value::String(mode) if mode == "full" => Self::Full,
+            serde_json::Value::String(mode) if mode == "look" => Self::Look,
+            _ => Self::Calibration,
+        }
+    }
+}
 
 /// Summary metadata returned to the frontend when inspecting a `.dcp` file.
 #[derive(Debug, Clone, Serialize)]
@@ -38,7 +69,9 @@ pub struct DcpProfileSummary {
     pub illuminant_2_kelvin: Option<f32>,
     pub has_forward_matrix: bool,
     pub has_hue_sat_map: bool,
+    pub has_look_table: bool,
     pub has_tone_curve: bool,
+    pub baseline_exposure_offset: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -54,7 +87,14 @@ pub struct DcpProfile {
     pub hue_sat_map_dims: Option<[usize; 3]>,
     pub hue_sat_map_data_1: Option<Vec<[f32; 3]>>,
     pub hue_sat_map_data_2: Option<Vec<[f32; 3]>>,
+    pub hue_sat_map_encoding: u32,
+    pub look_table_dims: Option<[usize; 3]>,
+    pub look_table_data: Option<Vec<[f32; 3]>>,
+    pub look_table_encoding: u32,
     pub tone_curve: Vec<(f32, f32)>,
+    pub baseline_exposure_offset: f32,
+    tone_lut: Vec<f32>,
+    style_gain: f32,
 }
 
 impl DcpProfile {
@@ -65,8 +105,10 @@ impl DcpProfile {
             illuminant_1_kelvin: self.illuminant_1_kelvin,
             illuminant_2_kelvin: self.illuminant_2_kelvin,
             has_forward_matrix: self.forward_matrix_1.is_some(),
-            has_hue_sat_map: self.hue_sat_map_dims.is_some() && self.hue_sat_map_data_1.is_some(),
+            has_hue_sat_map: self.has_hue_sat_v15(),
+            has_look_table: self.has_look_table_v15(),
             has_tone_curve: self.tone_curve.len() >= 2,
+            baseline_exposure_offset: self.baseline_exposure_offset,
         }
     }
 
@@ -326,6 +368,10 @@ pub fn parse_dcp_bytes(bytes: &[u8]) -> Result<DcpProfile, String> {
     let ifd_offset = rd32(4).ok_or("Missing DCP IFD offset")? as usize;
     let entry_count = rd16(ifd_offset).ok_or("Truncated DCP IFD header")? as usize;
 
+    let ifd_end = entry_count * 12 + 2;
+    if ifd_offset.saturating_add(ifd_end) > bytes.len() {
+        return Err("Truncated DCP tag directory".into());
+    }
     let mut profile = DcpProfile {
         profile_name: String::new(),
         unique_camera_model: String::new(),
@@ -338,9 +384,17 @@ pub fn parse_dcp_bytes(bytes: &[u8]) -> Result<DcpProfile, String> {
         hue_sat_map_dims: None,
         hue_sat_map_data_1: None,
         hue_sat_map_data_2: None,
+        hue_sat_map_encoding: 0,
+        look_table_dims: None,
+        look_table_data: None,
+        look_table_encoding: 0,
         tone_curve: Vec::new(),
+        baseline_exposure_offset: 0.,
+        tone_lut: Vec::new(),
+        style_gain: 1.,
     };
 
+    let mut tags = std::collections::HashSet::new();
     for idx in 0..entry_count {
         let entry_off = ifd_offset + 2 + idx * 12;
         let (Some(tag), Some(field_type), Some(count)) =
@@ -348,6 +402,11 @@ pub fn parse_dcp_bytes(bytes: &[u8]) -> Result<DcpProfile, String> {
         else {
             break;
         };
+        // Each TIFF tag can occur once per directory. Reject duplicates before
+        // a short corrupt file can request the same large allocation repeatedly.
+        if !tags.insert(tag) {
+            return Err(format!("Duplicate DCP tag {tag}"));
+        }
         let count_usize = count as usize;
         let type_size = tiff_type_size(field_type);
         let total_bytes = count_usize.saturating_mul(type_size);
@@ -359,6 +418,9 @@ pub fn parse_dcp_bytes(bytes: &[u8]) -> Result<DcpProfile, String> {
                 None => continue,
             }
         };
+        if data_off.saturating_add(total_bytes) > bytes.len() {
+            continue;
+        }
 
         match tag {
             TAG_UNIQUE_CAMERA_MODEL if field_type == 2 => {
@@ -393,7 +455,7 @@ pub fn parse_dcp_bytes(bytes: &[u8]) -> Result<DcpProfile, String> {
             TAG_FORWARD_MATRIX_2 if field_type == 10 && count_usize == 9 => {
                 profile.forward_matrix_2 = read_srational_mat3(data_off, &rdi32);
             }
-            TAG_HUE_SAT_MAP_DIMS if field_type == 4 && count_usize == 3 => {
+            TAG_HUE_SAT_MAP_DIMS | TAG_LOOK_TABLE_DIMS if field_type == 4 && count_usize == 3 => {
                 if let (Some(h), Some(s), Some(v)) =
                     (rd32(data_off), rd32(data_off + 4), rd32(data_off + 8))
                 {
@@ -401,20 +463,46 @@ pub fn parse_dcp_bytes(bytes: &[u8]) -> Result<DcpProfile, String> {
                         .saturating_mul(s as usize)
                         .saturating_mul(v as usize);
                     if total > 0 && total <= MAX_HUE_SAT_MAP_ENTRIES {
-                        profile.hue_sat_map_dims = Some([h as usize, s as usize, v as usize]);
+                        let dims = Some([h as usize, s as usize, v as usize]);
+                        if tag == TAG_HUE_SAT_MAP_DIMS {
+                            profile.hue_sat_map_dims = dims;
+                        } else {
+                            profile.look_table_dims = dims;
+                        }
                     }
                 }
             }
-            TAG_HUE_SAT_MAP_DATA_1 if field_type == 11 && count_usize.is_multiple_of(3) => {
+            TAG_HUE_SAT_MAP_DATA_1 | TAG_HUE_SAT_MAP_DATA_2 | TAG_LOOK_TABLE_DATA
+                if field_type == 11 && count_usize.is_multiple_of(3) =>
+            {
                 let entries = count_usize / 3;
-                if entries <= MAX_HUE_SAT_MAP_ENTRIES {
-                    profile.hue_sat_map_data_1 = read_f32_triples(data_off, entries, &rdf32);
+                if (1..=MAX_HUE_SAT_MAP_ENTRIES).contains(&entries) {
+                    let table = read_f32_triples(data_off, entries, &rdf32);
+                    match tag {
+                        TAG_HUE_SAT_MAP_DATA_1 => profile.hue_sat_map_data_1 = table,
+                        TAG_HUE_SAT_MAP_DATA_2 => profile.hue_sat_map_data_2 = table,
+                        _ => profile.look_table_data = table,
+                    }
                 }
             }
-            TAG_HUE_SAT_MAP_DATA_2 if field_type == 11 && count_usize.is_multiple_of(3) => {
-                let entries = count_usize / 3;
-                if entries <= MAX_HUE_SAT_MAP_ENTRIES {
-                    profile.hue_sat_map_data_2 = read_f32_triples(data_off, entries, &rdf32);
+            TAG_HUE_SAT_MAP_ENCODING | TAG_LOOK_TABLE_ENCODING => {
+                let encoding = match (field_type, count_usize) {
+                    (4, 1) => rd32(data_off).unwrap_or(u32::MAX),
+                    _ => u32::MAX,
+                };
+                if tag == TAG_HUE_SAT_MAP_ENCODING {
+                    profile.hue_sat_map_encoding = encoding;
+                } else {
+                    profile.look_table_encoding = encoding;
+                }
+            }
+            TAG_BASELINE_EXPOSURE_OFFSET if field_type == 10 && count_usize == 1 => {
+                if let (Some(num), Some(den)) = (rdi32(data_off), rdi32(data_off + 4)) {
+                    let ev = num as f32 / den as f32;
+                    if ev.abs() <= 16. {
+                        profile.baseline_exposure_offset = ev;
+                        profile.style_gain = ev.exp2();
+                    }
                 }
             }
             TAG_PROFILE_TONE_CURVE
@@ -442,6 +530,7 @@ pub fn parse_dcp_bytes(bytes: &[u8]) -> Result<DcpProfile, String> {
         return Err("DCP file does not contain ColorMatrix1 or ForwardMatrix1".to_string());
     }
 
+    profile.tone_lut = v15::tone_lut(&profile.tone_curve);
     Ok(profile)
 }
 
@@ -511,7 +600,7 @@ fn read_f32_triples(
         let a = rdf32(base)?;
         let b = rdf32(base + 4)?;
         let c = rdf32(base + 8)?;
-        if !(a.is_finite() && b.is_finite() && c.is_finite()) {
+        if !(a.abs() <= 360.0 && (0.0..=1024.).contains(&b) && (0.0..=1024.).contains(&c)) {
             return None;
         }
         out.push([a, b, c]);
@@ -571,10 +660,13 @@ fn hsv_to_rgb(h_deg: f32, s: f32, v: f32) -> [f32; 3] {
 }
 
 #[cfg(test)]
+pub(crate) use tests::build_synthetic_dcp_bytes;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    fn build_synthetic_dcp_bytes() -> Vec<u8> {
+    pub(crate) fn build_synthetic_dcp_bytes() -> Vec<u8> {
         let mut buf = Vec::new();
         // Little-endian DCP header ("II", magic 0x4352, IFD at offset 8)
         buf.extend_from_slice(b"II");
@@ -638,6 +730,32 @@ mod tests {
                 .flat_map(|v| v.to_le_bytes())
                 .collect(),
             ),
+            (
+                TAG_HUE_SAT_MAP_DATA_2,
+                11,
+                12,
+                [-10.0_f32, 0.9, 1.0]
+                    .repeat(4)
+                    .into_iter()
+                    .flat_map(f32::to_le_bytes)
+                    .collect(),
+            ),
+            (
+                TAG_LOOK_TABLE_DIMS,
+                4,
+                3,
+                [1_u32, 2, 2].iter().flat_map(|v| v.to_le_bytes()).collect(),
+            ),
+            (
+                TAG_LOOK_TABLE_DATA,
+                11,
+                12,
+                [0.0_f32, 1., 1., 10., 1.2, 1., 0., 1., 1., 30., 0.8, 0.9]
+                    .iter()
+                    .flat_map(|v| v.to_le_bytes())
+                    .collect(),
+            ),
+            (TAG_LOOK_TABLE_ENCODING, 4, 1, 1_u32.to_le_bytes().to_vec()),
             (
                 TAG_PROFILE_TONE_CURVE,
                 11,

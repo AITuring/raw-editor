@@ -282,6 +282,10 @@ fn hdr_gain_uses_linear_headroom_and_v3_keeps_legacy_rendering_opt_in() {
     assert_eq!(render(8, 0.0, 0, 0), v6, "V8 retains the V6 shadow curve");
     assert_eq!(render(11, 0.0, 0, 0), v6, "V11 retains the V6 shadow curve");
     assert_eq!(render(12, 0.0, 0, 0), v6, "V12 retains the V6 shadow curve");
+    assert_eq!(render(13, 0.0, 0, 0), v6, "V13 retains the V6 shadow curve");
+    assert_eq!(render(14, 0.0, 0, 0), v6, "V14 retains the V6 shadow curve");
+    assert_eq!(render(15, 0.0, 0, 0), v6, "V15 retains the V6 shadow curve");
+    assert_eq!(render(16, 0.0, 0, 0), v6, "V16 retains the V6 shadow curve");
     assert_eq!(render(10, 0.0, 0, 0), v6, "V10 retains the V6 shadow curve");
     assert_eq!(render(9, 0.0, 0, 0), v6, "V9 retains the V6 shadow curve");
     let plus_one = render(2, 0.8, 0, 0);

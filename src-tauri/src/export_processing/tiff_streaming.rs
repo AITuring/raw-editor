@@ -99,8 +99,7 @@ pub(super) fn write_tiff_metadata_group<W: Write + Seek>(
 
 pub(super) fn encode_streaming_tiff<F>(
     output: &mut fs::File,
-    width: u32,
-    height: u32,
+    (width, height): (u32, u32),
     bit_depth: u8,
     alpha: bool,
     icc_profile: Option<&[u8]>,

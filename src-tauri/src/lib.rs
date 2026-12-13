@@ -56,7 +56,7 @@ pub use color_management::{
     convert_rgb8_srgb_to_output_space, rec2020_linear_to_srgb, rec2020_luma,
     srgb_linear_to_rec2020, srgb_preview_encoder,
 };
-pub use exif_processing::read_exif_data;
+pub use exif_processing::{read_exif_data, read_exif_data_from_bytes};
 pub use formats::is_raw_file;
 pub use gpu_processing::stage_cache::{PipelineStage, PipelineStageCache, StagePlan};
 pub use image_loader::load_image_with_orientation;
@@ -68,7 +68,9 @@ pub use preview_cache::{
     AI_WARPED_PROXY_MAX_EDGE, TransformedPreview, generate_transformed_preview,
     get_cached_ai_warped_preview,
 };
-pub use raw_processing::{develop_raw_image_with_dcp, estimate_as_shot_temperature};
+pub use raw_processing::{
+    develop_profiled_raw, develop_raw_image_with_dcp, estimate_as_shot_temperature,
+};
 
 #[path = "lib/preview_worker.rs"]
 mod preview_worker;

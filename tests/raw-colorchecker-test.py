@@ -1,4 +1,5 @@
 """Offline checks for scripts/raw-colorchecker.py. No reference photos required."""
+import json
 from pathlib import Path
 import runpy
 import tempfile
@@ -51,6 +52,31 @@ class DualIlluminantTests(unittest.TestCase):
 
 
 class ColorCheckerTests(unittest.TestCase):
+    def test_dcp_study_preserves_archived_versions_and_rejects_mixed_runs(self):
+        study = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'scripts/dcp-colorchecker.py'))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            tiff = out / 'chosen.tiff'
+            tiff.write_bytes(b'reference')
+            identity = dict(source='raw', binarySha256='binary', dcp='dcp')
+            attempt = dict(source='example.ARW', mode='style', step=0, EV=-1.,
+                           exposure=-.8, grayDeltaL=0., sha256=study['digest'](tiff))
+            receipt = dict(**identity, attempts=[attempt], output=attempt['sha256'], selected=0,
+                           profile='camera.dcp')
+            for version in range(15, 21):
+                if version >= 16:
+                    receipt['processVersion'] = version
+                (out / 'receipt.json').write_text(json.dumps(receipt))
+                settings = study['recipe']('style', receipt['profile'], -1., version)
+                (out / '0.json').write_text(json.dumps(settings))
+                for test in range(15, 21):
+                    args = (out, dict(**identity, processVersion=test), 'example.ARW', 'style', -1.)
+                    if test == version:
+                        self.assertEqual(study['verify_case'](*args)[1], attempt)
+                    else:
+                        with self.assertRaises(ValueError):
+                            study['verify_case'](*args)
+
     def test_d50_black_white_red(self):
         actual = checker['lab_d50'](np.array([[0., 0., 0.], [1., 1., 1.], [1., 0., 0.]]))
         np.testing.assert_allclose(actual, [[0, 0, 0], [100, 0, 0], [54.29, 80.81, 69.89]], atol=.02)

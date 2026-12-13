@@ -11,6 +11,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "tests/acceptance/four-camera-raw.json"
+EXTRA_MANIFEST = MANIFEST.with_name("four-camera-extra-40.json")
 DEFAULT_DIR = ROOT / "src/assets/test/four-camera"
 
 
@@ -22,10 +23,11 @@ def digest(path):
     return sha.hexdigest()
 
 
-def verify(root):
-    samples = json.loads(MANIFEST.read_text(encoding="utf-8"))["samples"]
+def verify(root, extra=False):
+    manifest = EXTRA_MANIFEST if extra else MANIFEST
+    samples = json.loads(manifest.read_text(encoding="utf-8"))["samples"]
     cameras = Counter(s["model"] for s in samples)
-    if len(cameras) != 4 or set(cameras.values()) != {16}:
+    if len(cameras) != 4 or set(cameras.values()) != {10 if extra else 16}:
         raise ValueError(f"Unexpected camera distribution: {cameras}")
     for key in ("id", "relativePath", "sha256"):
         if len(set(s[key] for s in samples)) != len(samples):
@@ -59,7 +61,8 @@ def export(args, samples):
     settings.write_text(json.dumps(params))
     # Interleave cameras to surface decoder incompatibilities early.
     ordered = sorted(samples, key=lambda s: s["model"])
-    ordered = [ordered[j + i * 16] for j in range(16) for i in range(4)]
+    per_camera = len(samples) // 4
+    ordered = [ordered[j + i * per_camera] for j in range(per_camera) for i in range(4)]
     selected = [s for s in ordered if not args.only or s["id"] in args.only]
     if args.only and len(set(args.only)) != len(selected):
         raise ValueError("Unknown sample ID in --only")
@@ -102,18 +105,19 @@ def export(args, samples):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--extra", action="store_true", help="Use the 40 independent samples under --root")
     parser.add_argument("--root", type=Path, default=Path(os.getenv("RAW_EDITOR_FOUR_CAMERA_DIR", DEFAULT_DIR)))
     parser.add_argument("--binary", type=Path, default=ROOT / "src-tauri/target/debug/raw-editor")
     parser.add_argument("--out", type=Path, help="Export to this directory. Omit to verify only.")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--only", nargs="+", help="Manifest IDs for a subset")
-    recipe = parser.add_mutually_exclusive_group()
-    recipe.add_argument("--adjustments", type=Path)
-    recipe.add_argument("--fresh", action="store_true",
-                        help="Render empty adjustments using the app defaults instead of the fixed V2 baseline")
+    parser.add_argument("--adjustments", type=Path,
+                        help="JSON overrides applied to the selected baseline")
+    parser.add_argument("--fresh", action="store_true",
+                        help="Start from the app defaults before applying overrides (otherwise use the fixed V2 baseline)")
     args = parser.parse_args()
     args.root = args.root.resolve()
-    samples = verify(args.root)
+    samples = verify(args.root, args.extra)
     if args.out:
         export(args, samples)
 

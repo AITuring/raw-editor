@@ -17,8 +17,16 @@ pub(super) fn supports(raw: &RawImage) -> bool {
 }
 
 mod denoise;
+mod directional;
+mod measurement;
+mod neural;
 
-pub(super) fn develop(raw: &mut RawImage, scale: f32, iso: u32, version: u32) -> Result<RgbF32> {
+pub(super) fn develop(
+    raw: &mut RawImage,
+    scale: f32,
+    iso: u32,
+    version: u32,
+) -> Result<(RgbF32, Option<u32>)> {
     let full = Rect::new(Point::new(0, 0), raw.dim());
     let active = raw.active_area.unwrap_or(full).intersection(&full);
     let crop = raw
@@ -42,9 +50,16 @@ pub(super) fn develop(raw: &mut RawImage, scale: f32, iso: u32, version: u32) ->
         return Err(anyhow!("Expected scaled Bayer samples"));
     };
     mosaic.par_iter_mut().for_each(|v| *v *= scale);
+    let mut neural_version = None;
     if version >= 11 && iso > 800 {
         let noise = denoise::Noise::new(&raw.make, &raw.model, iso);
-        denoise::prefilter(mosaic, raw.width, active, pattern, noise);
+        if version >= 17 {
+            neural_version =
+                neural::prefilter(mosaic, raw.width, active, pattern, noise, iso, version);
+        }
+        if neural_version.is_none() {
+            denoise::prefilter(mosaic, raw.width, active, pattern, noise);
+        }
     }
     let sensor = Mosaic {
         samples: mosaic,
@@ -53,7 +68,12 @@ pub(super) fn develop(raw: &mut RawImage, scale: f32, iso: u32, version: u32) ->
         gains,
         noise_scale: iso.clamp(100, 12800) as f32 / 6400.,
     };
-    Ok(sensor.interpolate(active, crop))
+    let rgb = if version >= 16 {
+        sensor.interpolate_v16(active, crop)
+    } else {
+        sensor.interpolate(active, crop)
+    };
+    Ok((rgb, neural_version))
 }
 
 struct Mosaic<'a> {
@@ -365,3 +385,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "bayer/directional_tests.rs"]
+mod directional_tests;

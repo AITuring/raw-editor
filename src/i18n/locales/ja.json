@@ -13,6 +13,10 @@
         "vivid": "Camera Vivid"
       },
       "contrast": "コントラスト",
+      "dcpCalibration": "色補正のみ",
+      "dcpLook": "カラールックを追加",
+      "dcpRendering": "DCP 現像",
+      "dcpStyle": "ルックとトーンカーブ",
       "evShift": "露出補正",
       "exposure": "露光量",
       "highlights": "ハイライト",
@@ -87,17 +91,25 @@
       "presence": "外観",
       "processVersion": "プロセスバージョン",
       "processVersionV1": "バージョン 1 (互換)",
-      "processVersionV2": "バージョン 2 (2026 Bradford / Rec.2020)",
-      "processVersionV12": "バージョン 12（暗部の粒状感と微細な質感）",
-      "processVersionV11": "バージョン 11（ベイヤーノイズ低減と高感度の質感）",
       "processVersionV10": "バージョン 10（2光源の色補正、暖色光での露出、高感度の質感）",
-      "processVersionV9": "バージョン 9（ハイライトの階調、高感度のディテール、暖色光での Z6 の色補正）",
-      "processVersionV8": "バージョン 8（エッジ対応デモザイク、輝度の粒状感、Z6 の色補正）",
-      "processVersionV7": "バージョン 7（マルチスケール色ノイズ低減、質感保護、機種別の色補正）",
-      "processVersionV6": "バージョン 6（高感度輝度ノイズ低減、シャドウ、機種別カラー）",
-      "processVersionV5": "バージョン 5（RAW ハイライト復元、機種別露光とカラーノイズ低減）",
-      "processVersionV4": "バージョン 4（RAW 基準露光量とトーンカーブ）",
+      "processVersionV11": "バージョン 11（ベイヤーノイズ低減と高感度の質感）",
+      "processVersionV12": "バージョン 12（暗部の粒状感と微細な質感）",
+      "processVersionV13": "バージョン 13（非局所ノイズ低減と暖色光の色補正）",
+      "processVersionV14": "バージョン 14（鏡面反射と高感度の質感）",
+      "processVersionV15": "バージョン 15（DCP カラーと RAW ノイズ低減）",
+      "processVersionV16": "バージョン 16（方向適応デモザイクとハイライト復元）",
+      "processVersionV17": "バージョン 17（AI RAW ノイズ除去）",
+      "processVersionV18": "バージョン 18（適応型ノイズ除去と質感の保持）",
+      "processVersionV19": "バージョン 19（粒状感の調整とエッジの保護）",
+      "processVersionV2": "バージョン 2 (2026 Bradford / Rec.2020)",
+      "processVersionV20": "バージョン 20（高感度 AI ノイズ除去・試験版）",
       "processVersionV3": "バージョン 3（RAW ハイライトの滑らかな圧縮）",
+      "processVersionV4": "バージョン 4（RAW 基準露光量とトーンカーブ）",
+      "processVersionV5": "バージョン 5（RAW ハイライト復元、機種別露光とカラーノイズ低減）",
+      "processVersionV6": "バージョン 6（高感度輝度ノイズ低減、シャドウ、機種別カラー）",
+      "processVersionV7": "バージョン 7（マルチスケール色ノイズ低減、質感保護、機種別の色補正）",
+      "processVersionV8": "バージョン 8（エッジ対応デモザイク、輝度の粒状感、Z6 の色補正）",
+      "processVersionV9": "バージョン 9（ハイライトの階調、高感度のディテール、暖色光での Z6 の色補正）",
       "saturation": "彩度",
       "tatHint": "色を上下にドラッグして調整 · Escで終了",
       "tatToggle": "画像上で直接ドラッグ調整 (HSL)",
@@ -462,10 +474,6 @@
     }
   },
   "editor": {
-    "rawDecodeFailed": "RAW のデコードに失敗したため、編集や書き出しができません。",
-    "rawPreviewOnly": "RAW のデコードに失敗しました。埋め込み JPEG のみ表示しています。",
-    "saveEmbeddedPreview": "プレビューを JPEG で保存",
-    "previewSaveFailed": "保存できません。新しいファイル名を指定してください。{{error}}",
     "adjustments": {
       "actions": {
         "applyPrevious": "Apply Previous",
@@ -491,7 +499,9 @@
       },
       "snapshots": {
         "delete": "スナップショットを削除",
+        "loadFailed": "スナップショットを読み込めませんでした。{{error}}",
         "save": "保存",
+        "saveFailed": "スナップショットを保存できませんでした。{{error}}",
         "title": "スナップショット"
       },
       "title": "補正",
@@ -629,6 +639,7 @@
       "autoStraightenFailed": "自動角度補正に失敗しました：{{error}}",
       "autoStraightenNoLines": "信頼できる水平線または垂直線を検出できませんでした。",
       "autoStraightenTooltip": "画像内の線を解析して自動的に角度を補正",
+      "backToCrop": "切り抜きに戻る",
       "constrainDisabledHint": "変形で生じた空白の端を残す",
       "constrainEnabledHint": "変形で生じた空白の端を自動で切り取る",
       "constrainToImage": "画像内に制限",
@@ -680,6 +691,7 @@
           "name": "黄金三角形"
         }
       },
+      "preparingPreview": "切り抜きプレビューを準備中…",
       "presets": {
         "custom": {
           "name": "カスタム",
@@ -722,8 +734,18 @@
           "name": "1:1"
         }
       },
+      "previewResult": "切り抜き結果をプレビュー",
+      "previewUnavailable": "切り抜きプレビューを読み込めませんでした。",
       "resetTooltip": "切り抜きをリセット",
       "rotationHeading": "回転",
+      "syncCrop": "切り抜きを同期",
+      "syncFrame": "切り抜き枠を同期",
+      "syncFrameOutsideImage": "切り抜き枠が画像の有効範囲を超えています。",
+      "syncPartialFailure": "{{total}}枚の写真を同期できませんでした。{{error}}",
+      "syncRatioOnly": "アスペクト比のみ同期",
+      "syncSelectMore": "切り抜きを同期するには、ほかの写真も選択してください。",
+      "syncTargetInUse": "同期先の写真は編集中です。",
+      "syncTargetSaveFailed": "同期先の写真に未保存の変更があります。",
       "title": "切り抜きと変形",
       "tooltips": {
         "compositionOverlay": "切り抜きガイド",
@@ -745,6 +767,7 @@
         "transform": "遠近歪みとあおり補正",
         "unconstrainAspect": "縦横比の固定を解除"
       },
+      "transferFailed": "調整内容を転送できませんでした。{{error}}",
       "trimTransparent": "Trim",
       "trimTransparentTooltip": "Automatically trim blank edges from rotation or geometry warp",
       "upright": {
@@ -912,6 +935,8 @@
       },
       "title": "メタデータ"
     },
+    "openingImage": "画像を開いています…",
+    "preparingDevelopedPreview": "編集用プレビューを準備中…",
     "presets": {
       "amount": "適用量",
       "dialog": {
@@ -960,6 +985,10 @@
         "tool": "ツール"
       }
     },
+    "previewSaveFailed": "保存できません。新しいファイル名を指定してください。{{error}}",
+    "rawDecodeFailed": "RAW のデコードに失敗したため、編集や書き出しができません。",
+    "rawPreviewOnly": "RAW のデコードに失敗しました。埋め込み JPEG のみ表示しています。",
+    "saveEmbeddedPreview": "プレビューを JPEG で保存",
     "switcher": {
       "tooltips": {
         "adjust": "補正",
@@ -991,6 +1020,10 @@
         "undo": "元に戻す (Ctrl+Z) または履歴 (右クリック)"
       },
       "vc": "仮想"
+    },
+    "whiteBalance": {
+      "pickNeutral": "細部が見える中間調のニュートラルグレーを選択してください。",
+      "sampleFailed": "ホワイトバランスのサンプルを取得できませんでした。{{error}}"
     }
   },
   "export": {
@@ -1026,9 +1059,12 @@
       "convertTo": "Convert to",
       "copyright": "Copyright notice",
       "copyrightTitle": "Copyright and contact information",
+      "cropTransparentEdges": "切り抜き範囲に余白があります。JPEG では透明度を保持できません。",
       "description": "Description",
+      "displayP3": "Display P3",
       "embedProfile": "Embed color profile",
       "export": "Export",
+      "exportAsPng": "PNG を使用",
       "height": "Height",
       "metadataAll": "All EXIF information",
       "metadataCopyright": "Copyright and contact information only",
@@ -1038,13 +1074,15 @@
       "previewToolbar": "Export preview zoom",
       "previewZoomIn": "Zoom in",
       "previewZoomOut": "Zoom out",
+      "rec2020": "Rec.2020",
       "resample": "Resample",
       "resampleLanczos": "Lanczos 3",
+      "restoreExportCrop": "元の切り抜き枠に戻す",
       "scale": "Scale",
-      "displayP3": "Display P3",
-      "rec2020": "Rec.2020",
       "srgb": "sRGB",
       "title": "Export Image",
+      "trimExportEdges": "周囲の余白を切り取る",
+      "trimmedExportEdges": "今回の書き出しでは周囲の余白を切り取りました。",
       "width": "Width"
     },
     "file": {
@@ -1099,6 +1137,7 @@
       "cancelExport": "書き出しをキャンセル",
       "cancelled": "書き出しがキャンセルされました",
       "cancelling": "書き出しをキャンセル中…",
+      "choosingDestination": "保存先を選択…",
       "estimatedAverageSize": " (平均 {{size}})",
       "estimatedSize": "推定ファイルサイズ: ~{{size}}",
       "estimatedTotalSize": "推定合計サイズ: ~{{size}}",
@@ -2302,7 +2341,7 @@
         "colorNr": "カラーノイズ低減 (基本)",
         "colorNrDesc": "パイプラインの初期段階でクロスバイラテラルフィルタを適用し、カラーノイズを除去します。値が大きいほど効果が強まります。",
         "dcpProfile": "DCPカメラプロファイル",
-        "dcpProfileDesc": "RAWのデュアル光源カラーマトリクス、HueSatMap、トーンカーブ用の任意Adobe .dcpプロファイル。",
+        "dcpProfileDesc": "RAWのデュアル光源カラーマトリクス、HueSatMap / LookTable、トーンカーブ用の任意Adobe .dcpプロファイル。",
         "defaultNonRawTonemapper": "標準トーンマッパー (RAW以外)",
         "defaultNonRawTonemapperDesc": "RAW以外の画像 (JPEG, PNGなど) に適用されるトーンマッパーです。",
         "defaultRawTonemapper": "標準トーンマッパー (RAW)",
