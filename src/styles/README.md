@@ -32,6 +32,7 @@ The main density controls are:
 | Bottom status bar      | `--ui-statusbar-height`                                                                         | `40px`           |
 | Right tool rail        | `--ui-tool-rail-width`                                                                          | `48px`           |
 | Standard control       | `--ui-size-control`                                                                             | `32px`           |
+| Dropdown text          | `--ui-select-font-size`                                                                         | `12px` / `11px`  |
 | Compact icon target    | `--ui-size-icon-hit`                                                                            | `28px`           |
 | Select content inset   | `--ui-select-padding-inline` / `--ui-select-indicator-reserve`                                  | `20px` / `20px`  |
 | Slider contrast        | `--ui-slider-rail` / `--ui-slider-fill`                                                         | theme-aware      |
@@ -90,7 +91,10 @@ Use the shared layout classes when possible:
 - `ui-toolbar` — standard application toolbar geometry.
 - `ui-chrome-panel` — bordered application panel shell.
 - `ui-icon-button` / `ui-icon-button--md` — reusable icon-only controls.
-- `ui-select-trigger` / `ui-select-option` — shared dropdown geometry.
+- `ui-select-trigger`, `ui-select-option`, `ui-select-search` and native selects use the same text scale.
+  The value, placeholder and menu inherit the control size. Use secondary text for placeholders.
+  Compact editor fields use the label size. Add `ui-select-compact` to a compact menu rendered in a portal.
+  Use `ui-menu-item` for menu actions and let child labels inherit their size.
 - `ui-segmented-control` — shared view and filter segmented controls.
 - `app-modal-surface--padded` — inset form/dialog surface with a protected content gutter.
 - `app-modal-surface--full-bleed` — explicit exception for image-workspace dialogs.

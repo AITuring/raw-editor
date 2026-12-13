@@ -41,10 +41,77 @@
     padding-inline: var(--ui-panel-inset);
   }
 
+  .ui-library-main {
+    container: library / inline-size;
+  }
+
   .ui-library-toolbar {
     height: var(--ui-library-toolbar-height);
     justify-content: space-between;
     gap: var(--ui-space-3);
+  }
+
+  .ui-library-actions,
+  .ui-library-sort,
+  .ui-library-import {
+    display: flex;
+  }
+
+  @container library (max-width: 1080px) {
+    .ui-library-toolbar:has(.ui-search-control.is-active) :is(.ui-library-sort, .ui-library-import) {
+      display: none;
+    }
+  }
+
+  @container library (max-width: 820px) {
+    .ui-library-sort,
+    .ui-library-import {
+      display: none;
+    }
+
+    .ui-library-toolbar:has(.ui-search-control.is-active) {
+      height: auto;
+      flex-wrap: wrap;
+      gap: var(--ui-space-1-5);
+      padding-block: var(--ui-space-2);
+    }
+
+    .ui-library-toolbar:has(.ui-search-control.is-active) > :first-child {
+      flex: 1;
+    }
+
+    .ui-library-toolbar .ui-library-actions:has(.ui-search-control.is-active) {
+      display: contents;
+    }
+
+    .ui-library-actions .ui-search-control.is-active {
+      order: 1;
+      flex: 0 0 100%;
+    }
+  }
+
+  @container library (max-width: 540px) {
+    .ui-library-toolbar {
+      gap: var(--ui-space-1-5);
+      padding-inline: var(--ui-space-2);
+    }
+
+    .ui-library-caption {
+      display: none;
+    }
+  }
+
+  @container library (max-width: 380px) {
+    .ui-library-toolbar {
+      height: auto;
+      flex-wrap: wrap;
+      padding-block: var(--ui-space-2);
+    }
+
+    .ui-library-toolbar .ui-library-actions {
+      flex-wrap: wrap;
+      max-width: 100%;
+    }
   }
 
   .ui-input {
@@ -80,6 +147,20 @@
     opacity: 0.45;
   }
 
+  .ui-select-trigger,
+  .ui-select-option {
+    color: var(--app-text-primary);
+  }
+
+  select,
+  .ui-select-trigger,
+  .ui-select-option,
+  .ui-select-search,
+  .ui-menu-item {
+    font-weight: 400;
+    line-height: var(--ui-line-height-body);
+  }
+
   .ui-select-trigger {
     display: flex;
     width: 100%;
@@ -90,9 +171,7 @@
     border: 0;
     border-radius: var(--ui-radius-control);
     background: var(--app-surface);
-    color: var(--app-text-primary);
     box-shadow: var(--ui-shadow-button-rest);
-    font-size: var(--ui-font-size-body);
     text-align: left;
     transition:
       background-color var(--ui-duration-fast) ease-out,
@@ -113,7 +192,6 @@
   .ui-select-label {
     min-width: 0;
     overflow: hidden;
-    font-size: var(--ui-font-size-body);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -124,6 +202,7 @@
     min-height: var(--ui-size-control);
     align-items: center;
     justify-content: space-between;
+    gap: var(--ui-component-gap);
     border-radius: var(--ui-radius-control);
     padding-block: var(--ui-space-1-5);
     text-align: left;
@@ -133,6 +212,12 @@
   .ui-select-option:hover,
   .ui-select-option.is-selected {
     background: var(--app-card-active);
+  }
+
+  .ui-select-option.is-selected,
+  .ui-menu-item[aria-checked='true'],
+  .ui-menu-item[aria-pressed='true'] {
+    font-weight: 500;
   }
 
   .ui-segmented-control {
@@ -190,11 +275,16 @@
   }
 
   .ui-segmented-control--fluid .ui-segmented-track {
+    height: auto;
     min-height: var(--ui-size-control-compact);
   }
 
   .ui-segmented-control--fluid .ui-segmented-indicator {
     background: var(--app-card-active);
+  }
+
+  .ui-segmented-control--fluid .ui-segmented-item {
+    height: auto;
   }
 
   .ui-segmented-item--label {
@@ -213,6 +303,21 @@
     border: var(--ui-border-width) solid var(--ui-border-control);
     border-radius: var(--ui-radius-surface);
     background: var(--app-surface);
+  }
+
+  .ui-anchored-popover {
+    position: fixed;
+    inset: auto;
+    z-index: 60;
+    display: flex;
+    max-width: calc(100vw - 2 * var(--ui-viewport-inset));
+    flex-direction: column;
+    margin: 0;
+    border: 0;
+    overflow: visible;
+    background: transparent;
+    padding: 0;
+    color: inherit;
   }
 
   .ui-popover-surface {
@@ -694,18 +799,9 @@
     border-left-width: 0;
     border-top-width: 1px;
   }
+}
 
-  .library-view-options-menu {
-    position: fixed;
-    top: 5rem;
-    left: 1rem;
-    right: 1rem;
-    width: auto;
-    max-height: calc(100dvh - 6rem);
-    overflow-y: auto;
-    transform-origin: top right;
-  }
-
+@media (max-width: 720px) {
   .library-view-options-content {
     flex-direction: column;
   }

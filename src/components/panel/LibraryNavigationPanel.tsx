@@ -7,13 +7,19 @@ import { Panel } from '../ui/AppProperties';
 
 interface LibraryNavigationPanelProps {
   width: number;
+  compact: boolean;
   onWidthChange(event: ReactPointerEvent<HTMLDivElement>): void;
   renderPanel(panel: Panel): ReactNode;
 }
 
 const COLLAPSED_WIDTH = 200;
 
-export default function LibraryNavigationPanel({ width, onWidthChange, renderPanel }: LibraryNavigationPanelProps) {
+export default function LibraryNavigationPanel({
+  width,
+  compact,
+  onWidthChange,
+  renderPanel,
+}: LibraryNavigationPanelProps) {
   const { t } = useTranslation();
   const setUI = useUIStore((state) => state.setUI);
   const isCollapsed = width < COLLAPSED_WIDTH;
@@ -29,7 +35,7 @@ export default function LibraryNavigationPanel({ width, onWidthChange, renderPan
           aria-label={t('library.folders.sourcesTitle')}
           className="flex min-w-0 flex-1 items-start justify-center pt-3 text-text-secondary transition-colors hover:bg-surface hover:text-text-primary"
           data-tooltip={t('library.folders.sourcesTitle')}
-          onClick={() => setUI({ leftPanelWidth: 280 })}
+          onClick={() => setUI({ leftPanelWidth: 280, ...(compact && { libraryContextPanel: null }) })}
           type="button"
         >
           <FolderTree aria-hidden="true" size={19} />
@@ -37,7 +43,7 @@ export default function LibraryNavigationPanel({ width, onWidthChange, renderPan
       ) : (
         <div className="min-w-0 flex-1 overflow-hidden">{renderPanel(Panel.FolderTree)}</div>
       )}
-      <div aria-hidden="true" className="app-resizer is-vertical" onPointerDown={onWidthChange} />
+      {!compact && <div aria-hidden="true" className="app-resizer is-vertical" onPointerDown={onWidthChange} />}
     </aside>
   );
 }

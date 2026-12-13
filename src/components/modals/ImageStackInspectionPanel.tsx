@@ -988,7 +988,7 @@ export default function ImageStackInspectionPanel({
                     <label className="block text-[10px] font-medium text-text-secondary">
                       {t('modals.imageStack.inspection.lockSourceLabel')}
                       <select
-                        className="mt-1 w-full rounded-md bg-surface px-2 py-1 text-xs text-text-primary"
+                        className="ui-select-compact mt-1 w-full rounded-md bg-surface px-2 py-1 text-text-primary"
                         onChange={(event) => setSelectedSourceId(Number(event.target.value))}
                         value={selectedSourceId}
                       >

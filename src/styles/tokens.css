@@ -126,6 +126,7 @@
   --ui-message-padding-block: var(--ui-space-1-5);
   --ui-message-padding-inline: var(--ui-space-3);
   /* Select values and their indicators need a calmer inset than text inputs. */
+  --ui-select-font-size: var(--ui-font-size-body);
   --ui-select-padding-inline: var(--ui-space-5);
   --ui-select-indicator-reserve: var(--ui-space-5);
   /* The slider rail must remain distinguishable from every app surface, not

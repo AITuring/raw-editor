@@ -699,7 +699,7 @@ export default function MainLibrary(props: MainLibraryProps) {
   }
 
   return (
-    <div className="ui-chrome-panel flex h-full min-w-0 flex-1 flex-col">
+    <div className="ui-chrome-panel ui-library-main flex h-full min-w-0 flex-1 flex-col">
       <header
         className="ui-toolbar ui-library-toolbar"
         onMouseEnter={() => setIsProgressHovered(true)}
@@ -719,10 +719,10 @@ export default function MainLibrary(props: MainLibraryProps) {
           </Button>
 
           <div className="flex min-w-0 items-center gap-2" title={props.currentFolderPath || locationLabel}>
-            <span className="hidden shrink-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary lg:inline">
+            <span className="ui-library-caption shrink-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
               {t('library.header.title')}
             </span>
-            <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-border-color lg:block" />
+            <span aria-hidden="true" className="ui-library-caption h-4 w-px shrink-0 bg-border-color" />
             <span className="truncate text-sm font-semibold text-text-primary">{locationLabel}</span>
             <span className="shrink-0 rounded-sm bg-surface px-1.5 py-0.5 text-[10px] tabular-nums text-text-secondary">
               {props.imageList.length === props.totalImageCount
@@ -757,11 +757,11 @@ export default function MainLibrary(props: MainLibraryProps) {
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="ui-library-actions shrink-0 items-center gap-1.5">
           {props.importState.status !== Status.Idle && (
             <div
               aria-live={props.importState.status === Status.Error ? 'assertive' : 'polite'}
-              className="hidden xl:flex"
+              className="ui-library-import"
               role="status"
             >
               {props.importState.status === Status.Importing ? (
@@ -792,7 +792,7 @@ export default function MainLibrary(props: MainLibraryProps) {
           <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-border-color" />
           <SearchInput indexingProgress={props.indexingProgress} isIndexing={props.isIndexing} />
 
-          <div className={libraryContextPanel ? 'hidden' : 'hidden items-center gap-1 xl:flex'}>
+          <div className={libraryContextPanel ? 'hidden' : 'ui-library-sort items-center gap-1'}>
             {sortCriteria.order === SortDirection.Ascending ? (
               <ArrowDownAZ aria-hidden="true" className="text-text-secondary" size={15} />
             ) : (

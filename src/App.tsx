@@ -71,6 +71,7 @@ import {
 import ImageProcessingManager from './components/managers/ImageProcessingManager';
 import ImageLoaderManager from './components/managers/ImageLoaderManager';
 import { BASIC_MODE } from './basic/runtime';
+import { getLibraryLayout } from './utils/libraryLayout';
 import { disposeTauriListener, isMissingTauriListenerError } from './utils/tauriListenerCleanup';
 import { insertChildrenIntoTree } from './App/folderTree';
 
@@ -528,82 +529,84 @@ function App() {
     }
   }, [activeRightPanel, activeMaskContainerId, activeAiPatchContainerId, setEditor]);
 
-  const createResizeHandler = (stateKey: string, startSize: number, maxWidth = 600) => (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setIsResizing(true);
+  const createResizeHandler =
+    (stateKey: string, startSize: number, maxWidth = 600, minWidth = 48) =>
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setIsResizing(true);
 
-    const pointerId = e.pointerId;
-    const target = e.currentTarget;
-    const startX = e.clientX;
-    const startY = e.clientY;
+      const pointerId = e.pointerId;
+      const target = e.currentTarget;
+      const startX = e.clientX;
+      const startY = e.clientY;
 
-    const previousTouchAction = document.documentElement.style.touchAction;
-    const previousUserSelect = document.documentElement.style.userSelect;
+      const previousTouchAction = document.documentElement.style.touchAction;
+      const previousUserSelect = document.documentElement.style.userSelect;
 
-    target.setPointerCapture?.(pointerId);
-    document.documentElement.style.touchAction = 'none';
-    document.documentElement.style.userSelect = 'none';
+      target.setPointerCapture?.(pointerId);
+      document.documentElement.style.touchAction = 'none';
+      document.documentElement.style.userSelect = 'none';
 
-    const doDrag = (moveEvent: PointerEvent) => {
-      if (moveEvent.pointerId !== pointerId) return;
-      moveEvent.preventDefault();
+      const doDrag = (moveEvent: PointerEvent) => {
+        if (moveEvent.pointerId !== pointerId) return;
+        moveEvent.preventDefault();
 
-      if (stateKey === 'left') {
-        let w = startSize + (moveEvent.clientX - startX);
-        if (w < 200) w = 48;
-        else if (w > 600) w = 600;
-        setUI({ leftPanelWidth: Math.round(w) });
-      } else if (stateKey === 'right') {
-        let w = startSize - (moveEvent.clientX - startX);
-        if (w < 200) w = 48;
-        else if (w > maxWidth) w = maxWidth;
-        setUI({ rightPanelWidth: Math.round(w) });
-      } else if (stateKey === 'bottom') {
-        const newHeight = startSize - (moveEvent.clientY - startY);
-        if (newHeight < 100) {
-          setUI((state) => ({
-            uiVisibility: { ...state.uiVisibility, filmstrip: false },
-          }));
-        } else {
-          setUI((state) => ({
-            bottomPanelHeight: Math.round(Math.min(newHeight, 400)),
-            uiVisibility: { ...state.uiVisibility, filmstrip: true },
-          }));
-        }
-      } else if (stateKey === 'compact') {
-        setUI({
-          compactEditorPanelHeightOverride: Math.round(
-            Math.max(
-              compactEditorPanelMinHeight,
-              Math.min(startSize - (moveEvent.clientY - startY), compactEditorPanelMaxHeight),
+        if (stateKey === 'left') {
+          let w = startSize + (moveEvent.clientX - startX);
+          if (w < 200) w = 48;
+          else if (w > maxWidth) w = maxWidth;
+          setUI({ leftPanelWidth: Math.round(w) });
+        } else if (stateKey === 'right') {
+          let w = Math.max(minWidth, startSize - (moveEvent.clientX - startX));
+          if (w < 200) w = 48;
+          else if (w > maxWidth) w = maxWidth;
+          setUI({ rightPanelWidth: Math.round(w) });
+        } else if (stateKey === 'bottom') {
+          const newHeight = startSize - (moveEvent.clientY - startY);
+          if (newHeight < 100) {
+            setUI((state) => ({
+              uiVisibility: { ...state.uiVisibility, filmstrip: false },
+            }));
+          } else {
+            setUI((state) => ({
+              bottomPanelHeight: Math.round(Math.min(newHeight, 400)),
+              uiVisibility: { ...state.uiVisibility, filmstrip: true },
+            }));
+          }
+        } else if (stateKey === 'compact') {
+          setUI({
+            compactEditorPanelHeightOverride: Math.round(
+              Math.max(
+                compactEditorPanelMinHeight,
+                Math.min(startSize - (moveEvent.clientY - startY), compactEditorPanelMaxHeight),
+              ),
             ),
-          ),
-        });
-      }
+          });
+        }
+      };
+
+      const stopDrag = (upEvent: PointerEvent) => {
+        if (upEvent.pointerId !== pointerId) return;
+        if (target.hasPointerCapture?.(pointerId)) target.releasePointerCapture(pointerId);
+
+        document.documentElement.style.cursor = '';
+        document.documentElement.style.touchAction = previousTouchAction;
+        document.documentElement.style.userSelect = previousUserSelect;
+
+        window.removeEventListener('pointermove', doDrag);
+        window.removeEventListener('pointerup', stopDrag);
+        window.removeEventListener('pointercancel', stopDrag);
+        setIsResizing(false);
+      };
+      document.documentElement.style.cursor =
+        stateKey === 'bottom' || stateKey === 'compact' ? 'row-resize' : 'col-resize';
+
+      window.addEventListener('pointermove', doDrag, { passive: false });
+      window.addEventListener('pointerup', stopDrag);
+      window.addEventListener('pointercancel', stopDrag);
     };
-
-    const stopDrag = (upEvent: PointerEvent) => {
-      if (upEvent.pointerId !== pointerId) return;
-      if (target.hasPointerCapture?.(pointerId)) target.releasePointerCapture(pointerId);
-
-      document.documentElement.style.cursor = '';
-      document.documentElement.style.touchAction = previousTouchAction;
-      document.documentElement.style.userSelect = previousUserSelect;
-
-      window.removeEventListener('pointermove', doDrag);
-      window.removeEventListener('pointerup', stopDrag);
-      window.removeEventListener('pointercancel', stopDrag);
-      setIsResizing(false);
-    };
-    document.documentElement.style.cursor =
-      stateKey === 'bottom' || stateKey === 'compact' ? 'row-resize' : 'col-resize';
-
-    window.addEventListener('pointermove', doDrag, { passive: false });
-    window.addEventListener('pointerup', stopDrag);
-    window.addEventListener('pointercancel', stopDrag);
-  };
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -800,6 +803,11 @@ function App() {
   const isDevelopWorkspace = activeView === 'editor' && !!selectedImage;
 
   const shouldHideFolderTree = isAndroid;
+  const libraryLayout = getLibraryLayout(
+    viewportSize.width,
+    hasRoots ? leftPanelWidth : 0,
+    libraryContextPanel ? rightPanelWidth : null,
+  );
   const isWgpuActive =
     activeView === 'editor' &&
     !BASIC_MODE &&
@@ -890,9 +898,10 @@ function App() {
                 !isStyleTransferWorkspace &&
                 !isBrightnessWorkspace && (
                   <LibraryNavigationPanel
-                    width={leftPanelWidth}
+                    width={libraryLayout.left}
+                    compact={libraryLayout.compact}
                     renderPanel={renderAppPanel}
-                    onWidthChange={createResizeHandler('left', leftPanelWidth)}
+                    onWidthChange={createResizeHandler('left', libraryLayout.left, libraryLayout.maxLeft)}
                   />
                 )}
               <div className="relative flex-1 flex flex-col min-w-0">
@@ -1023,9 +1032,14 @@ function App() {
                 ) : libraryContextPanel ? (
                   <LibraryContextPanel
                     panel={libraryContextPanel}
-                    width={rightPanelWidth}
+                    width={libraryLayout.right}
                     onClose={() => setUI({ libraryContextPanel: null })}
-                    onWidthChange={createResizeHandler('right', rightPanelWidth)}
+                    onWidthChange={createResizeHandler(
+                      'right',
+                      libraryLayout.right,
+                      libraryLayout.maxRight,
+                      libraryLayout.minRight,
+                    )}
                     renderPanel={renderAppPanel}
                   />
                 ) : null)}

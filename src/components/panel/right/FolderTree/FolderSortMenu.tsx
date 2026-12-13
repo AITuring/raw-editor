@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import Text from '../../../ui/Text';
-import { TEXT_COLOR_KEYS, TextColors, TextVariants, TextWeights } from '../../../../types/typography';
+import { TextVariants, TextWeights } from '../../../../types/typography';
 import { FolderTreeSort, SortDirection } from '../../../ui/AppProperties';
 
 export function FolderSortMenu({
@@ -86,9 +86,10 @@ export function FolderSortMenu({
                 const isSelected = sort.key === opt.key;
                 return (
                   <button
+                    aria-pressed={isSelected}
                     key={opt.key}
                     className={clsx(
-                      'flex min-h-8 w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-xs transition-colors duration-150',
+                      'ui-menu-item flex min-h-8 w-full items-center justify-between gap-2 rounded-sm px-2.5 py-1.5 text-left text-text-primary transition-colors duration-150',
                       isSelected ? 'bg-card-active' : 'hover:bg-bg-primary',
                     )}
                     onClick={() => {
@@ -98,14 +99,8 @@ export function FolderSortMenu({
                       setIsOpen(false);
                     }}
                   >
-                    <Text
-                      variant={TextVariants.label}
-                      color={TextColors.primary}
-                      weight={isSelected ? TextWeights.semibold : TextWeights.normal}
-                    >
-                      {opt.label}
-                    </Text>
-                    {isSelected && <Check size={16} className={TEXT_COLOR_KEYS[TextColors.primary]} />}
+                    <span className="min-w-0 wrap-anywhere">{opt.label}</span>
+                    {isSelected && <Check aria-hidden="true" size={16} className="shrink-0" />}
                   </button>
                 );
               })}

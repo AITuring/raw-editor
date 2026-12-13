@@ -40,7 +40,7 @@ export default function GeometryPanel({
         <Text variant={TextVariants.label} className="mb-1.5 text-text-secondary">
           {t('modals.transform.anamorphicDesqueeze')}
         </Text>
-        <div className="grid grid-cols-6 gap-1 mb-2">
+        <div className="crop-desqueeze-presets grid grid-cols-6 gap-1 mb-2">
           {[
             { label: '1.0×', aspect: 0 },
             { label: '1.33×', aspect: -33 },

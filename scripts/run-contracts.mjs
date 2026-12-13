@@ -29,6 +29,7 @@ const checks = [
   { name: 'render-strategy:check', args: ['tests/render-strategy-boundary.mjs'] },
   { name: 'style-transfer-compare:check', args: ['tests/style-transfer-compare-contract.mjs'] },
   { name: 'ui-token:check', args: ['tests/ui-token-contract.mjs'] },
+  { name: 'ui-layout:check', args: ['--test', 'tests/ui-layout.test.mjs'] },
   { name: 'watermark-contract:check', args: ['tests/watermark-contract.mjs'] },
   { name: 'brightness-map:check', args: ['tests/brightness-map.mjs'] },
   { name: 'adaptive-brightness:check', args: ['tests/adaptive-brightness.mjs'] },

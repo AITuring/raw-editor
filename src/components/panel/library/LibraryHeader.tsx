@@ -31,6 +31,7 @@ import { COLOR_LABELS, Color } from '../../../utils/adjustments';
 import Text from '../../ui/Text';
 import { TextColors, TextVariants, TextWeights, TEXT_COLOR_KEYS } from '../../../types/typography';
 import Button from '../../ui/Button';
+import { useAnchoredPopover } from '../../../hooks/useAnchoredPopover';
 import Switch from '../../ui/Switch';
 import Dropdown from '../../ui/Dropdown';
 import { useSettingsStore } from '../../../store/useSettingsStore';
@@ -39,7 +40,8 @@ import { ADVANCED_QUERY_REGEX } from '../../../hooks/useSortedLibrary';
 
 function DropdownMenu({ buttonContent, buttonTitle, children, contentClassName = 'w-56' }: any) {
   const [isOpen, setIsOpen] = useState(false);
-  const dropdownRef = useRef<any>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const popupRef = useAnchoredPopover(isOpen, dropdownRef, setIsOpen, false);
 
   useEffect(() => {
     const handleClickOutside = (event: any) => {
@@ -52,10 +54,20 @@ function DropdownMenu({ buttonContent, buttonTitle, children, contentClassName =
   }, []);
 
   return (
-    <div className="relative" ref={dropdownRef}>
+    <div
+      className="relative"
+      ref={dropdownRef}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !isOpen) return;
+        event.stopPropagation();
+        setIsOpen(false);
+        dropdownRef.current?.querySelector('button')?.focus();
+      }}
+    >
       <Button
         aria-expanded={isOpen}
         aria-haspopup="true"
+        aria-label={buttonTitle}
         className="p-0"
         onClick={() => setIsOpen(!isOpen)}
         size="icon"
@@ -67,17 +79,15 @@ function DropdownMenu({ buttonContent, buttonTitle, children, contentClassName =
       <AnimatePresence>
         {isOpen && (
           <motion.div
-            className={`absolute right-0 mt-2 ${contentClassName} origin-top-right z-20`}
+            className={clsx('ui-anchored-popover', contentClassName)}
+            popover="manual"
+            ref={popupRef}
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
             transition={{ duration: 0.1, ease: 'easeOut' }}
           >
-            <div
-              className="ui-popover-surface max-h-[calc(100dvh-5rem)] overflow-y-auto"
-              role="menu"
-              aria-orientation="vertical"
-            >
+            <div className="ui-popover-surface overflow-y-auto" role="menu" aria-orientation="vertical">
               {children}
             </div>
           </motion.div>
@@ -204,6 +214,7 @@ const RatingSegmentedSwitch = ({ rating, onChange, ratingFilterOptions }: any) =
               return (
                 <button
                   key={starValue}
+                  aria-label={optionLabel}
                   data-tooltip={optionLabel}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -240,8 +251,6 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
   const searchFocusRequest = useUIStore((state) => state.searchFocusRequest);
   const lastSearchFocusRequest = useRef(searchFocusRequest);
 
-  const [contentWidth, setContentWidth] = useState(0);
-
   useEffect(() => {
     if (isSearchActive) {
       inputRef.current?.focus();
@@ -268,14 +277,8 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
   }, [tags, text]);
 
   useEffect(() => {
-    if (contentRef.current) {
-      const timer = setTimeout(() => {
-        if (contentRef.current) {
-          setContentWidth(contentRef.current.scrollWidth);
-        }
-      }, 0);
-      return () => clearTimeout(timer);
-    }
+    const strip = contentRef.current;
+    if (strip) strip.scrollLeft = strip.scrollWidth;
   }, [tags, text, isSearchActive]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -335,15 +338,13 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
           : t('library.header.search.searchOrQuery');
 
   const INACTIVE_WIDTH = 32;
-  const PADDING_AND_ICONS_WIDTH = 80;
-  const MAX_WIDTH = 440;
-
-  const calculatedWidth = Math.min(MAX_WIDTH, contentWidth + PADDING_AND_ICONS_WIDTH);
+  const activeWidth = tags.length ? 440 : 290;
 
   return (
     <motion.div
-      animate={{ width: isActive ? calculatedWidth : INACTIVE_WIDTH }}
-      className="ui-search-control relative flex items-center"
+      animate={{ width: isActive ? activeWidth : INACTIVE_WIDTH }}
+      className={clsx('ui-search-control relative flex items-center', isActive && 'is-active')}
+      ref={containerRef}
       initial={false}
       transition={{ type: 'spring', stiffness: 400, damping: 35 }}
       onClick={() => inputRef.current?.focus()}
@@ -355,15 +356,17 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
           if (!isActive) setIsSearchActive(true);
           inputRef.current?.focus();
         }}
+        aria-label={t('library.header.search.tooltipSearchFilter')}
         data-tooltip={t('library.header.search.tooltipSearchFilter')}
       >
         <Search className="w-4 h-4" />
       </button>
       <div
-        className="flex-1 min-w-0 h-full overflow-hidden flex items-center pl-1"
+        ref={contentRef}
+        className="flex-1 min-w-0 h-full overflow-x-auto overflow-y-hidden flex items-center pl-1 [scrollbar-width:none]"
         style={{ opacity: isActive ? 1 : 0, pointerEvents: isActive ? 'auto' : 'none', transition: 'opacity 0.2s' }}
       >
-        <div ref={contentRef} className="flex h-full min-w-[210px] flex-nowrap items-center gap-1.5 pr-1.5">
+        <div className="flex h-full w-full min-w-0 flex-nowrap items-center gap-1.5 pr-1.5">
           {tags.map((tag) => {
             const match = tag.match(ADVANCED_QUERY_REGEX);
             const isQuery = !!match;
@@ -439,8 +442,12 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
         {(tags.length > 0 || text) && !isIndexing && (
           <button
             onMouseDown={(e) => e.preventDefault()}
-            onClick={clearSearch}
+            onClick={(event) => {
+              event.stopPropagation();
+              clearSearch();
+            }}
             className="p-1.5 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-primary shrink-0 outline-hidden"
+            aria-label={t('library.header.search.tooltipClearSearch')}
             data-tooltip={t('library.header.search.tooltipClearSearch')}
           >
             <X className="h-5 w-5" />
@@ -585,12 +592,17 @@ export function ViewOptionsDropdown({
                     order: prev.order === SortDirection.Ascending ? SortDirection.Descending : SortDirection.Ascending,
                   }))
                 }
+                aria-label={
+                  sortCriteria.order === SortDirection.Ascending
+                    ? t('library.header.viewOptions.sortDescending')
+                    : t('library.header.viewOptions.sortAscending')
+                }
                 data-tooltip={
                   sortCriteria.order === SortDirection.Ascending
                     ? t('library.header.viewOptions.sortDescending')
                     : t('library.header.viewOptions.sortAscending')
                 }
-        className="absolute top-1/2 right-3 -translate-y-1/2 rounded-sm bg-transparent p-1 text-text-secondary transition-colors hover:text-text-primary"
+                className="absolute top-1/2 right-3 -translate-y-1/2 rounded-sm bg-transparent p-1 text-text-secondary transition-colors hover:text-text-primary"
               >
                 {sortCriteria.order === SortDirection.Ascending ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </button>
@@ -767,6 +779,7 @@ export function ViewOptionsDropdown({
                 return (
                   <button
                     key={color.name}
+                    aria-label={title}
                     data-tooltip={title}
                     onClick={(e: any) => handleColorClick(color.name, e)}
                     className="w-5 h-5 rounded-full focus:outline-hidden focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-surface transition-transform hover:scale-110"

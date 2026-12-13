@@ -856,6 +856,10 @@
 
   .editor-status-selection-compact {
     display: none;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   @container (min-width: 851px) {
@@ -876,9 +880,7 @@
     .is-editor .editor-dock-popover-trigger .editor-dock-labeled-action {
       padding-inline: 0;
     }
-  }
 
-  @container (max-width: 720px) {
     .is-editor .editor-status-selection-label {
       position: absolute;
       width: 1px;
@@ -892,13 +894,15 @@
       display: inline;
       font-variant-numeric: tabular-nums;
     }
+  }
 
+  @container (max-width: 800px) {
     .is-editor .editor-zoom-slider {
       display: none;
     }
   }
 
-  @container (max-width: 680px) {
+  @container (max-width: 720px) {
     .is-editor .editor-rating-group,
     .is-editor .is-after-filter {
       display: none;
@@ -909,7 +913,7 @@
     }
   }
 
-  @container (max-width: 590px) {
+  @container (max-width: 650px) {
     .is-editor .editor-status-center .editor-dock-action-label {
       display: none;
     }
@@ -919,13 +923,23 @@
     }
   }
 
-  @container (max-width: 480px) {
+  @container (max-width: 590px) {
+    .editor-status-bar.is-editor {
+      padding-inline: var(--ui-space-2);
+      gap: var(--ui-space-1);
+    }
+
+    .is-editor .editor-footer-button.editor-dock-export {
+      min-width: var(--ui-size-control);
+      padding-inline: var(--ui-space-2);
+    }
+
     .is-editor .editor-dock-export .editor-dock-action-label {
       display: none;
     }
   }
 
-  @container (max-width: 410px) {
+  @container (max-width: 459px) {
     .editor-status-bar.is-editor {
       height: auto;
       min-height: var(--ui-statusbar-height);

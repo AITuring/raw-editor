@@ -122,8 +122,22 @@
   }
 }
 
-/* Select padding is deliberately outside Tailwind's component layer so page
- * utilities cannot collapse the shared value/indicator breathing room. */
+/* Keep the trigger, search and options on the same scale, including when a
+ * form or menu supplies its own Tailwind text utilities. */
+:where(.develop-controls-panel, .camera-raw-field, .crop-aspect-controls, .editor-status-bar, .ui-select-compact) {
+  --ui-select-font-size: var(--ui-font-size-label);
+}
+
+:where(select, .ui-select-trigger, .ui-select-option, .ui-select-search, .ui-menu-item) {
+  font-size: var(--ui-select-font-size);
+}
+
+select option,
+.ui-select-trigger > .ui-select-label,
+.ui-select-option > span {
+  font-size: inherit;
+}
+
 .ui-select-trigger,
 .ui-select-option {
   padding-inline: var(--ui-select-padding-inline);
@@ -137,6 +151,7 @@
 /* Settings is an information-dense workspace, not a landing page. Keep its
  * title, category controls, and form rows on one compact rhythm. */
 .settings-panel {
+  container: settings / inline-size;
   --settings-content-inline-size: min(100%, 860px);
   --settings-scrollbar-reserve: var(--ui-space-2);
 
@@ -148,6 +163,7 @@
 .settings-panel-header {
   display: flex;
   width: var(--settings-content-inline-size);
+  margin-inline: auto;
   max-width: 100%;
   flex-direction: column;
   align-items: stretch;
@@ -206,6 +222,7 @@
 
 .settings-panel-scroll {
   width: var(--settings-content-inline-size);
+  margin-inline: auto;
   max-width: 100%;
   min-width: 0;
   scrollbar-gutter: stable;
@@ -235,6 +252,11 @@
   margin-top: var(--ui-space-5);
 }
 
+.settings-item > :first-child {
+  font-size: var(--ui-font-size-body);
+  line-height: var(--ui-line-height-compact);
+}
+
 .settings-item > :not(:first-child) {
   margin-top: var(--ui-space-2);
 }
@@ -242,9 +264,10 @@
 .settings-item .settings-item-description {
   margin-top: var(--ui-space-1);
   color: var(--app-text-secondary);
+  font-size: var(--ui-font-size-label);
 }
 
-@media (max-width: 520px) {
+@container settings (max-width: 520px) {
   .settings-category-tab {
     padding-inline: var(--ui-space-2);
   }

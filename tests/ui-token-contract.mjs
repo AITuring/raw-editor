@@ -12,6 +12,7 @@ const failures = [];
 
 const requiredTokens = [
   '--ui-panel-inset',
+  '--ui-select-font-size',
   '--ui-editor-panel-inset',
   '--ui-floating-viewport-inset',
   '--ui-dialog-inset',
@@ -136,6 +137,21 @@ for (const [selector, token] of selectorContracts) {
   }
 }
 
+// A nested typography utility used to make the label and options larger than
+// the trigger. Check every part of the control, including the search input.
+const selectSizes = styles.match(/:where\(([^)]+)\)\s*\{\s*font-size:\s*var\(--ui-select-font-size\)/)?.[1];
+const selectParts = new Set(selectSizes?.split(',').map((selector) => selector.trim()));
+for (const selector of ['select', '.ui-select-trigger', '.ui-select-option', '.ui-select-search', '.ui-menu-item']) {
+  if (!selectParts.has(selector)) failures.push(`${selector} must use the shared dropdown type scale.`);
+}
+if (
+  !tokens.includes('--ui-select-font-size: var(--ui-font-size-body)') ||
+  !styles.includes('--ui-select-font-size: var(--ui-font-size-label)') ||
+  !/\.ui-select-trigger > \.ui-select-label,\s*\.ui-select-option > span\s*\{\s*font-size: inherit;/.test(styles)
+) {
+  failures.push('Dropdown text must inherit the regular or compact control size.');
+}
+
 const denoiseSurfaceRule = styles.match(/\.denoise-modal-surface\s*\{([^}]*)\}/s)?.[1] ?? '';
 if (!denoiseSurfaceRule.includes('width: min(100%, var(--ui-denoise-dialog-max-width));')) {
   failures.push('Denoise modal must keep a tokenized width cap instead of expanding to the viewport.');
@@ -254,6 +270,9 @@ for (const file of sourceComponentFiles) {
 }
 
 const componentContracts = [
+  ['src/components/ui/Dropdown.tsx', 'ui-select-search'],
+  ['src/components/panel/right/FolderTree/FolderSortMenu.tsx', 'ui-menu-item'],
+  ['src/context/ContextMenuContext.tsx', 'ui-menu-item'],
   ['src/components/panel/editor/EditorToolbar.tsx', 'ui-toolbar editor-command-bar'],
   ['src/components/panel/MainLibrary.tsx', 'ui-toolbar ui-library-toolbar'],
   ['src/components/panel/MainLibrary.tsx', 'ui-chrome-panel'],

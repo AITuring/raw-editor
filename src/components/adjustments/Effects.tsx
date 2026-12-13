@@ -27,10 +27,7 @@ type EffectsPanelProps = {
   appSettings: AppSettings | null;
   onDragStateChange?: (isDragging: boolean) => void;
   variant?: 'all' | 'effects' | 'lensBlur';
-} & (
-  | { isForMask: true; handleLutSelect?: never }
-  | { isForMask?: false; handleLutSelect(path: string): void }
-);
+} & ({ isForMask: true; handleLutSelect?: never } | { isForMask?: false; handleLutSelect(path: string): void });
 
 interface BokehShapeSwitchProps {
   selectedShape: string;
@@ -234,9 +231,7 @@ export default function EffectsPanel({
             />
             {!isForMask && adjustments.glowAmount > 0 && (
               <div className="flex items-center justify-between gap-2 py-0.5">
-                <Text variant={TextVariants.label} className="text-text-secondary">
-                  {t('adjustments.effects.glowStyle')}
-                </Text>
+                <span className="camera-raw-field-label">{t('adjustments.effects.glowStyle')}</span>
                 <div className="w-32">
                   <Dropdown
                     ariaLabel={t('adjustments.effects.glowStyle')}
@@ -371,9 +366,7 @@ export default function EffectsPanel({
                     fillOrigin="min"
                   />
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <Text variant={TextVariants.label} className="text-text-secondary">
-                      {t('adjustments.effects.vignetteStyle')}
-                    </Text>
+                    <span className="camera-raw-field-label">{t('adjustments.effects.vignetteStyle')}</span>
                     <div className="w-36">
                       <Dropdown
                         ariaLabel={t('adjustments.effects.vignetteStyle')}
@@ -381,7 +374,10 @@ export default function EffectsPanel({
                           setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, vignetteStyle: val as any }))
                         }
                         options={[
-                          { label: t('adjustments.effects.vignetteStyles.highlightPriority'), value: 'highlight_priority' },
+                          {
+                            label: t('adjustments.effects.vignetteStyles.highlightPriority'),
+                            value: 'highlight_priority',
+                          },
                           { label: t('adjustments.effects.vignetteStyles.colorPriority'), value: 'color_priority' },
                           { label: t('adjustments.effects.vignetteStyles.paintOverlay'), value: 'paint_overlay' },
                         ]}

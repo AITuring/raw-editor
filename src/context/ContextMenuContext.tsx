@@ -51,7 +51,7 @@ function SubMenu({
   parentRef,
   parentPath,
 }: SubMenuProps) {
-  const { openSubmenu } = useContextMenu();
+  const { openSubmenu, menuState } = useContextMenu();
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [style, setStyle] = useState<any>({ opacity: 0 });
   const [safeAreaPath, setSafeAreaPath] = useState<string | null>(null);
@@ -161,7 +161,13 @@ function SubMenu({
         style={style}
         transition={{ duration: 0.1, ease: 'easeOut' }}
       >
-        <div className={clsx(!CustomComponent && 'ui-popover-surface w-56 p-1.5')} role="menu">
+        <div
+          className={clsx(
+            !CustomComponent && 'ui-popover-surface w-56 p-1.5',
+            menuState.compact && 'ui-select-compact',
+          )}
+          role="menu"
+        >
           {CustomComponent && customOption ? (
             <CustomComponent {...customOption.customProps} hideContextMenu={hideContextMenu} />
           ) : (
@@ -229,7 +235,7 @@ function MenuItem({ option, path, hideContextMenu }: MenuItemProps) {
         aria-expanded={option.submenu ? Boolean(isSubmenuOpen) : undefined}
         aria-haspopup={option.submenu ? 'menu' : undefined}
         className={`
-          flex min-h-8 w-full items-center justify-between gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs
+          ui-menu-item flex min-h-8 w-full items-center justify-between gap-2 rounded-sm px-2.5 py-1.5 text-left
           transition-colors duration-150
           ${option.isDestructive ? 'text-status-error hover:bg-status-error/20' : 'text-text-primary hover:bg-bg-primary'}
           ${option.disabled ? 'text-text-secondary bg-transparent cursor-not-allowed' : ''}
@@ -368,7 +374,7 @@ function ContextMenu() {
             aria-label={ariaLabel}
             className={clsx(
               'ui-popover-surface max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] overflow-y-auto p-1.5',
-              compact ? 'w-48' : 'w-64',
+              compact ? 'ui-select-compact w-48' : 'w-64',
             )}
             role="menu"
           >

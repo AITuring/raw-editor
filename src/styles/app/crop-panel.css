@@ -24,12 +24,13 @@
 
   .crop-field-label {
     color: var(--app-text-secondary);
-    font-size: 11px;
+    font-size: var(--ui-font-size-label);
     line-height: 1.25;
     overflow-wrap: anywhere;
   }
 
   .crop-aspect-controls {
+    --ui-select-padding-inline: var(--ui-space-1-5);
     display: grid;
     min-width: 0;
     grid-template-columns: minmax(0, 1fr) 27px 27px;
@@ -45,7 +46,7 @@
     border-radius: 2px;
     background: color-mix(in srgb, var(--app-surface) 82%, var(--app-bg-secondary));
     color: var(--app-text-primary);
-    font-size: 11px;
+    font-size: var(--ui-font-size-label);
     font-variant-numeric: tabular-nums;
     line-height: 24px;
   }
@@ -54,10 +55,6 @@
     width: 100%;
     padding-inline: 6px;
     box-shadow: none;
-  }
-
-  .crop-select .ui-select-label {
-    font-size: inherit;
   }
 
   .crop-select > svg,
@@ -81,7 +78,6 @@
   .crop-ratio-list .ui-select-option > span {
     min-width: 0;
     overflow: hidden;
-    font-size: 11px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -175,6 +171,7 @@
 
   .crop-inline-tool-group {
     display: flex;
+    flex-wrap: wrap;
     min-width: 0;
     align-items: center;
     gap: 4px;
@@ -197,6 +194,13 @@
       background-color 100ms ease-out,
       color 100ms ease-out,
       box-shadow 100ms ease-out;
+  }
+
+  .crop-inline-tool > span,
+  .crop-collapsible-trigger > span,
+  .crop-panel .camera-raw-slider-label > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .crop-inline-tool > svg,
@@ -643,14 +647,26 @@
     pointer-events: none;
   }
 
-  @container (max-width: 285px) {
-    .crop-field {
-      grid-template-columns: minmax(66px, 0.29fr) minmax(0, 1fr);
-      gap: 6px;
+  @container develop-panel (max-width: 300px) {
+    .crop-panel {
+      --ui-editor-panel-inset: var(--ui-space-3);
     }
 
-    .crop-tool-section {
-      padding-inline: 10px;
+    .crop-field {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--ui-space-1);
+    }
+  }
+
+  @container develop-panel (max-width: 199px) {
+    .crop-aspect-controls {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      justify-items: center;
+    }
+
+    .crop-aspect-controls > :first-child {
+      grid-column: 1 / -1;
+      width: 100%;
     }
   }
 
@@ -666,8 +682,10 @@
       min-height: 44px;
     }
 
-    .crop-aspect-controls {
-      grid-template-columns: minmax(0, 1fr) 44px 44px;
+    @container develop-panel (min-width: 200px) {
+      .crop-aspect-controls {
+        grid-template-columns: minmax(0, 1fr) 44px 44px;
+      }
     }
 
     .crop-icon-button {

@@ -798,7 +798,7 @@
   color: var(--app-text-secondary);
 }
 
-/* CropPanel: 3x2 clean Upright grid (zero text overflow across all locales) */
+/* Crop geometry */
 .develop-panel-content .crop-upright-modes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -823,6 +823,30 @@
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
+}
+
+@container develop-panel (max-width: 300px) {
+  .crop-geometry-group .crop-desqueeze-presets {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container develop-panel (max-width: 210px) {
+  .develop-panel-content .crop-session-button {
+    min-width: 0;
+    padding-inline: var(--ui-space-2);
+  }
+
+  .develop-panel-content .crop-upright-modes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .develop-panel-content .crop-upright-mode {
+    height: auto;
+    min-height: var(--ui-size-control-compact);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .develop-panel-content .crop-upright-mode.is-active {

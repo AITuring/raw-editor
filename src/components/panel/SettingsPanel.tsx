@@ -707,7 +707,7 @@ export default function SettingsPanel({
                       {t('settings.adjustments.title')}
                     </Text>
                     <Text className="mb-4">{t('settings.adjustments.description')}</Text>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
+                    <div className="grid grid-cols-1 @min-[521px]/settings:grid-cols-2 gap-x-6 gap-y-4">
                       <Switch
                         label={t('settings.adjustments.chromaticAberration')}
                         checked={appSettings?.adjustmentVisibility?.chromaticAberration ?? false}

@@ -240,7 +240,7 @@ export default function LUTControl({
   return (
     <div className="mb-2">
       <div className="flex justify-between items-center">
-        <span className="text-sm font-medium text-text-secondary select-none">{t('ui.lut.label')}</span>
+        <span className="camera-raw-field-label select-none">{t('ui.lut.label')}</span>
         <div className="flex items-center gap-1">
           {lutName && (
             <button
@@ -283,14 +283,14 @@ export default function LUTControl({
                     const thumb = previews[entry.path];
                     const isSelected = entry.path === lutPath;
                     return (
-          <button
-            aria-pressed={isSelected}
-            key={entry.path}
+                      <button
+                        aria-pressed={isSelected}
+                        key={entry.path}
                         onMouseEnter={() => onLutHover?.(entry.path)}
                         onMouseLeave={() => onLutHover?.(null)}
                         onClick={() => handleSwatchClick(entry.path)}
                         onContextMenu={(e) => handleContextMenu(e, entry)}
-            className="ui-surface-button relative aspect-square overflow-hidden rounded-md bg-bg-tertiary transition-colors"
+                        className="ui-surface-button relative aspect-square overflow-hidden rounded-md bg-bg-tertiary transition-colors"
                         data-tooltip={entry.name}
                       >
                         {isLoadingPreviews && thumb === undefined ? (
@@ -308,9 +308,9 @@ export default function LUTControl({
                       </button>
                     );
                   })}
-        <button
-          onClick={handleImport}
-          className="ui-surface-button flex aspect-square items-center justify-center rounded-md bg-bg-tertiary text-text-secondary transition-colors duration-150 hover:text-text-primary"
+                  <button
+                    onClick={handleImport}
+                    className="ui-surface-button flex aspect-square items-center justify-center rounded-md bg-bg-tertiary text-text-secondary transition-colors duration-150 hover:text-text-primary"
                     data-tooltip={t('ui.lut.import')}
                   >
                     <Upload size={20} />
@@ -335,10 +335,7 @@ export default function LUTControl({
               {onLutLayersChange ? (
                 <>
                   {activeLayers.map((layer, index) => (
-                    <div
-                      className="rounded-md bg-bg-secondary/60 px-2 py-1.5 space-y-1.5"
-                      key={layer.id}
-                    >
+                    <div className="rounded-md bg-bg-secondary/60 px-2 py-1.5 space-y-1.5" key={layer.id}>
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-[11px] font-medium text-text-primary truncate">
                           {`${index + 1}. ${layer.name}`}

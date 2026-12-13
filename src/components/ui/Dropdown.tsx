@@ -1,9 +1,8 @@
 import { useState, useEffect, useId, useRef, useMemo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown } from 'lucide-react';
+import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Input from './Input';
-import Text from './Text';
-import { TEXT_COLOR_KEYS, TextColors, TextVariants, TextWeights } from '../../types/typography';
 import clsx from 'clsx';
 
 export interface OptionItem<T extends React.Key> {
@@ -47,6 +46,7 @@ const Dropdown = <T extends React.Key>({
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useAnchoredPopover(isOpen, triggerRef, setIsOpen);
   const listRef = useRef<HTMLDivElement>(null);
   const focusOnOpen = useRef<'selected' | 'first' | 'last' | null>(null);
   const listId = useId();
@@ -178,11 +178,11 @@ const Dropdown = <T extends React.Key>({
         ref={triggerRef}
         type="button"
       >
-        <Text as="span" className="ui-select-label" variant={TextVariants.label} color={TextColors.primary}>
+        <span className={clsx('ui-select-label', !selectedOption && 'font-normal text-text-secondary')}>
           {selectedOption ? selectedOption.label : placeholder}
-        </Text>
+        </span>
         <ChevronDown
-          className={`${TEXT_COLOR_KEYS[TextColors.secondary]} transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+          className={clsx('shrink-0 text-text-secondary transition-transform duration-200', isOpen && 'rotate-180')}
           size={16}
         />
       </button>
@@ -191,7 +191,9 @@ const Dropdown = <T extends React.Key>({
         {isOpen && (
           <motion.div
             animate={{ opacity: 1, scale: 1 }}
-            className="absolute right-0 mt-2 w-full origin-top-right z-20"
+            className="ui-anchored-popover"
+            popover="manual"
+            ref={popupRef}
             exit={{ opacity: 0, scale: 0.95 }}
             initial={{ opacity: 0, scale: 0.95 }}
             transition={{ duration: 0.1, ease: 'easeOut' }}
@@ -212,7 +214,7 @@ const Dropdown = <T extends React.Key>({
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder={searchPlaceholder}
                   autoFocus={true}
-                  className="mb-2"
+                  className="ui-select-search mb-2"
                 />
               )}
 
@@ -233,14 +235,8 @@ const Dropdown = <T extends React.Key>({
                     tabIndex={-1}
                     type="button"
                   >
-                    <Text
-                      as="span"
-                      color={TextColors.primary}
-                      weight={isSelected ? TextWeights.semibold : TextWeights.normal}
-                    >
-                      {option.label}
-                    </Text>
-                    {isSelected && <Check size={16} className={TEXT_COLOR_KEYS[TextColors.primary]} />}
+                    <span className="min-w-0 wrap-anywhere">{option.label}</span>
+                    {isSelected && <Check size={16} className="shrink-0" />}
                   </button>
                 );
               })}
