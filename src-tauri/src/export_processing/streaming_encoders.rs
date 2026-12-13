@@ -244,7 +244,7 @@ where
         ));
     }
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
-        let mut compressor = MozjpegCompressor::new(MozjpegColorSpace::JCS_RGB);
+        let mut compressor = MozjpegCompressor::new(MozjpegColorSpace::JCS_EXT_RGBA);
         compressor.set_fastest_defaults();
         compressor.set_size(width as usize, height as usize);
         compressor.set_quality(f32::from(jpeg_quality.clamp(1, 100)));
@@ -289,14 +289,10 @@ where
             encoder.write_marker(MozjpegMarker::APP(1), &marker);
         }
         let mut written_rows = 0_u32;
-        let mut rgb_row = vec![0_u8; width as usize * 3];
         {
             let mut sink = |rgba_row: &[u8]| -> Result<(), String> {
                 validate_streamed_rgba_row(rgba_row, width, height, written_rows)?;
-                for (rgba, rgb) in rgba_row.chunks_exact(4).zip(rgb_row.chunks_exact_mut(3)) {
-                    rgb.copy_from_slice(&rgba[..3]);
-                }
-                encoder.write_scanlines(&rgb_row).map_err(|error| {
+                encoder.write_scanlines(rgba_row).map_err(|error| {
                     format!("Failed to stream JPEG row {written_rows}: {error}")
                 })?;
                 written_rows += 1;

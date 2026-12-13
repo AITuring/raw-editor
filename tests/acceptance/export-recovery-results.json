@@ -1,0 +1,365 @@
+{
+  "processVersion": 26,
+  "format": "JPEG",
+  "quality": 91,
+  "resize": null,
+  "measurements": {
+    "sample": {
+      "baseline": {
+        "ms": 18355,
+        "maxRssBytes": 2766241792,
+        "cpu": 68.509
+      },
+      "candidate": {
+        "ms": 16857,
+        "maxRssBytes": 2700410880,
+        "cpu": 62.673
+      }
+    },
+    "batch": {
+      "baseline": {
+        "ms": 198837,
+        "maxRssBytes": 3423551488,
+        "cpu": 720.28
+      },
+      "candidate": {
+        "ms": 482064,
+        "maxRssBytes": 3028910080,
+        "cpu": 1655.517
+      }
+    },
+    "repeat": {
+      "baseline": {
+        "ms": 198837,
+        "maxRssBytes": 3423551488,
+        "cpu": 720.28
+      },
+      "candidate": {
+        "ms": 167826,
+        "maxRssBytes": 3388325888,
+        "cpu": 592.915
+      }
+    },
+    "lowIso": {
+      "baseline": {
+        "ms": 14165,
+        "maxRssBytes": 2718400512,
+        "cpu": 40.092
+      },
+      "candidate": {
+        "ms": 13407,
+        "maxRssBytes": 2535096320,
+        "cpu": 35.255
+      }
+    }
+  },
+  "verifiedIdentical": {
+    "batch": 50,
+    "repeat": 50,
+    "sample": 4,
+    "restart": 4,
+    "lowIso": 4
+  },
+  "batchFiles": [
+    {
+      "file": "01-RAW-0.jpg",
+      "width": 8256,
+      "height": 5504,
+      "sha256": "6df2e4d80bcbe625baf3ed0b6be3aa0c9692dd3543da8ea6fa205cd1c92b2dd6"
+    },
+    {
+      "file": "02-RAW-1.jpg",
+      "width": 5504,
+      "height": 8256,
+      "sha256": "dd2384b92c2c2e8ed06389afb4f92ba3dec43834a708b54e5666a8d0dfc6978f"
+    },
+    {
+      "file": "03-RAW-2.jpg",
+      "width": 6048,
+      "height": 4024,
+      "sha256": "2e7794f8a2c38af475c8fad8ada98168a6ea7b6be4b69829506e8a32b2cd81af"
+    },
+    {
+      "file": "04-RAW-3.jpg",
+      "width": 7008,
+      "height": 4672,
+      "sha256": "cd6e854311bda64e328f0bd79c487d8a00bf4036b587c059cece63f28eb63190"
+    },
+    {
+      "file": "05-RAW-4.jpg",
+      "width": 6336,
+      "height": 9504,
+      "sha256": "85e326cea107d3cceac14b127fe8403b7e9c4537e0c83b678658322137aaf3c0"
+    },
+    {
+      "file": "06-RAW-5.jpg",
+      "width": 8256,
+      "height": 5504,
+      "sha256": "b53eb8fbfce5da024ca074016c462fb028a99ade27a15e8166256f1db652b890"
+    },
+    {
+      "file": "07-RAW-6.jpg",
+      "width": 6048,
+      "height": 4024,
+      "sha256": "43c54b34fcc5f0752b23044563e4abd46362fc73d99ec8d79eaf1aaf47adf26c"
+    },
+    {
+      "file": "08-RAW-7.jpg",
+      "width": 7008,
+      "height": 4672,
+      "sha256": "878469d14e862c634f24b9dfbcc51c571653597612bd3b5aa409cc9e4c365c42"
+    },
+    {
+      "file": "09-RAW-8.jpg",
+      "width": 6336,
+      "height": 9504,
+      "sha256": "3dab5af887c97294b73d9edb3395bae5ed6d158d0d38ee24b83469c2fb45600e"
+    },
+    {
+      "file": "10-RAW-9.jpg",
+      "width": 9504,
+      "height": 6336,
+      "sha256": "d2d611e3cd5bc4c41c59b7d6e89c5ea1b9e919725c2603879fc775bc531a7395"
+    },
+    {
+      "file": "11-RAW-10.jpg",
+      "width": 8256,
+      "height": 5504,
+      "sha256": "90a1ff2a167047edc15ed20800bd24709184f444b950fb2119591eb443c83716"
+    },
+    {
+      "file": "12-RAW-11.jpg",
+      "width": 5504,
+      "height": 8256,
+      "sha256": "3ebc4f8ff130b2b5eb9335117903f1950ec46d56db7b467f17803baec249a1f3"
+    },
+    {
+      "file": "13-RAW-12.jpg",
+      "width": 8256,
+      "height": 5504,
+      "sha256": "c9b4628a6e15ec595c1773edfb3079140e29fac6b0e27772083424eab3f17a56"
+    },
+    {
+      "file": "14-RAW-13.jpg",
+      "width": 8256,
+      "height": 5504,
+      "sha256": "248c5ed99469569ede4d95071ef1a3771016f3419efbe32b41aa84be7c8f7d1d"
+    },
+    {
+      "file": "15-RAW-14.jpg",
+      "width": 5504,
+      "height": 8256,
+      "sha256": "59438f5b5002821ece667bf2e6ca44f56d7bffb1a1d54ed00c908950a5eaa708"
+    },
+    {
+      "file": "16-RAW-15.jpg",
+      "width": 8256,
+      "height": 5504,
+      "sha256": "dc5845482cd392e9a6034e217dfddd0292e7726b8f99f2d5353e2e89a7c45389"
+    },
+    {
+      "file": "17-RAW-16.jpg",
+      "width": 8256,
+      "height": 5504,
+      "sha256": "48298bd222cafd83b8204a0cb902f4bae3ec99bcfbb0e07674fdbf471af2ac52"
+    },
+    {
+      "file": "18-RAW-17.jpg",
+      "width": 8256,
+      "height": 5504,
+      "sha256": "4125b77f9896faa2fc5a6267287b2f4426e69872b011660a25f7c4d5ae2a3d44"
+    },
+    {
+      "file": "19-RAW-18.jpg",
+      "width": 8256,
+      "height": 5504,
+      "sha256": "b294305400d5b52b07839829b491edb939f3ae979dcfdb4d597c454bb1f04a59"
+    },
+    {
+      "file": "20-RAW-19.jpg",
+      "width": 5504,
+      "height": 8256,
+      "sha256": "7e602c838930d70ff13904a147953811ec9c47cdcd22ff75df34dbc1ffa51981"
+    },
+    {
+      "file": "21-RAW-20.jpg",
+      "width": 6048,
+      "height": 4024,
+      "sha256": "672ae56bb392fd759df14b3ee198cf6d6ac4f3f56d61289856660030b1431f3a"
+    },
+    {
+      "file": "22-RAW-21.jpg",
+      "width": 6048,
+      "height": 4024,
+      "sha256": "81a0d59492c2d49ff651a300b93b123f254b1fd06def52c7890c79751680dda4"
+    },
+    {
+      "file": "23-RAW-22.jpg",
+      "width": 6048,
+      "height": 4024,
+      "sha256": "502b69c1af0d5178d28dc54ea1ed496944e9d44e930e2224a6bcc106bbda3e82"
+    },
+    {
+      "file": "24-RAW-23.jpg",
+      "width": 6048,
+      "height": 4024,
+      "sha256": "99e811d1cb72f42794fffac3f9ef20cb3559374306d0a0ce6e2522780e9b4725"
+    },
+    {
+      "file": "25-RAW-24.jpg",
+      "width": 6048,
+      "height": 4024,
+      "sha256": "c49941fc9ece3a75714646feee94a0e3308071b869b0660fb4b32876221eae93"
+    },
+    {
+      "file": "26-RAW-25.jpg",
+      "width": 6048,
+      "height": 4024,
+      "sha256": "e562e964c3e101360c5c3915217bc19401569a00603136eb8e1946fbe0fa1a3c"
+    },
+    {
+      "file": "27-RAW-26.jpg",
+      "width": 6048,
+      "height": 4024,
+      "sha256": "0c17964c9fd4ba5a3a3db38b0b8a9b3ce113f42efc0804b2719150ca8255d409"
+    },
+    {
+      "file": "28-RAW-27.jpg",
+      "width": 6048,
+      "height": 4024,
+      "sha256": "0b677e5a640d54268af2bbacc6dd80a5ae8b1e1fe7ddcc12eaecac3a104e37d6"
+    },
+    {
+      "file": "29-RAW-28.jpg",
+      "width": 6048,
+      "height": 4024,
+      "sha256": "517dc94743d80ba3282310c5da43d124d20ea59cd50484f2e2b065bea155b478"
+    },
+    {
+      "file": "30-RAW-29.jpg",
+      "width": 6048,
+      "height": 4024,
+      "sha256": "1d445c590439b38f2658c42c34167855ef5ba7593d90953d8fb4dd939fc31b8b"
+    },
+    {
+      "file": "31-RAW-30.jpg",
+      "width": 7008,
+      "height": 4672,
+      "sha256": "01a73f4cdcbfef3b1bc01c266bf9ff291dab31404d0c11d612c37392dbf06e35"
+    },
+    {
+      "file": "32-RAW-31.jpg",
+      "width": 4672,
+      "height": 7008,
+      "sha256": "790860d78f20a01c249a0ab98b6be06d2b5c595e60a801fa2b18fe3866aa8c76"
+    },
+    {
+      "file": "33-RAW-32.jpg",
+      "width": 7008,
+      "height": 4672,
+      "sha256": "1a070e547b0f721d312771cebad88d085aa94e2889ce5f5c81ab7f83549d182e"
+    },
+    {
+      "file": "34-RAW-33.jpg",
+      "width": 7008,
+      "height": 4672,
+      "sha256": "21b57fb5394fe4cc1505ed6a48726b1346c0ee866a9805c564a5fc25fa5ba041"
+    },
+    {
+      "file": "35-RAW-34.jpg",
+      "width": 7008,
+      "height": 4672,
+      "sha256": "2f9c0d76544c523b619c13964fe16f7289cad28e3f7fd176886ad8fec0dc86ea"
+    },
+    {
+      "file": "36-RAW-35.jpg",
+      "width": 7008,
+      "height": 4672,
+      "sha256": "0f14e9ed99adfe639f74ee8647cf38f555c9916bce1e3acdf49d1c4c3de299d2"
+    },
+    {
+      "file": "37-RAW-36.jpg",
+      "width": 7008,
+      "height": 4672,
+      "sha256": "7073d191c907875afb232e7619d1aa49cc5e1e3d68e193902a206af0f3d9e3f7"
+    },
+    {
+      "file": "38-RAW-37.jpg",
+      "width": 4672,
+      "height": 7008,
+      "sha256": "7ea24f103c036bd652ef542b9447dc6bae19b553055fed2cf3b64fd7930e2dbf"
+    },
+    {
+      "file": "39-RAW-38.jpg",
+      "width": 7008,
+      "height": 4672,
+      "sha256": "95fc753b228590208f033759655d7cf203945de0ab9a806770f7932e72ed6f03"
+    },
+    {
+      "file": "40-RAW-39.jpg",
+      "width": 7008,
+      "height": 4672,
+      "sha256": "9e7ddefae73f5e5bf1541bfb5dab45be40b8b2f0bef114a14aab9590f71571a4"
+    },
+    {
+      "file": "41-RAW-40.jpg",
+      "width": 6336,
+      "height": 9504,
+      "sha256": "9c6512f6679597c4bd8fb79cfa16688f55c841ab3fa32eccf7db717ada1bd78f"
+    },
+    {
+      "file": "42-RAW-41.jpg",
+      "width": 6336,
+      "height": 9504,
+      "sha256": "f1af1eb72c9e23ef0e72510e6537bbe78f4d907eb2e0b657c76886edd90a3d14"
+    },
+    {
+      "file": "43-RAW-42.jpg",
+      "width": 9504,
+      "height": 6336,
+      "sha256": "ad720626294b963a28bd648b4f8918fa15242286ca62ae49b06af69f243d583d"
+    },
+    {
+      "file": "44-RAW-43.jpg",
+      "width": 9504,
+      "height": 6336,
+      "sha256": "39a4cc11d4fef6217be393d67545800e2fe64628318ded40e3911f0d73be2057"
+    },
+    {
+      "file": "45-RAW-44.jpg",
+      "width": 9504,
+      "height": 6336,
+      "sha256": "d1eb2df9c8738576662d2a260e31f34561ea955d92a00f14b6182c23fd0c09b4"
+    },
+    {
+      "file": "46-RAW-45.jpg",
+      "width": 9504,
+      "height": 6336,
+      "sha256": "5d81abd81e2e1ae2d513742e727bc4127148b7176da6b9a54d4f7622082961a5"
+    },
+    {
+      "file": "47-RAW-46.jpg",
+      "width": 9504,
+      "height": 6336,
+      "sha256": "b646663353f15a87682340219b981ab46a915f306ded3460aa5fef6ea39eae6c"
+    },
+    {
+      "file": "48-RAW-47.jpg",
+      "width": 6336,
+      "height": 9504,
+      "sha256": "f08b6988c913d1d523b8508ab1789e958fd72248e21b5d4820e5bccc5ee62284"
+    },
+    {
+      "file": "49-RAW-48.jpg",
+      "width": 6336,
+      "height": 9504,
+      "sha256": "19ce71f838717d1741762c9fac5378bb2d50e3271264a5ad5e1bdf469d899ec8"
+    },
+    {
+      "file": "50-RAW-49.jpg",
+      "width": 9504,
+      "height": 6336,
+      "sha256": "05b61aebafb9b522103dd75797f8c2d63b4f6fb3cd38a0cded9c6a55b7c0870b"
+    }
+  ]
+}

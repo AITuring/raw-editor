@@ -346,6 +346,7 @@ fn validate_render_dimensions(width: u32, height: u32, max_dim: u32) -> Result<(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn process_and_stream_rgba_rows(
     context: &GpuContext,
     state: &tauri::State<AppState>,
@@ -353,6 +354,7 @@ pub fn process_and_stream_rgba_rows(
     mut request: RenderRequest,
     caller_id: &str,
     float_export: bool,
+    release_input: bool,
     row_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(u32, u32), String> {
     let start_time = Instant::now();
@@ -360,7 +362,7 @@ pub fn process_and_stream_rgba_rows(
     validate_render_dimensions(width, height, context.limits.max_texture_dimension_2d)?;
 
     populate_dehaze_airlight(&mut request.adjustments, base_image);
-    let (processor_lock, cache_lock) = lock_gpu_resources(
+    let (processor_lock, mut cache_lock) = lock_gpu_resources(
         context,
         state.inner(),
         base_image,
@@ -370,13 +372,20 @@ pub fn process_and_stream_rgba_rows(
     )?;
     let processor_state = processor_lock.as_ref().unwrap();
     let cache = cache_lock.as_ref().unwrap();
-    let (_, out_width, out_height, _, _) = processor_state.processor.run(
+    let rendered = processor_state.processor.run(
         &cache.texture_view,
         cache.width,
         cache.height,
         request,
         GpuRenderOutput::StreamRows(row_sink),
-    )?;
+    );
+    // The next batch item usually has a different source. Keep the reusable
+    // tile processor, but release this input before the next full RAW decode.
+    // Drop it under the same lock so a newer preview cannot be evicted.
+    if release_input {
+        drop(cache_lock.take());
+    }
+    let (_, out_width, out_height, _, _) = rendered?;
 
     log::info!(
         "[{}] {}x{} streamed from GPU tiles in {:?}",

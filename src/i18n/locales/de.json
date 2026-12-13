@@ -1115,6 +1115,13 @@
       "removeGps": "GPS-Daten entfernen",
       "saveWithMetadata": "Mit Metadaten speichern"
     },
+    "recovery": {
+      "confirm": "Eintrag entfernen? Originale und exportierte Dateien bleiben erhalten.",
+      "discard": "Eintrag entfernen",
+      "resume": "Export fortsetzen",
+      "summary": "{{done}} von {{total}} fertig · {{failed}} fehlgeschlagen",
+      "title": "Offene Exporte"
+    },
     "resize": {
       "dontEnlarge": "Nicht vergrößern",
       "modes": {

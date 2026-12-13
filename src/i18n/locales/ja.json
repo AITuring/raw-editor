@@ -1113,6 +1113,13 @@
       "removeGps": "GPSデータを削除",
       "saveWithMetadata": "メタデータを含めて保存"
     },
+    "recovery": {
+      "confirm": "復旧記録を削除しますか？元画像と書き出したファイルは残ります。",
+      "discard": "記録を削除",
+      "resume": "再開",
+      "summary": "{{total}} 枚中 {{done}} 枚完了 · {{failed}} 枚失敗",
+      "title": "未完了の書き出し"
+    },
     "resize": {
       "dontEnlarge": "拡大しない",
       "modes": {

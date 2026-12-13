@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import debounce from 'lodash.debounce';
 import Switch from '../../ui/Switch';
+import ExportRecovery from '../../modals/ExportRecovery';
 import Button from '../../ui/Button';
 import Dropdown from '../../ui/Dropdown';
 import Slider from '../../ui/Slider';
@@ -924,6 +925,7 @@ export default function ExportPanel({
       </div>
 
       <div className="ui-panel-footer">
+        {onClose && <ExportRecovery inline />}
         {isExporting && (
           <TaskProgress
             ariaLabel={isCancelling ? t('export.status.cancelling') : t('export.status.exporting')}

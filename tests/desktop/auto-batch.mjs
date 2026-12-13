@@ -23,13 +23,16 @@ const button = (selector, label) =>
   waitFor(() => [...document.querySelectorAll(selector)].find((el) => el.innerText.trim() === label));
 
 async function test() {
-  const { paths, phase, editor, delivery, formatsOnly, syncOnly, cold } = await (
-    await fetch('/case.json', { cache: 'no-store' })
-  ).json();
+  const fixture = await (await fetch('/case.json', { cache: 'no-store' })).json();
+  const { paths, phase, editor, delivery, formatsOnly, syncOnly, cold } = fixture;
   const n = paths.length;
   await report('boot', { phase, origin: location.origin });
   await waitFor(() => useSettingsStore.getState().appSettings);
   await sleep(700);
+  if (fixture.fullSize) {
+    const { testFullSize } = await import('./full-size.mjs');
+    return testFullSize(fixture, { report, waitFor, sleep });
+  }
   const settings = useSettingsStore.getState().appSettings;
   useSettingsStore
     .getState()

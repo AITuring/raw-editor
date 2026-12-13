@@ -82,26 +82,28 @@ fn enhance_buffer(
         return;
     }
 
+    if sensor_iso.is_some_and(|iso| iso <= 400) {
+        enhance_low_iso(buffer, color_nr_inv_sigma, sharpening_amount, version);
+        return;
+    }
     let mut ycbcr_buffer = vec![0.0f32; w * h * 3];
-
-    let src = buffer.as_raw();
-
-    ycbcr_buffer
-        .par_chunks_mut(3)
-        .zip(src.par_chunks(3))
-        .for_each(|(dest, pixel)| {
-            let (y, cb, cr) = rgb_to_yc_only(pixel[0], pixel[1], pixel[2]);
-            dest[0] = y;
-            dest[1] = cb;
-            dest[2] = cr;
-        });
+    fill_guide(&mut ycbcr_buffer, buffer.as_raw());
 
     if let Some(iso) = sensor_iso {
         if color_nr_inv_sigma > 0.0 {
             let noise = ((iso.max(400) as f32 / 400.0).log2() / 4.0).clamp(0.0, 1.0);
             let strength = (color_nr_inv_sigma * 2.0).min(1.0);
             let sigma = (0.009 + 0.027 * noise) * (0.5 + color_nr_inv_sigma);
-            filter_sensor_chroma(buffer, &ycbcr_buffer, strength, sigma, 1, version >= 14);
+            filter_sensor_chroma::<true>(
+                buffer.as_mut(),
+                w,
+                0,
+                &ycbcr_buffer,
+                strength,
+                sigma,
+                1,
+                version >= 14,
+            );
             // At high ISO, demosaicing spreads chroma noise over several
             // pixels. Filter this residual on a wider grid, reusing the
             // original luma and the same allocation for the second pass.
@@ -114,8 +116,10 @@ fn enhance_buffer(
                         dst[1] = cb;
                         dst[2] = cr;
                     });
-                filter_sensor_chroma(
-                    buffer,
+                filter_sensor_chroma::<true>(
+                    buffer.as_mut(),
+                    w,
+                    0,
                     &ycbcr_buffer,
                     strength * noise.sqrt(),
                     sigma * 0.8,
@@ -230,7 +234,9 @@ fn enhance_buffer(
         }
     } else if sharpening_amount > 0.0 {
         apply_gentle_detail_enhance(
-            buffer,
+            buffer.as_mut(),
+            w,
+            0,
             &ycbcr_buffer,
             sharpening_amount,
             sensor_iso.is_some(),
@@ -238,15 +244,71 @@ fn enhance_buffer(
     }
 }
 
-pub(super) fn apply_gentle_detail_enhance(
-    buffer: &mut image::ImageBuffer<image::Rgb<f32>, Vec<f32>>,
+fn fill_guide(dst: &mut [f32], rgb: &[f32]) {
+    dst.par_chunks_mut(3072)
+        .zip(rgb.par_chunks(3072))
+        .for_each(|(row, pixels)| {
+            for (dest, p) in row.chunks_exact_mut(3).zip(pixels.chunks_exact(3)) {
+                let (y, cb, cr) = rgb_to_yc_only(p[0], p[1], p[2]);
+                dest.copy_from_slice(&[y, cb, cr]);
+            }
+        });
+}
+
+// At base ISO both operators read the original guide, with a maximum
+// radius of three. Carry the overlap forward before overwriting RGB.
+fn enhance_low_iso(buffer: &mut Rgb32FImage, nr: f32, sharp: f32, version: u32) {
+    if nr <= 0. && sharp <= 0. {
+        return;
+    }
+    const BAND: usize = 128;
+    const HALO: usize = 3;
+    let (w, h) = (buffer.width() as usize, buffer.height() as usize);
+    let row = w * 3;
+    let mut guide = vec![0.; row * h.min(BAND + 2 * HALO)];
+    let mut filled = 0;
+    for first in (0..h).step_by(BAND) {
+        let last = (first + BAND).min(h);
+        let start = first.saturating_sub(HALO);
+        let end = (last + HALO).min(h);
+        let guide = &mut guide[..(end - start) * row];
+        // The final strip may be smaller than the previous strip.
+        fill_guide(
+            &mut guide[(filled - start) * row..],
+            &buffer.as_raw()[filled * row..end * row],
+        );
+        let rows = &mut buffer.as_mut()[first * row..last * row];
+        if nr > 0. {
+            filter_sensor_chroma::<true>(
+                rows,
+                w,
+                first - start,
+                guide,
+                (nr * 2.).min(1.),
+                0.009 * (0.5 + nr),
+                1,
+                version >= 14,
+            );
+        }
+        if sharp > 0. {
+            apply_gentle_detail_enhance(rows, w, first - start, guide, sharp, true);
+        }
+        filled = end;
+        if last < h {
+            guide.copy_within((last - HALO - start) * row.., 0);
+        }
+    }
+}
+
+fn apply_gentle_detail_enhance(
+    output: &mut [f32],
+    w: usize,
+    first: usize,
     ycbcr_source: &[f32],
     amount: f32,
     extended: bool,
 ) {
-    let w = buffer.width() as usize;
-    let h = buffer.height() as usize;
-
+    let h = ycbcr_source.len() / (3 * w);
     let mut temp_blur = vec![0.0; w * h];
     let radius = 2i32;
 
@@ -267,12 +329,11 @@ pub(super) fn apply_gentle_detail_enhance(
             }
         });
 
-    let output = buffer.as_mut();
-
     output
         .par_chunks_mut(w * 3)
         .enumerate()
         .for_each(|(y, rgb_row)| {
+            let y = first + y;
             for x in 0..w {
                 let mut blur_sum = 0.0;
                 let mut count = 0;
@@ -583,21 +644,52 @@ fn filter_sensor_luma(
 
 // Symmetric sampling avoids the legacy (-5, -1, +3) grid's directional
 // shift. Use the immutable luminance/chroma buffer also used for sharpening.
-fn filter_sensor_chroma(
-    buffer: &mut Rgb32FImage,
+#[allow(clippy::too_many_arguments)]
+fn filter_sensor_chroma<const SIMD: bool>(
+    buffer: &mut [f32],
+    w: usize,
+    first: usize,
     src: &[f32],
     strength: f32,
     sigma: f32,
     stride: isize,
     repair_fringe: bool,
 ) {
-    let w = buffer.width() as usize;
-    let h = buffer.height() as usize;
+    let h = src.len() / (3 * w);
+    let radius = 3 * stride as usize;
     buffer
         .par_chunks_mut(w * 3)
         .enumerate()
-        .for_each(|(y, row)| {
-            for (x, out) in row.chunks_exact_mut(3).enumerate() {
+        .for_each(|(row_index, row)| {
+            let y = first + row_index;
+            let mut x = 0;
+            while x < w {
+                if SIMD && y >= radius && y + radius < h && x >= radius && x + 3 + radius < w {
+                    let start = (y * w + x) * 3;
+                    chroma_four(
+                        &mut row[x * 3..x * 3 + 12],
+                        src,
+                        start,
+                        w,
+                        strength,
+                        sigma,
+                        stride,
+                    );
+                    if repair_fringe {
+                        for k in 0..4 {
+                            fringe::repair(
+                                &mut row[(x + k) * 3..(x + k + 1) * 3],
+                                src,
+                                start + k * 3,
+                                w,
+                                strength,
+                            );
+                        }
+                    }
+                    x += 4;
+                    continue;
+                }
+                let out = &mut row[x * 3..x * 3 + 3];
                 let start = (y * w + x) * 3;
                 let (l, cb, cr) = (src[start], src[start + 1], src[start + 2]);
                 // Permit greater absolute variation as shot noise grows with signal.
@@ -635,6 +727,118 @@ fn filter_sensor_chroma(
                 if repair_fringe {
                     fringe::repair(out, src, start, w, strength);
                 }
+                x += 1;
             }
         });
+}
+
+// One lane per pixel. Accumulate neighbours in scalar order, including the
+// same division and distance penalty, so there is no approximation of weights.
+fn chroma_four(
+    out: &mut [f32],
+    src: &[f32],
+    start: usize,
+    w: usize,
+    strength: f32,
+    sigma: f32,
+    stride: isize,
+) {
+    use wide::f32x4 as V;
+    #[inline(always)]
+    fn load(p: &[f32]) -> [V; 3] {
+        let p = &p[..12];
+        [
+            V::new([p[0], p[3], p[6], p[9]]),
+            V::new([p[1], p[4], p[7], p[10]]),
+            V::new([p[2], p[5], p[8], p[11]]),
+        ]
+    }
+    let [l, cb, cr] = load(&src[start..]);
+    let inv = V::ONE / ((sigma * sigma) * (0.15 + 4.0 * l.clamp(V::ZERO, V::ONE)));
+    let (mut sum_b, mut sum_r, mut total) = (V::ZERO, V::ZERO, V::ONE);
+    for dy in [-3isize, -1, 0, 1, 3] {
+        for dx in [-3isize, -1, 0, 1, 3] {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
+            let i = start.wrapping_add_signed((dy * w as isize + dx) * 3 * stride);
+            let [y, b, r] = load(&src[i..]);
+            let (dl, db, dr) = (y - l, b - cb, r - cr);
+            let distance = (dl * dl * 0.5 + db * db + dr * dr) * inv;
+            let weight =
+                V::ONE / (V::ONE + distance * distance + 0.028 * (dx * dx + dy * dy) as f32);
+            sum_b += db * weight;
+            sum_r += dr * weight;
+            total += weight;
+        }
+    }
+    let mix = V::splat(strength) / total;
+    let b = (sum_b * mix).to_array();
+    let r = (sum_r * mix).to_array();
+    for (k, p) in out.chunks_exact_mut(3).enumerate() {
+        let (red, green, blue) = yc_to_rgb(0., b[k], r[k]);
+        p[0] += red;
+        p[1] += green;
+        p[2] += blue;
+    }
+}
+
+#[cfg(test)]
+mod band_tests {
+    use super::*;
+    #[test]
+    fn banded_and_simd_match_full_scalar_guide_bit_for_bit() {
+        for (w, h) in [(1, 1), (5, 129), (33, 128), (57, 257), (78, 261)] {
+            let original = Rgb32FImage::from_fn(w, h, |x, y| {
+                image::Rgb(std::array::from_fn(|c| {
+                    ((x * 47 + y * 23 + c as u32 * 31) % 127) as f32 / 103.
+                }))
+            });
+            let mut guide = vec![0.; original.as_raw().len()];
+            fill_guide(&mut guide, original.as_raw());
+            for stride in [1, 3] {
+                let mut actual = original.clone();
+                let mut expected = original.clone();
+                filter_sensor_chroma::<false>(
+                    expected.as_mut(),
+                    w as usize,
+                    0,
+                    &guide,
+                    1.,
+                    0.009,
+                    stride,
+                    true,
+                );
+                if stride == 1 {
+                    apply_gentle_detail_enhance(
+                        expected.as_mut(),
+                        w as usize,
+                        0,
+                        &guide,
+                        0.35,
+                        true,
+                    );
+                    enhance_low_iso(&mut actual, 0.5, 0.35, 26);
+                } else {
+                    filter_sensor_chroma::<true>(
+                        actual.as_mut(),
+                        w as usize,
+                        0,
+                        &guide,
+                        1.,
+                        0.009,
+                        stride,
+                        true,
+                    );
+                }
+                for (i, (a, b)) in expected.iter().zip(actual.iter()).enumerate() {
+                    assert_eq!(
+                        a.to_bits(),
+                        b.to_bits(),
+                        "{w}x{h} stride {stride}, sample {i}"
+                    );
+                }
+            }
+        }
+    }
 }

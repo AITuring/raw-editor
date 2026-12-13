@@ -24,6 +24,7 @@ import CollageModal from './CollageModal';
 import ImageStackModal from './ImageStackModal';
 import ExportImageDialog, { type ExportPhaseListener } from '../../features/export/ExportImageDialog';
 import { AppSettings, AlbumItem, AlbumGroup, Invokes } from '../ui/AppProperties';
+import ExportRecovery from './ExportRecovery';
 import BatchExportDialog from './BatchExportDialog';
 import { Status } from '../ui/ExportImportProperties';
 import { CopyPasteSettings } from '../../utils/adjustments';
@@ -331,6 +332,7 @@ export default function AppModals(props: AppModalsProps) {
 
   return (
     <>
+      {!batchState && <ExportRecovery />}
       {batchState && (
         <BatchExportDialog
           exportState={batchState}

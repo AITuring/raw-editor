@@ -1,0 +1,514 @@
+//! Desktop batches keep an immutable plan and one small receipt per file.
+//! The digest goes to disk before the atomic rename. A crash on either side
+//! of that rename is resolved by checking the destination, not a counter.
+use super::{ExportAdjustmentsMode, ExportSettings, ExportTaskEventScope, export_images_impl};
+use crate::{AppSettings, AppState, file_management::parse_virtual_path};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+use tauri::{AppHandle, Manager};
+use tempfile::NamedTempFile;
+use uuid::Uuid;
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+struct Stamp {
+    len: u64,
+    modified: SystemTime,
+}
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let meta = fs::metadata(path).ok()?;
+    Some(Stamp {
+        len: meta.len(),
+        modified: meta.modified().ok()?,
+    })
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Item {
+    pub path: String,
+    pub output: PathBuf,
+    pub edits: Option<Value>,
+    source: Option<Stamp>,
+    original: Option<Stamp>,
+}
+
+impl Item {
+    pub fn new(path: String, output: PathBuf, mode: &ExportAdjustmentsMode, tracked: bool) -> Self {
+        let mut item = Self {
+            path,
+            output,
+            edits: None,
+            source: None,
+            original: None,
+        };
+        if tracked {
+            let (source, sidecar) = parse_virtual_path(&item.path);
+            item.source = stamp(&source);
+            item.original = stamp(&item.output);
+            item.edits = match mode {
+                ExportAdjustmentsMode::UseSidecars {
+                    active_adjustments: Some(adj),
+                    ..
+                } if mode.is_active_edit(&item.path) => Some(adj.clone()),
+                // An unreadable sidecar remains an individual error. Allow
+                // loading it again after the user repairs it.
+                _ => crate::exif_processing::load_sidecar_checked(&sidecar)
+                    .ok()
+                    .map(|v| v.adjustments),
+            };
+        }
+        item
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        if self.source.is_some() && stamp(&parse_virtual_path(&self.path).0) != self.source {
+            return Err("Source is missing or has changed since the batch started".into());
+        }
+        check_target(&self.output, &self.original)
+    }
+}
+
+fn check_target(path: &Path, original: &Option<Stamp>) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Ok(meta) if meta.is_file() && original.is_some() && &stamp(path) == original => Ok(()),
+        Ok(_) => Err(format!(
+            "Destination changed or is not a regular file: {}",
+            path.display()
+        )),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Plan {
+    pub folder: String,
+    pub settings: ExportSettings,
+    pub format: String,
+    pub items: Vec<Item>,
+    // Only decode settings, never unrelated preferences or credentials.
+    pub decode: Decode,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Decode {
+    highlight: Option<f32>,
+    linear: String,
+    profile: Option<String>,
+    color: Option<f32>,
+    sharp: Option<f32>,
+    other: Option<bool>,
+}
+
+impl Decode {
+    pub fn capture(s: &AppSettings) -> Self {
+        Self {
+            highlight: s.raw_highlight_compression,
+            linear: s.linear_raw_mode.clone(),
+            profile: s.dcp_profile_path.clone(),
+            color: s.raw_preprocessing_color_nr,
+            sharp: s.raw_preprocessing_sharpening,
+            other: s.apply_preprocessing_to_non_raws,
+        }
+    }
+    pub fn restore(self, s: &mut AppSettings) {
+        s.raw_highlight_compression = self.highlight;
+        s.linear_raw_mode = self.linear;
+        s.dcp_profile_path = self.profile;
+        s.raw_preprocessing_color_nr = self.color;
+        s.raw_preprocessing_sharpening = self.sharp;
+        s.apply_preprocessing_to_non_raws = self.other;
+    }
+}
+
+fn save(path: &Path, data: &impl Serialize) -> Result<(), String> {
+    let write = || -> io::Result<()> {
+        let mut file = NamedTempFile::new_in(path.parent().unwrap())?;
+        let mut buf = io::BufWriter::new(file.as_file_mut());
+        serde_json::to_writer(&mut buf, data)?;
+        io::Write::flush(&mut buf)?;
+        drop(buf);
+        file.as_file().sync_all()?;
+        file.persist(path)?;
+        Ok(())
+    };
+    write().map_err(|e| format!("Cannot save export checkpoint {}: {e}", path.display()))
+}
+
+fn digest(path: &Path) -> io::Result<String> {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update_reader(fs::File::open(path)?)?;
+    Ok(hasher.finalize().to_hex().to_string())
+}
+
+#[derive(Serialize, Deserialize)]
+enum Receipt {
+    Ready(String),
+    Failed(String),
+}
+
+pub(super) struct Ticket {
+    receipt: PathBuf,
+    prefix: String,
+    original: Option<Stamp>,
+}
+
+impl Ticket {
+    pub fn temporary(&self, output: &Path) -> Result<NamedTempFile, String> {
+        let file = tempfile::Builder::new()
+            .prefix(&self.prefix)
+            .tempfile_in(output.parent().unwrap_or(Path::new(".")))
+            .map_err(|e| e.to_string())?;
+        save(
+            &self.receipt.with_extension("temp"),
+            &file.path().file_name().unwrap().to_string_lossy(),
+        )?;
+        Ok(file)
+    }
+
+    fn clear_interrupted_temp(&self, output: &Path) {
+        if let Some(parent) = output.parent()
+            && let Ok(data) = fs::read(self.receipt.with_extension("temp"))
+            && let Ok(leaf) = serde_json::from_slice::<String>(&data)
+            && let Some(suffix) = leaf.strip_prefix(&self.prefix)
+            && !suffix.is_empty()
+            && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            let _ = fs::remove_file(parent.join(leaf));
+        }
+    }
+
+    pub fn publish(&self, temp: NamedTempFile, output: &Path) -> Result<(), String> {
+        let hash = digest(temp.path()).map_err(|e| e.to_string())?;
+        save(&self.receipt, &Receipt::Ready(hash))?;
+        check_target(output, &self.original)?;
+        let result = if self.original.is_some() && output.exists() {
+            temp.persist(output)
+        } else {
+            temp.persist_noclobber(output)
+        };
+        result
+            .map(|_| ())
+            .map_err(|e| format!("{}: {}", output.display(), e.error))
+    }
+
+    pub fn failed(&self, error: &str) -> Result<(), String> {
+        save(&self.receipt, &Receipt::Failed(error.to_owned()))
+    }
+
+    fn status(&self, item: &Item) -> Status {
+        let record = match fs::read(&self.receipt) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(r) => Some(r),
+                Err(e) => return Status::Failed(e.to_string()),
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Status::Failed(e.to_string()),
+        };
+        match record {
+            Some(Receipt::Ready(hash))
+                if item.output.is_file() && digest(&item.output).is_ok_and(|d| d == hash) =>
+            {
+                Status::Done
+            }
+            Some(Receipt::Failed(e)) => Status::Failed(e),
+            _ => match item.check() {
+                Ok(()) => Status::Pending,
+                Err(e) => Status::Failed(e),
+            },
+        }
+    }
+}
+
+#[derive(PartialEq, Debug)]
+enum Status {
+    Done,
+    Pending,
+    Failed(String),
+}
+
+#[derive(Serialize)]
+pub struct Failure {
+    index: usize,
+    path: String,
+    error: String,
+}
+#[derive(Serialize)]
+pub struct Summary {
+    id: Uuid,
+    folder: String,
+    total: usize,
+    completed: usize,
+    failed: Vec<Failure>,
+}
+
+#[derive(Clone)]
+pub(super) struct Job {
+    root: PathBuf,
+    id: Uuid,
+}
+
+fn jobs_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("export-jobs-v1"))
+}
+
+impl Job {
+    fn at(dir: PathBuf, id: Uuid) -> Self {
+        Self {
+            root: dir.join(id.to_string()),
+            id,
+        }
+    }
+    fn plan_path(&self) -> PathBuf {
+        self.root.join("plan.json")
+    }
+    pub fn create(app: &AppHandle, plan: &Plan) -> Result<Self, String> {
+        let job = Self::at(jobs_dir(app)?, Uuid::new_v4());
+        fs::create_dir_all(&job.root).map_err(|e| e.to_string())?;
+        save(&job.plan_path(), plan)?;
+        Ok(job)
+    }
+    fn load(&self) -> Result<Plan, String> {
+        let file = fs::File::open(self.plan_path()).map_err(|e| e.to_string())?;
+        serde_json::from_reader(io::BufReader::new(file)).map_err(|e| e.to_string())
+    }
+    pub fn ticket(&self, index: usize, item: &Item) -> Ticket {
+        Ticket {
+            receipt: self.root.join(format!("{index}.json")),
+            prefix: format!(".raw-editor-{}-{index}-", self.id),
+            original: item.original.clone(),
+        }
+    }
+    fn summary(&self, plan: &Plan) -> Summary {
+        let mut result = Summary {
+            id: self.id,
+            folder: plan.folder.clone(),
+            total: plan.items.len(),
+            completed: 0,
+            failed: vec![],
+        };
+        for (index, item) in plan.items.iter().enumerate() {
+            match self.ticket(index, item).status(item) {
+                Status::Done => result.completed += 1,
+                Status::Pending => (),
+                Status::Failed(error) => result.failed.push(Failure {
+                    index,
+                    path: item.path.clone(),
+                    error,
+                }),
+            }
+        }
+        result
+    }
+    pub fn remaining(
+        &self,
+        items: Vec<Item>,
+        only: Option<usize>,
+    ) -> Result<Vec<(usize, Item)>, String> {
+        if !self.plan_path().is_file() {
+            return Err("Export record no longer exists".into());
+        }
+        let mut result = vec![];
+        for (index, item) in items.into_iter().enumerate() {
+            if only.is_some_and(|i| i != index) {
+                continue;
+            }
+            let ticket = self.ticket(index, &item);
+            let status = ticket.status(&item);
+            if status == Status::Done {
+                continue;
+            }
+            if only.is_some() && !matches!(status, Status::Failed(_)) {
+                continue;
+            }
+            ticket.clear_interrupted_temp(&item.output);
+            result.push((index, item));
+        }
+        if only.is_some() && result.is_empty() {
+            return Err("Select a failed photo to retry".into());
+        }
+        Ok(result)
+    }
+    pub fn all_done(&self) -> bool {
+        self.load()
+            .is_ok_and(|p| self.summary(&p).completed == p.items.len())
+    }
+    pub fn remove(&self) -> Result<(), String> {
+        fs::remove_dir_all(&self.root).map_err(|e| e.to_string())
+    }
+}
+
+pub(super) enum Tracking {
+    Off,
+    New,
+    Resume(Job, Vec<Item>, Option<usize>, Decode),
+}
+
+#[tauri::command]
+pub async fn list_export_jobs(app: AppHandle) -> Result<Vec<Summary>, String> {
+    let dir = jobs_dir(&app)?;
+    tokio::task::spawn_blocking(move || {
+        let mut result = vec![];
+        if !dir.exists() {
+            return Ok(result);
+        }
+        for entry in fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
+            let Ok(id) = Uuid::parse_str(&entry.file_name().to_string_lossy()) else {
+                continue;
+            };
+            let job = Job::at(dir.clone(), id);
+            match job.load() {
+                Ok(plan) => {
+                    let summary = job.summary(&plan);
+                    if summary.completed < summary.total {
+                        result.push(summary);
+                    }
+                }
+                Err(e) => log::warn!("Cannot read batch {id}: {e}"),
+            }
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn discard_export_job(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    id: Uuid,
+) -> Result<(), String> {
+    let job = Job::at(jobs_dir(&app)?, id);
+    let slot = state.export_task_token.clone();
+    tokio::task::spawn_blocking(move || {
+        let active = slot.lock().unwrap();
+        if active.is_some() {
+            return Err("An export is already in progress".into());
+        }
+        let plan = job.load()?;
+        for (index, item) in plan.items.iter().enumerate() {
+            job.ticket(index, item).clear_interrupted_temp(&item.output);
+        }
+        job.remove()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn resume_export_job(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    id: Uuid,
+    index: Option<usize>,
+) -> Result<(), String> {
+    let job = Job::at(jobs_dir(&app)?, id);
+    let (job, plan) = tokio::task::spawn_blocking(move || job.load().map(|plan| (job, plan)))
+        .await
+        .map_err(|e| e.to_string())??;
+    let paths = plan.items.iter().map(|i| i.path.clone()).collect();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    export_images_impl(
+        paths,
+        plan.folder,
+        false,
+        vec![],
+        plan.settings,
+        plan.format,
+        ExportAdjustmentsMode::UseSidecars {
+            active_path: None,
+            active_adjustments: None,
+        },
+        state,
+        app,
+        Some(tx),
+        ExportTaskEventScope::Standard,
+        Tracking::Resume(job, plan.items, index, plan.decode),
+    )
+    .await?;
+    rx.await.map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    fn fixture() -> (tempfile::TempDir, Job, Vec<Item>) {
+        let dir = tempfile::tempdir().unwrap();
+        let job = Job::at(dir.path().to_owned(), Uuid::new_v4());
+        fs::create_dir(&job.root).unwrap();
+        fs::write(job.plan_path(), "{}").unwrap();
+        let items = (0..4)
+            .map(|i| Item {
+                path: format!("{i}.raw"),
+                output: dir.path().join(format!("{i}.jpg")),
+                edits: None,
+                source: None,
+                original: None,
+            })
+            .collect();
+        (dir, job, items)
+    }
+    #[test]
+    fn interruption_around_publish_and_later_output_change() {
+        let (_dir, job, items) = fixture();
+        let item = &items[0];
+        let ticket = job.ticket(0, item);
+        let mut temp = ticket.temporary(&item.output).unwrap();
+        temp.write_all(b"original").unwrap();
+        save(
+            &ticket.receipt,
+            &Receipt::Ready(digest(temp.path()).unwrap()),
+        )
+        .unwrap();
+        assert_eq!(ticket.status(item), Status::Pending);
+        ticket.publish(temp, &item.output).unwrap();
+        assert_eq!(ticket.status(item), Status::Done);
+        fs::write(&item.output, b"modified").unwrap();
+        assert!(matches!(ticket.status(item), Status::Failed(_)));
+        assert!(item.check().is_err());
+        fs::remove_file(&item.output).unwrap();
+        assert_eq!(ticket.status(item), Status::Pending);
+    }
+    #[test]
+    fn retry_keeps_index_and_removes_only_its_interrupted_file() {
+        let (_dir, job, items) = fixture();
+        let t = job.ticket(2, &items[2]);
+        t.failed("out of space").unwrap();
+        job.ticket(3, &items[3]).failed("blocked").unwrap();
+        let (_, temp) = t.temporary(&items[2].output).unwrap().keep().unwrap();
+        let (_, other) = job
+            .ticket(3, &items[3])
+            .temporary(&items[3].output)
+            .unwrap()
+            .keep()
+            .unwrap();
+        let result = job.remaining(items, Some(2)).unwrap();
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].0, 2);
+        assert!(result[0].1.output.ends_with("2.jpg"));
+        assert!(!temp.exists() && other.exists());
+    }
+    #[test]
+    fn pending_is_not_a_failure_and_late_conflicts_are_preserved() {
+        let (_dir, job, items) = fixture();
+        let item = &items[0];
+        let t = job.ticket(0, item);
+        let mut temp = t.temporary(&item.output).unwrap();
+        temp.write_all(b"render").unwrap();
+        fs::write(&item.output, b"other").unwrap();
+        assert!(t.publish(temp, &item.output).is_err());
+        assert_eq!(fs::read(&item.output).unwrap(), b"other");
+        assert!(job.remaining(items, Some(1)).is_err());
+    }
+}

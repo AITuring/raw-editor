@@ -1113,6 +1113,13 @@
       "removeGps": "GPS 데이터 제거",
       "saveWithMetadata": "메타데이터와 함께 저장"
     },
+    "recovery": {
+      "confirm": "복구 기록을 삭제할까요? 원본과 내보낸 파일은 유지됩니다.",
+      "discard": "기록 삭제",
+      "resume": "계속 내보내기",
+      "summary": "{{total}}장 중 {{done}}장 완료 · {{failed}}장 실패",
+      "title": "미완료 내보내기"
+    },
     "resize": {
       "dontEnlarge": "확대하지 않음",
       "modes": {

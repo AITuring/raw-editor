@@ -34,6 +34,9 @@ pub(super) fn save_image_with_metadata(
     output_path: &std::path::Path,
     source_path_str: &str,
     export_settings: &ExportSettings,
+    #[cfg_attr(target_os = "android", allow(unused_variables))] ticket: Option<
+        &super::recovery::Ticket,
+    >,
     cancellation_token: &AtomicBool,
 ) -> Result<(), String> {
     ensure_export_not_cancelled(cancellation_token)?;
@@ -126,16 +129,22 @@ pub(super) fn save_image_with_metadata(
     }
 
     #[cfg(not(target_os = "android"))]
-    if gain_map.is_some() {
+    if gain_map.is_some() || ticket.is_some() {
         use std::io::Write;
 
-        let mut temporary = create_temporary_export(output_path)?;
+        let mut temporary = match ticket {
+            Some(ticket) => ticket.temporary(output_path)?,
+            None => create_temporary_export(output_path)?,
+        };
         temporary
             .write_all(&image_bytes)
             .and_then(|_| temporary.as_file().sync_all())
             .map_err(|error| error.to_string())?;
         ensure_export_not_cancelled(cancellation_token)?;
         preserve_existing_export_permissions(&temporary, output_path)?;
+        if let Some(ticket) = ticket {
+            return ticket.publish(temporary, output_path);
+        }
         temporary
             .persist(output_path)
             .map_err(|error| error.error.to_string())?;

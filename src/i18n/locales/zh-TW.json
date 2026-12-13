@@ -1124,6 +1124,13 @@
       "removeGps": "移除 GPS 資料",
       "saveWithMetadata": "儲存時包含後設資料"
     },
+    "recovery": {
+      "confirm": "僅移除復原記錄，保留原始照片和已匯出的檔案。",
+      "discard": "移除記錄",
+      "resume": "繼續匯出",
+      "summary": "已完成 {{done}} / {{total}} 張，失敗 {{failed}} 張",
+      "title": "未完成的匯出"
+    },
     "resize": {
       "dontEnlarge": "不放大",
       "modes": {

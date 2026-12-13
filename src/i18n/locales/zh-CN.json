@@ -1124,6 +1124,13 @@
       "removeGps": "移除 GPS 数据",
       "saveWithMetadata": "保存时包含元数据"
     },
+    "recovery": {
+      "confirm": "仅移除恢复记录，保留原片和已导出的文件。",
+      "discard": "移除记录",
+      "resume": "继续导出",
+      "summary": "已完成 {{done}} / {{total}} 张，失败 {{failed}} 张",
+      "title": "待完成的导出"
+    },
     "resize": {
       "dontEnlarge": "不放大",
       "modes": {

@@ -288,6 +288,7 @@ fn render_gain_map(
         },
         "render_gain_map",
         false,
+        false,
         &mut |row| {
             ensure_export_not_cancelled(cancellation_token)?;
             super::validate_streamed_rgba_row(row, width, height, row_index)?;
@@ -400,6 +401,9 @@ pub(super) fn process_and_save_streaming_export(
     state: &tauri::State<AppState>,
     is_raw: bool,
     app_handle: &tauri::AppHandle,
+    #[cfg_attr(target_os = "android", allow(unused_variables))] ticket: Option<
+        &super::recovery::Ticket,
+    >,
     cancellation_token: &AtomicBool,
 ) -> Result<(), String> {
     let prepared = prepare_export_render(
@@ -452,7 +456,10 @@ pub(super) fn process_and_save_streaming_export(
     } else {
         StreamingExportMetadata::None
     };
-    let mut temporary = create_temporary_export(output_path)?;
+    let mut temporary = match ticket {
+        Some(ticket) => ticket.temporary(output_path)?,
+        None => create_temporary_export(output_path)?,
+    };
     let on_demand_masks = prepared.prepare_on_demand_mask_layers();
     let source = &prepared.source;
     let adjustments = prepared.adjustments;
@@ -488,6 +495,7 @@ pub(super) fn process_and_save_streaming_export(
                 },
                 "process_and_save_streaming_export",
                 float_export,
+                ticket.is_some(),
                 &mut checked_sink,
             )?;
             if rendered_dimensions != (source_width, source_height) {
@@ -584,6 +592,9 @@ pub(super) fn process_and_save_streaming_export(
     #[cfg(not(target_os = "android"))]
     {
         preserve_existing_export_permissions(&temporary, output_path)?;
+        if let Some(ticket) = ticket {
+            return ticket.publish(temporary, output_path);
+        }
 
         temporary.persist(output_path).map_err(|error| {
             format!(

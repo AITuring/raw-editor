@@ -5074,6 +5074,7 @@ dependencies = [
  "webkit2gtk",
  "webp",
  "wgpu",
+ "wide",
  "zenresize",
  "zstd",
  "zune-psd",

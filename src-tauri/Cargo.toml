@@ -25,6 +25,7 @@ moxcms = { version = "0.8.1", features = ["in_place"] }
 base64 = "0.22"
 tauri-plugin-fs = "2.5.1"
 rayon = "1.12.0"
+wide = "1.5"
 blake3 = "1.8.5"
 wgpu = "30.0"
 pollster = "0.4"

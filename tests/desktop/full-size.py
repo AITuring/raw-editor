@@ -1,0 +1,121 @@
+"""Run on macOS with the isolated desktop binary and test bundle from batch-delivery.md."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import queue
+import resource
+import runpy
+import subprocess
+from tempfile import TemporaryDirectory
+import threading
+import time
+from http.server import ThreadingHTTPServer
+
+support = runpy.run_path(str(Path(__file__).with_name('auto-batch.py')))
+
+
+def snapshot(out):
+    return {p.name: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
+            for p in out.glob('*.jpg') if p.is_file()}
+
+
+def run(root, ui, options):
+    home = root / 'profile'
+    home.mkdir()
+    out = root / '成片'
+    out.mkdir()
+    paths = []
+    inputs = list(support['fixtures']())
+    indices = [4, 9, 40, 42] if options.low_iso else [2, 3, 4, 10]
+    for index in (range(50) if options.all else indices):
+        src = inputs[index]
+        dest = root / f'RAW-{index}{src.suffix}'
+        subprocess.run(['/bin/cp', '-c', src, dest], check=True)
+        edits = dict(processVersion=26, exposure=0.35, shadows=14, contrast=9, temperature=5)
+        Path(str(dest)+'.rrdata').write_text(json.dumps(dict(version=1,adjustments=edits)))
+        paths.append(str(dest))
+    env = dict(os.environ, RAYON_NUM_THREADS='5')
+    for key in ('HOME', 'CFFIXED_USER_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
+                'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):
+        env[key] = str(home)
+    case = dict(paths=paths, fullSize=str(out), phase='full-size')
+    events = queue.Queue()
+    handler = support['make_handler'](ui.resolve(), case, events)
+    previous = {}
+    blockers = [out / '3-RAW-4.jpg', out / '4-RAW-10.jpg']
+    with ThreadingHTTPServer(('127.0.0.1',support['PORT']),handler) as server:
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        for phase in (['interrupt','resume'] if options.recovery else ['cancel' if options.cancel else 'full-size']):
+            case['phase'] = phase
+            with subprocess.Popen([options.exe],env=env,cwd=support['ROOT']/'src-tauri') as app:
+                try:
+                    start = time.monotonic()
+                    while app.poll() is None:
+                        data = events.get(timeout=360)
+                        action = data['event']
+                        if action == 'begin':
+                            start = time.monotonic()
+                        print('UI',round(time.monotonic()-start,2),data,flush=True)
+                        if action == 'error':
+                            raise RuntimeError(data)
+                        if phase == 'interrupt' and action == 'progress':
+                            app.kill()
+                            app.wait(timeout=20)
+                            previous = snapshot(out)
+                            assert list(previous) == ['1-RAW-2.jpg'], previous
+                            for path in blockers:
+                                path.mkdir()
+                            # Later edits must not alter the ongoing export recipe.
+                            for path in home.rglob('primary.rrdata'):
+                                obj = json.loads(path.read_text())
+                                obj['adjustments']['exposure'] = -3
+                                path.write_text(json.dumps(obj))
+                            break
+                        if action in ('fix','retried','done'):
+                            current = snapshot(out)
+                            assert previous.items() <= current.items(), 'Completed image changed'
+                            previous = current
+                            if action == 'fix':
+                                assert len(current)==2
+                                for path in blockers:
+                                    path.rmdir()
+                                case['ready'] = True
+                            elif action == 'retried':
+                                assert len(current)==3 and blockers[0].is_file() and not blockers[1].exists()
+                            else:
+                                break
+                    else:
+                        raise RuntimeError(app.returncode)
+                finally:
+                    if app.poll() is None:
+                        app.terminate()
+                        app.wait(timeout=20)
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    print('STATS',dict(ms=data['ms'],maxRssBytes=usage.ru_maxrss,
+                       cpu=round(usage.ru_utime+usage.ru_stime,3)),flush=True)
+    from PIL import Image
+    files = sorted(out.iterdir())
+    assert len(files)==(1 if options.cancel else len(paths)), files
+    assert not list(home.rglob('export-jobs-v1/*/plan.json'))
+    for path in files:
+        with Image.open(path) as im:
+            im.load()
+            assert im.format=='JPEG' and max(im.size)>=5000 and im.info.get('icc_profile')
+            print('IMAGE',path.name,im.size,hashlib.sha256(path.read_bytes()).hexdigest(),flush=True)
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('ui',type=Path)
+    parser.add_argument('--exe', type=Path, default=support['EXE'])
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--recovery',action='store_true')
+    mode.add_argument('--all',action='store_true')
+    mode.add_argument('--low-iso',action='store_true')
+    mode.add_argument('--cancel',action='store_true')
+    args=parser.parse_args()
+    args.exe=args.exe.resolve()
+    with TemporaryDirectory(prefix='export-full-') as tmp:
+        run(Path(tmp),args.ui,args)

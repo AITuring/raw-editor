@@ -143,6 +143,7 @@ mod masks_and_lut;
 use masks_and_lut::{export_adjustments_as_lut, export_masks_for_image};
 
 mod batch_export;
+pub(crate) mod recovery;
 
 use batch_export::export_images_impl;
 pub use batch_export::run_headless_export;
@@ -222,6 +223,16 @@ pub async fn export_images(
         (None, None)
     };
 
+    let tracking = if cfg!(not(target_os = "android"))
+        && paths.len() > 1
+        && !is_explicit_file_path
+        && !export_settings.export_masks
+        && !output_format.eq_ignore_ascii_case("cube")
+    {
+        recovery::Tracking::New
+    } else {
+        recovery::Tracking::Off
+    };
     export_images_impl(
         paths,
         output_folder_or_file,
@@ -237,6 +248,7 @@ pub async fn export_images(
         app_handle,
         completion_tx,
         ExportTaskEventScope::Standard,
+        tracking,
     )
     .await?;
 
@@ -548,6 +560,7 @@ pub async fn batch_geometry_correction(
         app_handle,
         Some(completion_tx),
         ExportTaskEventScope::BatchGeometry,
+        recovery::Tracking::Off,
     )
     .await?;
 

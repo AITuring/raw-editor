@@ -156,6 +156,7 @@ pub(super) fn export_masks_for_image(
                 &mask_image_path,
                 source_path_str,
                 export_settings,
+                None,
                 cancellation_token,
             )?;
             ensure_export_not_cancelled(cancellation_token)?;

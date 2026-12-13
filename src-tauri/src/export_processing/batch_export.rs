@@ -30,6 +30,7 @@ use tauri::Emitter;
 use tauri::Manager;
 
 use super::process_and_save_streaming_export;
+use super::recovery::{Decode, Item, Job, Plan, Tracking};
 use super::{
     ExportAdjustmentsMode, ExportSettings, ExportTaskEventScope, ExportTaskGuard,
     default_export_bit_depth_for_format, ensure_export_not_cancelled, export_adjustments_as_lut,
@@ -169,6 +170,7 @@ pub(super) async fn export_images_impl(
     app_handle: tauri::AppHandle,
     completion_tx: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
     event_scope: ExportTaskEventScope,
+    tracking: Tracking,
 ) -> Result<(), String> {
     if paths.is_empty() {
         return Err("No images selected for export".to_owned());
@@ -228,22 +230,30 @@ pub(super) async fn export_images_impl(
         num_threads
     );
 
-    let _export_task = tokio::spawn(async move {
-        let _task_guard = task_guard;
-        let output_folder_path = std::path::Path::new(&output_folder_or_file);
+    let mut settings = load_settings(app_handle.clone()).unwrap_or_default();
+    let planner_app = app_handle.clone();
+    let mode = adjustments_mode.clone();
+    let planned = tokio::task::spawn_blocking(move || -> Result<_, String> {
+        if let Tracking::Resume(job, items, only, decode) = tracking {
+            decode.restore(&mut settings);
+            let selected = job.remaining(items, only)?;
+            return Ok((
+                Some(job),
+                selected,
+                settings,
+                export_settings,
+                output_format,
+                only.is_some(),
+            ));
+        }
+        let tracked = matches!(tracking, Tracking::New);
+        let output_folder_path = Path::new(&output_folder_or_file);
         let total_paths = paths.len();
-        let settings = load_settings(app_handle.clone()).unwrap_or_default();
-
         let mut base_path_counts: HashMap<String, usize> = HashMap::new();
         let mut reserved = HashSet::with_capacity(total_paths);
-        let semaphore = Arc::new(tokio::sync::Semaphore::new(num_threads));
-        let mut join_handles = Vec::new();
-
+        let mut items = Vec::with_capacity(total_paths);
         for (global_index, image_path_str) in paths.into_iter().enumerate() {
-            if cancellation_token.load(Ordering::SeqCst) {
-                break;
-            }
-            let (source_path, sidecar_path) = parse_virtual_path(&image_path_str);
+            let (source_path, _) = parse_virtual_path(&image_path_str);
             let path_str = &image_path_str;
             let source_str = source_path.to_string_lossy().to_string();
             let count = base_path_counts.entry(source_str.clone()).or_insert(0);
@@ -279,12 +289,7 @@ pub(super) async fn export_images_impl(
                 .iter()
                 .any(|key| filename_template.contains(key))
             {
-                let path = source_path.clone();
-                tokio::task::spawn_blocking(move || {
-                    exif_processing::get_creation_date_from_path(&path)
-                })
-                .await
-                .unwrap_or_else(|_| chrono::Utc::now())
+                exif_processing::get_creation_date_from_path(&source_path)
             } else {
                 chrono::Utc::now()
             };
@@ -319,6 +324,52 @@ pub(super) async fn export_images_impl(
             };
 
             let output_path = reserve_output_path(&mut reserved, output_path);
+            items.push(Item::new(image_path_str, output_path, &mode, tracked));
+        }
+        let plan = Plan {
+            folder: output_folder_or_file,
+            settings: export_settings,
+            format: output_format,
+            items,
+            decode: Decode::capture(&settings),
+        };
+        let job = if tracked {
+            Some(Job::create(&planner_app, &plan)?)
+        } else {
+            None
+        };
+        Ok((
+            job,
+            plan.items.into_iter().enumerate().collect(),
+            settings,
+            plan.settings,
+            plan.format,
+            false,
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|result| result);
+    let (job, items, settings, export_settings, output_format, single_retry) = match planned {
+        Ok(plan) => plan,
+        Err(error) => {
+            finish_export_task(&state.export_task_token, &cancellation_token, |_| {
+                let _ = app_handle.emit(task_events.error, &error);
+            });
+            return Err(error);
+        }
+    };
+    let _export_task = tokio::spawn(async move {
+        let _task_guard = task_guard;
+        let total_paths = items.len();
+        let semaphore = Arc::new(tokio::sync::Semaphore::new(num_threads));
+        let mut join_handles = Vec::new();
+        for (index, mut item) in items {
+            let ticket = job.as_ref().map(|j| j.ticket(index, &item));
+            let image_path_str = item.path.clone();
+            let (source_path, sidecar_path) = parse_virtual_path(&image_path_str);
+            let source_str = source_path.to_string_lossy().into_owned();
+            let output_path = item.output.clone();
             let permit = semaphore.clone().acquire_owned().await.unwrap();
             if cancellation_token.load(Ordering::SeqCst) {
                 drop(permit);
@@ -340,6 +391,9 @@ pub(super) async fn export_images_impl(
 
                 let state = app_handle_clone.state::<AppState>();
                 let result: Result<(), String> = (|| {
+                    if ticket.is_some() {
+                        item.check()?;
+                    }
                     if export_settings.preserve_folders
                         && let Some(dir) = output_path.parent()
                         && !dir.as_os_str().is_empty()
@@ -350,27 +404,31 @@ pub(super) async fn export_images_impl(
 
                     let is_current_edit = adjustments_mode.is_active_edit(&image_path_str);
 
-                    let mut js_adjustments = match &adjustments_mode {
-                        ExportAdjustmentsMode::UseSidecars {
-                            active_adjustments, ..
-                        } => {
-                            if is_current_edit {
-                                if let Some(adj) = active_adjustments {
-                                    adj.clone()
+                    let mut js_adjustments = if let Some(edits) = item.edits.take() {
+                        edits
+                    } else {
+                        match &adjustments_mode {
+                            ExportAdjustmentsMode::UseSidecars {
+                                active_adjustments, ..
+                            } => {
+                                if is_current_edit {
+                                    if let Some(adj) = active_adjustments {
+                                        adj.clone()
+                                    } else {
+                                        crate::exif_processing::load_sidecar_checked(&sidecar_path)?
+                                            .adjustments
+                                    }
                                 } else {
                                     crate::exif_processing::load_sidecar_checked(&sidecar_path)?
                                         .adjustments
                                 }
-                            } else {
-                                crate::exif_processing::load_sidecar_checked(&sidecar_path)?
-                                    .adjustments
                             }
+                            ExportAdjustmentsMode::GlobalOverride(adj) => adj.clone(),
+                            ExportAdjustmentsMode::PerPathOverrides(overrides) => overrides
+                                .get(&source_path_str)
+                                .cloned()
+                                .unwrap_or_else(|| serde_json::json!({})),
                         }
-                        ExportAdjustmentsMode::GlobalOverride(adj) => adj.clone(),
-                        ExportAdjustmentsMode::PerPathOverrides(overrides) => overrides
-                            .get(&source_path_str)
-                            .cloned()
-                            .unwrap_or_else(|| serde_json::json!({})),
                     };
 
                     hydrate_adjustments(&state, &mut js_adjustments);
@@ -423,19 +481,6 @@ pub(super) async fn export_images_impl(
                         if let Some(orig_data_arc) = active_original_arc.as_deref() {
                             composite_patches_on_image_cow(orig_data_arc, &js_adjustments)
                                 .map_err(|e| format!("Failed to composite AI patches: {}", e))?
-                        } else if is_current_edit {
-                            let bytes = fs::read(&source_path_str).map_err(|e| e.to_string())?;
-                            Cow::Owned(
-                                load_and_composite(
-                                    &bytes,
-                                    &source_path_str,
-                                    &js_adjustments,
-                                    false,
-                                    &settings,
-                                    None,
-                                )
-                                .map_err(|e| format!("Failed to load fallback image: {}", e))?,
-                            )
                         } else {
                             match read_file_mapped(Path::new(&source_path_str)) {
                                 Ok(mmap) => Cow::Owned(
@@ -468,9 +513,9 @@ pub(super) async fn export_images_impl(
                         };
                     ensure_export_not_cancelled(&cancellation_token_clone)?;
 
-                    let mut main_export_adjustments = js_adjustments.clone();
+                    let mut main_export_adjustments = Cow::Borrowed(&js_adjustments);
                     if export_settings.export_masks
-                        && let Some(obj) = main_export_adjustments.as_object_mut()
+                        && let Some(obj) = main_export_adjustments.to_mut().as_object_mut()
                     {
                         obj.insert("masks".to_string(), serde_json::json!([]));
                     }
@@ -487,6 +532,7 @@ pub(super) async fn export_images_impl(
                             &state,
                             is_raw,
                             &app_handle_clone,
+                            ticket.as_ref(),
                             &cancellation_token_clone,
                         )?;
                     } else {
@@ -508,6 +554,7 @@ pub(super) async fn export_images_impl(
                             &output_path,
                             &source_path_str,
                             &export_settings,
+                            ticket.as_ref(),
                             &cancellation_token_clone,
                         )?;
                     }
@@ -537,6 +584,9 @@ pub(super) async fn export_images_impl(
                 })();
 
                 if !cancellation_token_clone.load(Ordering::SeqCst) {
+                    if let (Some(ticket), Err(error)) = (&ticket, &result) {
+                        ticket.failed(error)?;
+                    }
                     let current_progress =
                         progress_counter_clone.fetch_add(1, Ordering::SeqCst) + 1;
                     let _ = app_handle_clone.emit(
@@ -583,6 +633,15 @@ pub(super) async fn export_images_impl(
                 format!("{} of {total_paths} exports failed. {first}", errors.len())
             }
         });
+        if let Some(job) = job {
+            if failure.is_none()
+                && !cancellation_token.load(Ordering::SeqCst)
+                && (!single_retry || job.all_done())
+                && let Err(e) = job.remove()
+            {
+                log::warn!("Cannot remove finished export plan: {e}");
+            }
+        }
         let finalized = finish_export_task(
             &export_state.export_task_token,
             &cancellation_token,
@@ -724,6 +783,7 @@ pub async fn run_headless_export(
         app_handle.clone(),
         Some(tx),
         ExportTaskEventScope::Standard,
+        Tracking::Off,
     )
     .await?;
 
