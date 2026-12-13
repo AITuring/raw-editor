@@ -4,9 +4,7 @@
 //! then renders the bounds tile by tile into CPU pixels, the native display
 //! texture or streamed rows.
 
-use crate::gpu_processing::{
-    GpuRenderOutput, MaskLayerProvider, RenderRequest, Roi, read_texture_data_roi,
-};
+use crate::gpu_processing::{GpuRenderOutput, MaskLayerProvider, RenderRequest, Roi, TileReadback};
 use crate::image_processing::MAX_MASKS;
 use crate::render_strategy::GPU_TILE_OVERLAP;
 use crate::render_strategy::GPU_TILE_SIZE;
@@ -327,6 +325,7 @@ impl GpuProcessor {
             }
         ];
 
+        let mut readback = TileReadback::default();
         let start_tile_x = bounds.x / GPU_TILE_SIZE;
         let start_tile_y = bounds.y / tile_rows;
         let end_tile_x = bounds_right.div_ceil(GPU_TILE_SIZE);
@@ -370,12 +369,6 @@ impl GpuProcessor {
                 let input_y_end = (y_end + GPU_TILE_OVERLAP).min(height);
                 let input_width = input_x_end - input_x_start;
                 let input_height = input_y_end - input_y_start;
-
-                let input_texture_size = wgpu::Extent3d {
-                    width: input_width,
-                    height: input_height,
-                    depth_or_array_layers: 1,
-                };
 
                 if let Some(mask_texture) = &mask_texture {
                     // Queue writes and dispatches are ordered. Refill the reusable mask array with
@@ -731,45 +724,39 @@ impl GpuProcessor {
                             depth_or_array_layers: 1,
                         },
                     );
-                }
-
-                queue.submit(Some(main_encoder.finish()));
-
-                if !skip_cpu_readback {
-                    let processed_tile_data = read_texture_data_roi(
+                    queue.submit(Some(main_encoder.finish()));
+                } else {
+                    let dst_y = if stream_rows {
+                        y_start - band_y_start
+                    } else {
+                        y_start - bounds.y
+                    };
+                    let stride = out_width as usize * pixel_bytes;
+                    let offset =
+                        dst_y as usize * stride + (x_start - bounds.x) as usize * pixel_bytes;
+                    let dst = if stream_rows {
+                        &mut streamed_band
+                    } else {
+                        &mut final_pixels
+                    };
+                    readback.copy_into(
                         device,
                         queue,
+                        main_encoder,
                         &self.tile_output_texture,
-                        wgpu::Origin3d::ZERO,
-                        input_texture_size,
+                        wgpu::Origin3d {
+                            x: crop_x_start,
+                            y: crop_y_start,
+                            z: 0,
+                        },
+                        wgpu::Extent3d {
+                            width: tile_width,
+                            height: tile_height,
+                            depth_or_array_layers: 1,
+                        },
+                        &mut dst[offset..],
+                        stride,
                     )?;
-
-                    for row in 0..tile_height {
-                        let final_y = y_start + row - bounds.y;
-                        let final_x = x_start - bounds.x;
-                        let final_row_offset = if stream_rows {
-                            ((y_start + row - band_y_start) as usize * out_width as usize
-                                + final_x as usize)
-                                * pixel_bytes
-                        } else {
-                            (final_y as usize * out_width as usize + final_x as usize) * pixel_bytes
-                        };
-                        let source_y = crop_y_start + row;
-                        let source_row_offset =
-                            (source_y * input_width + crop_x_start) as usize * pixel_bytes;
-                        let copy_bytes = tile_width as usize * pixel_bytes;
-
-                        let destination = if stream_rows {
-                            &mut streamed_band
-                        } else {
-                            &mut final_pixels
-                        };
-                        destination[final_row_offset..final_row_offset + copy_bytes]
-                            .copy_from_slice(
-                                &processed_tile_data
-                                    [source_row_offset..source_row_offset + copy_bytes],
-                            );
-                    }
                 }
             }
 

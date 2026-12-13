@@ -300,8 +300,12 @@ impl GpuProcessorTexturePlan {
 
     pub fn should_rebuild_for(self, width: u32, height: u32, needs_native_display: bool) -> bool {
         let requested = Self::new(width, height, needs_native_display);
-        if self.processing_width < width
-            || self.processing_height < height
+        // The processor allocates only a tile plus its halo. A larger RAW
+        // (or portrait after landscape) needs a new input texture, but no
+        // new pipelines once both tile dimensions already fit.
+        let edge = GPU_TILE_SIZE + 2 * GPU_TILE_OVERLAP;
+        if self.processing_width < width.min(edge)
+            || self.processing_height < height.min(edge)
             || (needs_native_display
                 && (self.display_width < width || self.display_height < height))
         {
@@ -524,6 +528,17 @@ mod tests {
             native_display.logical_texture_bytes() - cpu_export.logical_texture_bytes(),
             498_073_592
         );
+    }
+
+    #[test]
+    fn exports_reuse_tile_capacity_across_dimensions_and_rotation() {
+        let export = GpuProcessorTexturePlan::new(6048, 4024, false);
+        assert!(!export.should_rebuild_for(6336, 9504, false));
+        assert!(!export.should_rebuild_for(9504, 6336, false));
+        assert!(export.should_rebuild_for(6336, 9504, true));
+        let narrow = GpuProcessorTexturePlan::new(1800, 5000, false);
+        assert!(narrow.should_rebuild_for(9504, 6336, false));
+        assert!(!narrow.should_rebuild_for(1800, 9504, false));
     }
 
     #[test]

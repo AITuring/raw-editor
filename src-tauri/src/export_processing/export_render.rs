@@ -389,10 +389,27 @@ where
     }
 }
 
+// A worker can cycle through several hundred MiB of freed RAW and RGB
+// allocations before mimalloc's delayed purge. Return unused pages at the
+// handoff to the renderer, without changing the editor's allocator options.
+#[cfg(target_os = "macos")]
+fn reclaim_large_frame(bytes: u64) {
+    if bytes < 128 * 1024 * 1024 {
+        return;
+    }
+    unsafe extern "C" {
+        fn mi_collect(force: bool);
+    }
+    // SAFETY: macOS uses the mimalloc global allocator in lib.rs. This is
+    // its public C collection function, called on the allocating worker.
+    // No pointers are passed and live allocations remain valid.
+    unsafe { mi_collect(true) };
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn process_and_save_streaming_export(
     path: &str,
-    base_image: &DynamicImage,
+    base_image: &mut Cow<'_, DynamicImage>,
     js_adjustments: &Value,
     output_path: &Path,
     output_format: &str,
@@ -460,11 +477,8 @@ pub(super) fn process_and_save_streaming_export(
         Some(ticket) => ticket.temporary(output_path)?,
         None => create_temporary_export(output_path)?,
     };
-    let on_demand_masks = prepared.prepare_on_demand_mask_layers();
-    let source = &prepared.source;
-    let adjustments = prepared.adjustments;
+    let mut adjustments = prepared.adjustments;
     let lut = prepared.lut.clone();
-    let unique_hash = prepared.unique_hash;
     let output_may_have_alpha = prepared.output_may_have_alpha;
     let icc_profile = if !is_dng_output
         && (export_settings.embed_color_profile || target_space != OutputColorSpace::Srgb)
@@ -473,20 +487,40 @@ pub(super) fn process_and_save_streaming_export(
     } else {
         None
     };
+    let depth = super::effective_export_bit_depth(output_format, export_settings.bit_depth);
+    let sigma = super::watermark::sharpen_sigma(export_settings);
+    let float_export =
+        is_dng_output || depth == 16 || target_space != OutputColorSpace::Srgb || sigma > 0.0;
+    ensure_export_not_cancelled(cancellation_token)?;
+    let stream = crate::gpu_processing::prepare_stream(
+        context,
+        state.inner(),
+        (prepared.source.gpu_input(), prepared.unique_hash),
+        &mut adjustments,
+        float_export,
+    )?;
+    // Geometry is baked into the uploaded texture. Keep the frame for mask
+    // sampling or separate mask output, and never evict an editor-owned image.
+    let on_demand_masks = if prepared.mask_definitions.is_empty() && !export_settings.export_masks {
+        drop(prepared);
+        if let Cow::Owned(image) = base_image {
+            let bytes = image.as_bytes().len() as u64;
+            *image = DynamicImage::default();
+            #[cfg(target_os = "macos")]
+            reclaim_large_frame(bytes);
+            crate::export_timing::annotate(|p| p.released_input_bytes = bytes);
+        }
+        Vec::new()
+    } else {
+        prepared.prepare_on_demand_mask_layers()
+    };
     let stream_gpu_rows = |encoder_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
-        let depth = super::effective_export_bit_depth(output_format, export_settings.bit_depth);
-        let sigma = super::watermark::sharpen_sigma(export_settings);
-        let float_export =
-            is_dng_output || depth == 16 || target_space != OutputColorSpace::Srgb || sigma > 0.0;
         let render = |transform_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
             let mut checked_sink = |row: &[u8]| -> Result<(), String> {
                 ensure_export_not_cancelled(cancellation_token)?;
                 transform_sink(row)
             };
-            let rendered_dimensions = process_and_stream_rgba_rows(
-                context,
-                state,
-                (source.gpu_input(), unique_hash),
+            let rendered_dimensions = stream.run(
                 RenderRequest {
                     adjustments,
                     mask_layers: MaskLayerProvider::OnDemandTiled(&on_demand_masks),
@@ -494,7 +528,6 @@ pub(super) fn process_and_save_streaming_export(
                     roi: None,
                 },
                 "process_and_save_streaming_export",
-                float_export,
                 ticket.is_some(),
                 &mut checked_sink,
             )?;

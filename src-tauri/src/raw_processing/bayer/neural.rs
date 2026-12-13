@@ -196,11 +196,68 @@ struct Filter<'a> {
     adaptive: bool,
 }
 
+// Four independent sites at a time. Each lane visits exactly the same
+// same-phase neighbors in the same order as the scalar reference. No extra
+// strip of temporary samples is required.
+#[inline]
+fn neighborhood4(src: &[f32], i: usize, w: usize) -> [f32; 4] {
+    use wide::f32x4;
+    let load = |j: usize| f32x4::new(src[j..j + 4].try_into().unwrap());
+    let center = load(i);
+    let mut sum = f32x4::ZERO;
+    let mut energy = f32x4::ZERO;
+    for y in 0..5 {
+        let j = i - 4 * w - 4 + 2 * y * w;
+        for x in 0..5 {
+            if x != 2 || y != 2 {
+                let v = load(j + 2 * x) - center;
+                sum += v;
+                energy += v * v;
+            }
+        }
+    }
+    (energy - sum * sum / f32x4::splat(24.)).to_array()
+}
+
+#[test]
+fn neighborhood_keeps_phase_and_float_order() {
+    let w = 57;
+    let src: Vec<_> = (0..w * 13)
+        .map(|i| ((i * i * 37 + i * 71) % 673) as f32 / 777.)
+        .collect();
+    for i in 4 * w + 4..5 * w - 7 {
+        for (lane, value) in neighborhood4(&src, i, w).into_iter().enumerate() {
+            let k = i + lane;
+            let mut sum = 0.;
+            let mut energy = 0.;
+            for y in 0..5 {
+                for x in 0..5 {
+                    if x == 2 && y == 2 {
+                        continue;
+                    }
+                    let v = src[k - 4 * w - 4 + 2 * y * w + 2 * x] - src[k];
+                    sum += v;
+                    energy += v * v;
+                }
+            }
+            assert_eq!(value, energy - sum * sum / 24.);
+        }
+    }
+}
+
 impl Filter<'_> {
     // Blend with the classic estimator rather than accumulating the two
     // corrections. Avoid erasing isolated detail or steering near clipping.
     #[inline]
-    fn blend(&self, src: &[f32], i: usize, w: usize, green: bool, pred: f32) -> f32 {
+    fn blend(
+        &self,
+        src: &[f32],
+        i: usize,
+        w: usize,
+        green: bool,
+        pred: f32,
+        scatter: Option<f32>,
+    ) -> f32 {
         let p = src[i];
         if !(0.0..0.8).contains(&p) {
             return p;
@@ -221,24 +278,9 @@ impl Filter<'_> {
         }
         let protect = ((0.8 - p) * 5.).min(1.) / (1. + edge * edge);
 
-        let pred = if self.weights.len() == WIDE {
-            // Estimate structure independently of the center. For a flat
-            // 5x5 phase neighborhood the unbiased sample variance of the
-            // other 24 sites should be close to the measured sensor variance.
-            let mut sum = 0.;
-            let mut energy = 0.;
-            for y in 0..5 {
-                let j = i - 4 * w - 4 + 2 * y * w;
-                for x in 0..5 {
-                    if x == 2 && y == 2 {
-                        continue;
-                    }
-                    let v = src[j + 2 * x] - p;
-                    sum += v;
-                    energy += v * v;
-                }
-            }
-            let power = (energy - sum * sum / 24.) / (23. * variance);
+        let pred = if let Some(scatter) = scatter {
+            // Unbiased variance of the other 24 same-phase sites.
+            let power = scatter / (23. * variance);
             let detail = (power - 0.93).max(0.);
             let structure = detail / (detail + 0.55);
             // Let structured green samples guide interpolation. Favor
@@ -286,17 +328,35 @@ impl Filter<'_> {
                 .par_chunks_exact_mut(stride)
                 .enumerate()
                 .for_each(|(j, row)| {
-                    for x in 2..w - 2 {
-                        let i = (j + halo) * w + x;
-                        let green = self.pattern[((dst_y + j) & 1) * 2 + ((x0 + x) & 1)] == 1;
-                        row[x0 + x] =
-                            if x >= halo && x + halo < w && y + j >= halo && y + j + halo < h {
-                                self.blend(&input, i, w, green, dst[j * w + x])
-                            } else if (0.0..0.8).contains(&input[i]) {
-                                input[i] + self.noise.correction(&input, i, w, green)
-                            } else {
-                                input[i]
-                            };
+                    let green =
+                        |x: usize| self.pattern[((dst_y + j) & 1) * 2 + ((x0 + x) & 1)] == 1;
+                    let middle = y + j >= halo && y + j + halo < h && w > 2 * halo;
+                    let (start, end) = if middle { (halo, w - halo) } else { (2, 2) };
+                    let base = (j + halo) * w;
+                    for x in (2..start).chain(end..w - 2) {
+                        let i = base + x;
+                        let v = input[i];
+                        row[x0 + x] = if (0.0..0.8).contains(&v) {
+                            v + self.noise.correction(&input, i, w, green(x))
+                        } else {
+                            v
+                        };
+                    }
+                    for first in (start..end).step_by(4) {
+                        // The wide network has an eight-column halo: reading
+                        // up to three extra lanes at the tail stays in-bounds.
+                        let energy = (self.weights.len() == WIDE)
+                            .then(|| neighborhood4(&input, base + first, w));
+                        for x in first..(first + 4).min(end) {
+                            row[x0 + x] = self.blend(
+                                &input,
+                                base + x,
+                                w,
+                                green(x),
+                                dst[j * w + x],
+                                energy.map(|v| v[x - first]),
+                            );
+                        }
                     }
                 });
         }

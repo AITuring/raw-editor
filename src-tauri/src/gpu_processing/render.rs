@@ -60,6 +60,7 @@ pub(super) fn lock_gpu_resources<'a>(
     };
 
     if needs_new_processor {
+        crate::export_timing::annotate(|p| p.gpu_processor_built = true);
         let previous_bytes = processor_lock
             .as_ref()
             .map(|processor| {
@@ -149,7 +150,12 @@ pub(super) fn lock_gpu_resources<'a>(
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let upload_plan = upload_source_to_texture_bounded(queue, &texture, base_image)?;
+        let upload_plan = upload_source_to_texture_bounded(
+            (!output_to_display).then_some(device),
+            queue,
+            &texture,
+            base_image,
+        )?;
         log::debug!(
             "GPU input upload {}x{} uses {} row bands of at most {} B (saved {} B vs padded full-frame staging)",
             upload_plan.width,
@@ -357,51 +363,92 @@ pub fn process_and_stream_rgba_rows(
     release_input: bool,
     row_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(u32, u32), String> {
+    let stream = prepare_stream(
+        context,
+        state.inner(),
+        (base_image, transform_hash),
+        &mut request.adjustments,
+        float_export,
+    )?;
+    stream.run(request, caller_id, release_input, row_sink)
+}
+
+// The upload only borrows the CPU frame. Once complete, the locks and GPU
+// texture have the lifetime of the application state, independent of the pixels.
+pub(crate) struct PreparedStream<'a> {
+    resources: LockedGpuResources<'a>,
+    start_time: Instant,
+}
+
+pub(crate) fn prepare_stream<'a>(
+    context: &GpuContext,
+    state: &'a AppState,
+    (base_image, transform_hash): (&dyn GpuInputSource, u64),
+    adjustments: &mut crate::image_processing::AllAdjustments,
+    float_export: bool,
+) -> Result<PreparedStream<'a>, String> {
     let start_time = Instant::now();
     let (width, height) = base_image.dimensions();
     validate_render_dimensions(width, height, context.limits.max_texture_dimension_2d)?;
-
-    populate_dehaze_airlight(&mut request.adjustments, base_image);
-    let prepare = crate::export_timing::Stage::GpuPrepare.enter();
-    let (processor_lock, mut cache_lock) = lock_gpu_resources(
+    populate_dehaze_airlight(adjustments, base_image);
+    let _prepare = crate::export_timing::Stage::GpuPrepare.enter();
+    let resources = lock_gpu_resources(
         context,
-        state.inner(),
+        state,
         base_image,
         transform_hash,
         false,
         float_export,
     )?;
-    let processor_state = processor_lock.as_ref().unwrap();
-    let cache = cache_lock.as_ref().unwrap();
-    drop(prepare);
-    let _render = crate::export_timing::Stage::GpuRender.enter();
-    let mut timed_sink = |row: &[u8]| {
-        let _write = crate::export_timing::Stage::Output.enter();
-        row_sink(row)
-    };
-    let rendered = processor_state.processor.run(
-        &cache.texture_view,
-        cache.width,
-        cache.height,
-        request,
-        GpuRenderOutput::StreamRows(&mut timed_sink),
-    );
-    // The next batch item usually has a different source. Keep the reusable
-    // tile processor, but release this input before the next full RAW decode.
-    // Drop it under the same lock so a newer preview cannot be evicted.
-    if release_input {
-        drop(cache_lock.take());
-    }
-    let (_, out_width, out_height, _, _) = rendered?;
+    Ok(PreparedStream {
+        resources,
+        start_time,
+    })
+}
 
-    log::info!(
-        "[{}] {}x{} streamed from GPU tiles in {:?}",
-        caller_id,
-        out_width,
-        out_height,
-        start_time.elapsed()
-    );
-    Ok((out_width, out_height))
+impl PreparedStream<'_> {
+    pub(crate) fn run(
+        self,
+        request: RenderRequest,
+        caller_id: &str,
+        release_input: bool,
+        row_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+    ) -> Result<(u32, u32), String> {
+        let Self {
+            resources: (processor_lock, mut cache_lock),
+            start_time,
+        } = self;
+        let processor_state = processor_lock.as_ref().unwrap();
+        let cache = cache_lock.as_ref().unwrap();
+        let _render = crate::export_timing::Stage::GpuRender.enter();
+        let mut timed_sink = |row: &[u8]| {
+            let _write = crate::export_timing::Stage::Output.enter();
+            row_sink(row)
+        };
+        let rendered = processor_state.processor.run(
+            &cache.texture_view,
+            cache.width,
+            cache.height,
+            request,
+            GpuRenderOutput::StreamRows(&mut timed_sink),
+        );
+        // The next batch item usually has a different source. Keep the reusable
+        // tile processor, but release this input before the next full RAW decode.
+        // Drop it under the same lock so a newer preview cannot be evicted.
+        if release_input {
+            drop(cache_lock.take());
+        }
+        let (_, out_width, out_height, _, _) = rendered?;
+
+        log::info!(
+            "[{}] {}x{} streamed from GPU tiles in {:?}",
+            caller_id,
+            out_width,
+            out_height,
+            start_time.elapsed()
+        );
+        Ok((out_width, out_height))
+    }
 }
 
 /// Drop export-sized processor and input textures once all batch workers have

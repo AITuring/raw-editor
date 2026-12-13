@@ -166,7 +166,7 @@ def run(root, ui, options):
         previous = {}
         for phase in (['start'] if delivery else ['start', 'restart']):
             case['phase'] = phase
-            with subprocess.Popen([EXE], env=env, cwd=ROOT/'src-tauri') as app:
+            with subprocess.Popen([options.exe], env=env, cwd=ROOT/'src-tauri') as app:
                 try:
                     if delivery:
                         return delivery_check.monitor(app, home, events, case, APP)
@@ -180,6 +180,7 @@ def run(root, ui, options):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ui', type=Path, help='Test-only bundle directory')
+    parser.add_argument('--exe', type=Path, default=EXE, help='Isolated desktop test executable')
     parser.add_argument('--editor', action='store_true', help='Test six files with the first open in Develop')
     parser.add_argument('--formats-only', action='store_true', help='Run just the six paired format checks after sync')
     parser.add_argument('--cold-sync', action='store_true', help='Include first-use legacy migration in the sync test')
@@ -187,5 +188,6 @@ if __name__ == '__main__':
     parser.add_argument('--delivery', action='store_true', help='Sync settings and export through the editor')
     parser.add_argument('--quick', action='store_true', help='Test the library workflow with six files')
     options = parser.parse_args()
+    options.exe = options.exe.resolve()
     with TemporaryDirectory(prefix='batch-recovery-') as tmp:
         run(Path(tmp), options.ui.resolve(), options)

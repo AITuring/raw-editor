@@ -28,6 +28,7 @@ enum Pass {
     Grid,
     Upsample,
     Adaptive,
+    Detail,
 }
 
 struct Engine {
@@ -38,6 +39,7 @@ struct Engine {
     grid: Pipeline,
     upsample: Pipeline,
     adaptive: Pipeline,
+    detail: Pipeline,
     buffers: Option<Scratch>,
 }
 
@@ -56,6 +58,8 @@ struct Params {
     grain: f32,
     fine: f32,
     wavelet: f32,
+    version: u32,
+    profile: [f32; 7],
 }
 
 impl Engine {
@@ -69,7 +73,11 @@ impl Engine {
         options.setFastMathEnabled(false);
         let library = device
             .newLibraryWithSource_options_error(
-                &NSString::from_str(include_str!("denoise.metal")),
+                &NSString::from_str(concat!(
+                    include_str!("denoise.metal"),
+                    "\n",
+                    include_str!("detail.metal")
+                )),
                 Some(&options),
             )
             .map_err(|e| e.to_string())?;
@@ -87,6 +95,7 @@ impl Engine {
             grid: pipeline("grid_pass")?,
             upsample: pipeline("upsample_pass")?,
             adaptive: pipeline("adaptive_pass")?,
+            detail: pipeline("detail_pass")?,
             device,
             queue,
             buffers: None,
@@ -136,6 +145,7 @@ impl Engine {
             Pass::Grid => &self.grid,
             Pass::Upsample => &self.upsample,
             Pass::Adaptive => &self.adaptive,
+            Pass::Detail => &self.detail,
         });
         // SAFETY: checked lengths above. Both shared buffers are exclusive
         // under the engine mutex. Metal copies the repr(C) constants here.
@@ -184,6 +194,7 @@ pub(super) struct Filter {
     enabled: bool,
     chroma: u32,
     luma: u32,
+    detail: u32,
     failed: bool,
 }
 
@@ -195,6 +206,7 @@ impl Filter {
                 && std::env::var_os("RAW_EDITOR_CPU_RGB").is_none(),
             chroma: 0,
             luma: 0,
+            detail: 0,
             failed: false,
         }
     }
@@ -237,7 +249,9 @@ impl Filter {
             self.failed = true;
             return false;
         }
-        if pass == Pass::Luma {
+        if pass == Pass::Detail {
+            self.detail += 1;
+        } else if pass == Pass::Luma {
             self.luma += 1;
         } else {
             self.chroma += 1;
@@ -400,11 +414,44 @@ impl Filter {
     }
 }
 
+// Construct on the export worker, before Guide::visit enters the Rayon pool.
+// The seven signal bins are estimated once from the immutable frame.
+pub(super) struct Detail(Filter, Params);
+
+impl Detail {
+    pub(super) fn new(
+        version: u32,
+        iso: u32,
+        sharp: f32,
+        profile: Option<&super::adaptive::Profile>,
+    ) -> Self {
+        let mut filter = Filter::new(version);
+        filter.enabled &= (19..=26).contains(&version);
+        let weight = (iso as f32 / 1600.).log2().min(1.);
+        Self(
+            filter,
+            Params {
+                version,
+                gain: (sharp / 0.35).clamp(0., 1.),
+                grain: weight,
+                scale: (iso as f32 / 6400.).min(2.) * (1. - 0.24 * weight),
+                fine: (iso as f32 / 3200.).log2().clamp(0., 1.),
+                profile: profile.map_or([1.; 7], |v| v.0),
+                ..Default::default()
+            },
+        )
+    }
+    pub(super) fn apply(&mut self, src: &[f32], dst: &mut [f32], w: usize, first: usize) -> bool {
+        self.0.run(Pass::Detail, src, dst, w, first, self.1)
+    }
+}
+
 impl Drop for Filter {
     fn drop(&mut self) {
         crate::export_timing::annotate(|p| {
             p.metal_chroma_strips += self.chroma;
             p.metal_luma_strips += self.luma;
+            p.metal_detail_strips += self.detail;
             p.rgb_fallback |= self.failed;
         });
     }
@@ -434,6 +481,40 @@ mod tests {
         let profile = session.finish(Instant::now());
         assert!(profile.rgb_fallback);
         assert_eq!(profile.metal_chroma_strips, 0);
+    }
+
+    #[test]
+    #[ignore = "requires Apple Silicon Metal"]
+    fn metal_detail_matches_legacy_recipes_and_skips_experimental() {
+        use super::super::{bands::Guide, spatial};
+        let mut seed = 142u32;
+        let mut original = Vec::new();
+        let frame = Rgb32FImage::from_fn(297, 269, |x, y| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let signal = 0.003 * (1 << (x / 43)) as f32;
+            let y0 = signal
+                + (seed as i32 as f32 / i32::MAX as f32) * (0.000004 + 0.00085 * signal).sqrt();
+            original.push(y0);
+            let v = 0.9 * y0 + 0.0001 * ((x + 3 * y) % 13) as f32;
+            Rgb([v, v + 0.02, if x == y { 1.3 } else { v - 0.004 }])
+        });
+        for version in 19..=27 {
+            let mut cpu = frame.clone();
+            let mut gpu = frame.clone();
+            let mut guide = Guide::new(&frame, 128);
+            let iso = if version == 23 { 5000 } else { 6400 };
+            spatial::refine(&mut cpu, &mut guide, &original, iso, 0.27, version);
+            let session = Session::start(Instant::now());
+            spatial::refine(&mut gpu, &mut guide, &original, iso, 0.27, version);
+            let profile = session.finish(Instant::now());
+            assert_eq!(
+                profile.metal_detail_strips,
+                if version <= 26 { 3 } else { 0 }
+            );
+            assert!(!profile.rgb_fallback);
+            let first = cpu.iter().zip(gpu.iter()).position(|(a, b)| a != b);
+            assert_eq!(first, None, "V{version}");
+        }
     }
 
     #[test]
@@ -489,6 +570,14 @@ mod tests {
             assert_eq!(
                 profile.metal_luma_strips,
                 if iso <= 400 { 0 } else { h.div_ceil(128) }
+            );
+            assert_eq!(
+                profile.metal_detail_strips,
+                if iso > 1600 && w > 14 && h > 14 {
+                    h.div_ceil(128)
+                } else {
+                    0
+                }
             );
             let different: Vec<_> = cpu
                 .as_raw()

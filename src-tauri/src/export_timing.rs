@@ -37,8 +37,13 @@ pub(crate) struct Profile {
     pub cache_hit: bool,
     pub metal_chroma_strips: u32,
     pub metal_luma_strips: u32,
+    pub metal_detail_strips: u32,
     pub rgb_fallback: bool,
     pub overlap_us: u64,
+    pub bayer_gpu_wait_us: u64,
+    pub render_gpu_wait_us: u64,
+    pub released_input_bytes: u64,
+    pub gpu_processor_built: bool,
     pub stages_us: BTreeMap<Stage, u64>,
 }
 
@@ -98,6 +103,28 @@ impl Drop for Session {
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub(crate) fn active() -> bool {
     CLOCK.with_borrow(Option::is_some)
+}
+
+// The two Metal queues have independent devices. Alternate at the boundaries
+// of a submitted Bayer strip and the final render + readback of one tile.
+// Never hold this gate while scheduling CPU/Rayon work or encoding rows.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(crate) fn gpu_slot(bayer: bool) -> Option<std::sync::MutexGuard<'static, ()>> {
+    static SLOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    if !active() {
+        return None;
+    }
+    let start = Instant::now();
+    let slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+    let waited = start.elapsed().as_micros() as u64;
+    annotate(|p| {
+        if bayer {
+            p.bayer_gpu_wait_us += waited
+        } else {
+            p.render_gpu_wait_us += waited
+        }
+    });
+    Some(slot)
 }
 
 pub(crate) fn annotate(f: impl FnOnce(&mut Profile)) {

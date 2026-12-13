@@ -11,80 +11,88 @@ use image::GenericImageView;
 
 use super::GpuInputSource;
 
-pub(super) fn read_texture_data_roi(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    texture: &wgpu::Texture,
-    origin: wgpu::Origin3d,
-    size: wgpu::Extent3d,
-) -> Result<Vec<u8>, String> {
-    let unpadded_bytes_per_row = texture
-        .format()
-        .block_copy_size(None)
-        .ok_or("Unsupported GPU readback format")?
-        * size.width;
-    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let padded_bytes_per_row = (unpadded_bytes_per_row + align - 1) & !(align - 1);
-    let output_buffer_size = (padded_bytes_per_row * size.height) as u64;
+// Reuse one readback allocation for this frame. Only copy the tile interior,
+// never its halo, and unpack directly into the destination band.
+#[derive(Default)]
+pub(super) struct TileReadback(Option<wgpu::Buffer>);
 
-    let output_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("Readback Buffer"),
-        size: output_buffer_size,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-
-    let mut encoder =
-        device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-    encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: 0,
-            origin,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &output_buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded_bytes_per_row),
-                rows_per_image: Some(size.height),
-            },
-        },
-        size,
-    );
-
-    queue.submit(Some(encoder.finish()));
-    let buffer_slice = output_buffer.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
-        let _ = tx.send(result);
-    });
-    device
-        .poll(wgpu::PollType::Wait {
-            submission_index: None,
-            timeout: Some(std::time::Duration::from_secs(60)),
-        })
-        .map_err(|e| format!("Failed while polling mapped GPU buffer: {}", e))?;
-    let map_result = rx
-        .recv()
-        .map_err(|e| format!("Failed receiving GPU map result: {}", e))?;
-    map_result.map_err(|e| e.to_string())?;
-
-    let padded_data = buffer_slice
-        .get_mapped_range()
-        .map_err(|e| format!("Failed to get mapped GPU buffer range: {}", e))?
-        .to_vec();
-    output_buffer.unmap();
-
-    if padded_bytes_per_row == unpadded_bytes_per_row {
-        Ok(padded_data)
-    } else {
-        let mut unpadded_data = Vec::with_capacity((unpadded_bytes_per_row * size.height) as usize);
-        for chunk in padded_data.chunks(padded_bytes_per_row as usize) {
-            unpadded_data.extend_from_slice(&chunk[..unpadded_bytes_per_row as usize]);
+impl TileReadback {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn copy_into(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mut encoder: wgpu::CommandEncoder,
+        texture: &wgpu::Texture,
+        origin: wgpu::Origin3d,
+        size: wgpu::Extent3d,
+        destination: &mut [u8],
+        stride: usize,
+    ) -> Result<(), String> {
+        let row = texture
+            .format()
+            .block_copy_size(None)
+            .ok_or("Unsupported GPU readback format")?
+            * size.width;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let pitch = row.div_ceil(align) * align;
+        let bytes = u64::from(pitch) * u64::from(size.height);
+        if self.0.as_ref().is_none_or(|b| b.size() < bytes) {
+            self.0 = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Tile readback"),
+                size: bytes,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            }));
         }
-        Ok(unpadded_data)
+        let buffer = self.0.as_ref().unwrap();
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(pitch),
+                    rows_per_image: Some(size.height),
+                },
+            },
+            size,
+        );
+        let commands = encoder.finish();
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        let slot = crate::export_timing::gpu_slot(false);
+        let index = queue.submit(Some(commands));
+        let slice = buffer.slice(..bytes);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = tx.send(result);
+        });
+        let timeout = std::time::Duration::from_secs(60);
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(index),
+                timeout: Some(timeout),
+            })
+            .map_err(|e| format!("Polling GPU readback: {e}"))?;
+        rx.recv_timeout(timeout)
+            .map_err(|e| format!("Receiving GPU map: {e}"))?
+            .map_err(|e| format!("Mapping GPU tile: {e}"))?;
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        drop(slot);
+        {
+            let mapped = slice.get_mapped_range().map_err(|e| e.to_string())?;
+            for (y, src) in mapped.chunks_exact(pitch as usize).enumerate() {
+                let offset = y * stride;
+                destination[offset..offset + row as usize].copy_from_slice(&src[..row as usize]);
+            }
+        }
+        buffer.unmap();
+        Ok(())
     }
 }
 
@@ -255,6 +263,7 @@ pub(super) fn write_rgba_f16_row(
 }
 
 pub(super) fn upload_source_to_texture_bounded(
+    export_device: Option<&wgpu::Device>,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
     source: &dyn GpuInputSource,
@@ -270,6 +279,7 @@ pub(super) fn upload_source_to_texture_bounded(
     // f32 backing guarantees alignment for either upload format.
     let mut staging = vec![0.0f32; plan.max_staging_bytes / 4];
 
+    let mut pending = 0;
     for band_start in (0..height).step_by(GPU_INPUT_UPLOAD_BAND_ROWS as usize) {
         let band_height = (height - band_start).min(plan.band_rows);
         let stride = plan.padded_bytes_per_row as usize / 4;
@@ -314,6 +324,18 @@ pub(super) fn upload_source_to_texture_bounded(
                 depth_or_array_layers: 1,
             },
         );
+        // write_texture retains staging data until submission. Bound the
+        // pending copy volume even if the next render is still far away.
+        if let Some(device) = export_device {
+            pending += std::mem::size_of_val(band);
+            if pending >= 32 * 1024 * 1024 {
+                queue.submit([]);
+                device
+                    .poll(wgpu::PollType::Poll)
+                    .map_err(|e| e.to_string())?;
+                pending = 0;
+            }
+        }
     }
 
     Ok(plan)

@@ -169,6 +169,8 @@ impl Engine {
             pass.dispatch_workgroups(nx, ny, 1);
         }
         encoder.copy_buffer_to_buffer(dst, 0, readback, 0, dst_len);
+        #[cfg(target_arch = "aarch64")]
+        let slot = crate::export_timing::gpu_slot(true);
         let index = self.queue.submit([encoder.finish()]);
         self.check()?;
         let slice = readback.slice(..dst_len);
@@ -185,6 +187,8 @@ impl Engine {
         rx.recv_timeout(TIMEOUT)
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;
+        #[cfg(target_arch = "aarch64")]
+        drop(slot);
         self.check()?;
         {
             let bytes = slice.get_mapped_range().map_err(|e| e.to_string())?;

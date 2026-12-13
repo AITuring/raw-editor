@@ -7,7 +7,7 @@ use rayon::prelude::*;
 const SIGNALS: [f32; 7] = [0.003, 0.006, 0.012, 0.024, 0.048, 0.096, 0.192];
 const BANDS: usize = SIGNALS.len();
 
-pub(super) struct Profile([f32; BANDS]);
+pub(super) struct Profile(pub(super) [f32; BANDS]);
 
 impl Profile {
     // Sample the original luma, before the sharpening and spatial passes.

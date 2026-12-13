@@ -8,6 +8,8 @@ struct Params {
     int w, h, first, rows;
     int stride;
     float gain, sigma, sharp, scale, grain, fine, wavelet;
+    uint version;
+    float profile[7];
 };
 typedef const device packed_float3* Guide;
 inline float sq(float a) { return a * a; }

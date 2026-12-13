@@ -118,13 +118,14 @@ mod texture_io;
 
 #[cfg(test)]
 use texture_io::to_rgba_f16;
-use texture_io::{read_texture_data_roi, upload_source_to_texture_bounded, write_rgba_f16_row};
+use texture_io::{TileReadback, upload_source_to_texture_bounded, write_rgba_f16_row};
 
 mod processor;
 
 pub use processor::GpuProcessor;
 
 mod render;
+pub(crate) use render::prepare_stream;
 
 pub use render::{
     process_and_get_dynamic_image, process_and_get_dynamic_image_with_analytics,

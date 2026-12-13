@@ -569,7 +569,7 @@ pub(super) async fn export_images_impl(
                         } else {
                             None
                         };
-                        let base_image: Cow<'_, DynamicImage> = if let Some(orig_data_arc) =
+                        let mut base_image: Cow<'_, DynamicImage> = if let Some(orig_data_arc) =
                             active_original_arc.as_deref()
                         {
                             crate::export_timing::annotate(|p| p.cache_hit = true);
@@ -645,7 +645,7 @@ pub(super) async fn export_images_impl(
                         if supports_streaming_export(&extension, &export_settings) {
                             process_and_save_streaming_export(
                                 &source_path_str,
-                                &base_image,
+                                &mut base_image,
                                 &main_export_adjustments,
                                 &output_path,
                                 &extension,

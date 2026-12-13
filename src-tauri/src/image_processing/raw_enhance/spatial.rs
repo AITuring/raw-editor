@@ -55,6 +55,40 @@ fn shadow_noise_weight(ring_power: f32, gradient_power: f32, variance: f32) -> f
     1. / (1. + (structure / 3.).powi(4))
 }
 
+// Compare the incoming and original luminance planes in the same strip.
+// A pixel can lose fine contrast while the wider neighborhood gains it.
+// Separate the change at one pixel from the change across the 4px ring.
+struct ContrastChange {
+    fine: f32,
+    coarse: f32,
+}
+
+fn contrast_change(src: &[f32], i: usize, row: usize) -> ContrastChange {
+    let delta = |k: usize| src[k + 1] - src[k];
+    let cross = |dx, dy| (delta(i - dx) + delta(i + dx) + delta(i - dy) + delta(i + dy)) * 0.25;
+    let near = cross(3, row);
+    let center = (delta(i)
+        + 4. * near
+        + delta(i - row - 3)
+        + delta(i + row - 3)
+        + delta(i - row + 3)
+        + delta(i + row + 3))
+        / 9.;
+    ContrastChange {
+        fine: delta(i) - near,
+        coarse: center - cross(12, 4 * row),
+    }
+}
+
+impl ContrastChange {
+    // A change opposite to the remaining contrast has already attenuated
+    // the structure. Do not suppress it again.
+    fn excess(&self, mid: f32, variance: f32) -> f32 {
+        let projection = (self.coarse * mid).max(0.);
+        self.coarse * projection / (projection + 0.04 * variance)
+    }
+}
+
 // Only the part of the middle band beyond two local noise standard
 // deviations contributes. Keep the correction continuous at the cutoff.
 fn isolated_peak(mid: f32, variance: f32) -> f32 {
@@ -152,6 +186,9 @@ pub(super) fn refine(
         (version >= 23).then(|| super::adaptive::Profile::estimate(original, w, variance_scale));
     let row = 3 * w;
     let mut low_pass = Vec::new();
+    // Keep experimental recipes on their CPU reference until their filters stabilize.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let mut detail = super::metal::Detail::new(version, iso, sharpening, profile.as_ref());
     // Include the three extra rows needed for the border taper.
     bands.visit(
         buffer,
@@ -176,6 +213,10 @@ pub(super) fn refine(
                 });
         },
         |rows, first, src| {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if detail.apply(src, rows, w, first) {
+                return;
+            }
             // The directional pass revisits the same 3x3 means across
             // tangents and scales. Cache one scalar per pixel in this
             // strip only. Older versions need no additional storage.
@@ -615,6 +656,20 @@ fn refine_band(
                                             coherence * coherence * dir.ridge * (1. - dir.edge);
                                         let detail = 0.5 * reliable * coherence * coherence;
                                         change += proposed + gain * detail * recover;
+                                        // Correct broad overshoot away from the noise floor.
+                                        // In deep shadows keep only the short-scale correction
+                                        // on crossing ridges confirmed by both rings.
+                                        let previous = contrast_change(src, i, row);
+                                        let structure = 1. - noise_weight;
+                                        let crossing =
+                                            dir.ridge * (1. - coherence) * (1. - dir.edge);
+                                        let short = 0.024 * structure * (mid - inner_band)
+                                            + 0.04 * previous.fine;
+                                        let broad = 0.024
+                                            * structure
+                                            * (1. - shadow).powi(3)
+                                            * previous.excess(mid, variance);
+                                        change += gain * (crossing * dark * short - broad);
                                     }
                                 }
                                 // Both bands can suppress the same peak
@@ -742,6 +797,63 @@ mod tests {
         assert!(peak > 0. && peak < 3. * sigma);
         assert_eq!(isolated_peak(-3. * sigma, variance), -peak);
         assert_eq!(isolated_peak(3. * sigma, 4. * variance), 0.);
+    }
+
+    #[test]
+    fn v27_contrast_change_separates_fine_loss_from_coarse_gain() {
+        let row = 9 * 3;
+        let i = 4 * row + 12;
+        let mut src = vec![0.; 9 * row];
+        for y in 0..9 {
+            for x in 0..9 {
+                src[y * row + 3 * x + 1] = (x + 2 * y) as f32;
+            }
+        }
+        let ramp = contrast_change(&src, i, row);
+        assert_eq!(ramp.fine, 0.);
+        assert_eq!(ramp.coarse, 0.);
+        // A broad gain on a bright patch with an attenuated center.
+        for y in 3..=5 {
+            for x in 3..=5 {
+                src[y * row + 3 * x + 1] += 2.;
+            }
+        }
+        src[i + 1] -= 1.;
+        let up = contrast_change(&src, i, row);
+        assert_eq!(up.fine, -1.);
+        assert!((up.coarse - 17. / 9.).abs() < 1e-6);
+        assert_eq!(up.excess(-1., 1.), 0.);
+        assert!(up.excess(1., 1.) > up.excess(1., 4.));
+        for pixel in src.chunks_exact_mut(3) {
+            pixel.swap(0, 1);
+        }
+        let down = contrast_change(&src, i, row);
+        assert_eq!(down.fine, -up.fine);
+        assert_eq!(down.excess(-1., 1.), -up.excess(1., 1.));
+    }
+
+    #[test]
+    fn v27_contrast_change_is_independent_of_strip_boundaries() {
+        // Both luminance planes must still refer to the incoming image when
+        // the four-pixel stencil reaches into an already processed strip.
+        let mut original = Vec::new();
+        let input = Rgb32FImage::from_fn(47, 139, |x, y| {
+            let broad = ((x + 2 * y) as f32 * 0.35).cos() * 0.009;
+            let fine = ((2 * x + y) as f32 * 1.3).sin() * 0.003;
+            original.push(0.042 + broad + fine);
+            Rgb([0.042 + 1.25 * broad + 0.75 * fine; 3])
+        });
+        let render = |rows| {
+            let mut out = input.clone();
+            let mut guide = super::super::bands::Guide::new(&input, rows);
+            refine(&mut out, &mut guide, &original, 6400, 0.35, 27);
+            out
+        };
+        let full = render(input.height() as usize);
+        assert_ne!(full.get_pixel(22, 32), input.get_pixel(22, 32));
+        for rows in [32, 64, 128] {
+            assert!(render(rows) == full, "strip height {rows}");
+        }
     }
 
     #[test]

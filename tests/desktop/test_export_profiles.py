@@ -43,6 +43,24 @@ class ExportProfiles(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Invalid overlap'):
             stage_stats(self.events, self.photos)
 
+    def test_detail_gpu_gates_and_input_release_are_not_extra_stages(self):
+        for e in self.events:
+            e['profile'].update(overlapUs=100, metalChromaStrips=4, metalLumaStrips=2,
+                                metalDetailStrips=3, bayerGpuWaitUs=1000, renderGpuWaitUs=200,
+                                releasedInputBytes=288000000, gpuProcessorBuilt=e['index'] == 0,
+                                rgbFallback=False)
+        summary = stage_stats(self.events, self.photos)['pipeline']
+        self.assertEqual(summary['metalDetailPhotos'], 3)
+        self.assertEqual(summary['gpuProcessorBuilds'], 1)
+        self.assertEqual(summary['metalDetailStrips'], 9)
+        self.assertEqual(summary['releasedInputPhotos'], 3)
+        self.assertEqual(summary['maxReleasedInputBytes'], 288000000)
+        self.assertEqual(summary['bayerGpuWaitMs'], 3)
+        self.assertEqual(summary['renderGpuWaitMs'], 0.6)
+        self.events[0]['profile']['renderGpuWaitUs'] = 301
+        with self.assertRaisesRegex(ValueError, 'Invalid renderGpuWaitUs'):
+            stage_stats(self.events, self.photos)
+
     def test_missing_stage(self):
         del self.events[0]['profile']['stagesUs']['gpuPrepare']
         self.events[0]['profile']['stagesUs']['other'] = 100

@@ -36,6 +36,11 @@ def stage_stats(events, photos):
         overlap = profile.get('overlapUs', 0)
         if not 0 <= overlap < 1000 * (1 + e.get('decodeMs', e['elapsedMs'])):
             raise ValueError(f'Invalid overlap for {name}')
+        for key, stage in [('bayerGpuWaitUs', 'bayerDenoise'), ('renderGpuWaitUs', 'gpuRender')]:
+            if not 0 <= profile.get(key, 0) <= stages.get(stage, 0):
+                raise ValueError(f'Invalid {key} for {name}')
+        if profile.get('metalDetailStrips', 0) and 'detail' not in stages:
+            raise ValueError(f'Detail strips outside detail stage for {name}')
         if not profile['cacheHit']:
             required = {'rawRead', 'bayer', 'color', 'gpuPrepare', 'gpuRender', 'output'}
             if (profile['iso'] or 0) > 1600:
@@ -66,6 +71,17 @@ def stage_stats(events, photos):
             metalLumaStrips=sum(p['metalLumaStrips'] for p in profiles),
             rgbFallbacks=sum(p['rgbFallback'] for p in profiles),
         )
+        if any('metalDetailStrips' in p for p in profiles):
+            summary['pipeline'].update(
+                metalDetailPhotos=sum(p['metalDetailStrips'] > 0 for p in profiles),
+                metalDetailStrips=sum(p['metalDetailStrips'] for p in profiles),
+                gpuProcessorBuilds=sum(p['gpuProcessorBuilt'] for p in profiles) if all(
+                    'gpuProcessorBuilt' in p for p in profiles) else None,
+                releasedInputPhotos=sum(p['releasedInputBytes'] > 0 for p in profiles),
+                maxReleasedInputBytes=max(p['releasedInputBytes'] for p in profiles),
+                bayerGpuWaitMs=round(sum(p['bayerGpuWaitUs'] for p in profiles) / 1000, 3),
+                renderGpuWaitMs=round(sum(p['renderGpuWaitUs'] for p in profiles) / 1000, 3),
+            )
     if repeated:
         spread = {}
         for name, runs in sorted(repeated.items()):

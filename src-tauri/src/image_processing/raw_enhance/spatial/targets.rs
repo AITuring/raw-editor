@@ -178,3 +178,60 @@ fn v27_shadow_target_response() {
         "clean steps closer to target: {steps_improved}/108"
     );
 }
+
+// Feed a known change into the last pass. Average quadrature phases to
+// avoid rewarding an accidental alignment with the sample grid.
+fn stripe_response(iso: u32, base: f32, angle: f32, period: f32, factor: f32) -> [f64; 2] {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let mut gains = [0.; 2];
+    for phase in [0., std::f32::consts::FRAC_PI_2] {
+        let reference = Rgb32FImage::from_fn(64, 64, |x, y| {
+            let normal = (x as f32 - 31.5) * cos + (y as f32 - 31.5) * sin;
+            let wave = (std::f32::consts::TAU * normal / period + phase).cos();
+            Rgb([base * (1. + 0.15 * wave); 3])
+        });
+        let original: Vec<_> = reference.pixels().map(|p| p[0]).collect();
+        let input = Rgb32FImage::from_fn(64, 64, |x, y| {
+            Rgb([base + factor * (reference.get_pixel(x, y)[0] - base); 3])
+        });
+        let mut guide = Guide::new(&input, 32);
+        for (gain, version) in gains.iter_mut().zip([26, 27]) {
+            let mut output = input.clone();
+            refine(&mut output, &mut guide, &original, iso, 0.35, version);
+            let mut dot = 0.;
+            let mut energy = 0.;
+            for y in 16..48 {
+                for x in 16..48 {
+                    let v = f64::from(reference.get_pixel(x, y)[0] - base);
+                    dot += v * f64::from(output.get_pixel(x, y)[0] - base);
+                    energy += v * v;
+                }
+            }
+            *gain += 0.5 * dot / energy;
+        }
+    }
+    gains
+}
+
+#[test]
+#[ignore = "sweep shadow stripes with known attenuation and amplification"]
+fn v27_shadow_stripe_response() {
+    for factor in [0.75, 1., 1.25] {
+        let mut improved = 0;
+        let mut count = 0;
+        for iso in [2400, 4800, 9600] {
+            for base in [0.012, 0.032, 0.060] {
+                for angle in [0., 22.5, 45., 67.5] {
+                    for period in [8., 12., 16.] {
+                        let [old, new] = stripe_response(iso, base, angle, period, factor);
+                        assert!(old.is_finite() && new.is_finite());
+                        println!("ShadowStripe,{angle},{iso},{base},{period},{factor},{old},{new}");
+                        improved += usize::from((new - 1.).abs() < (old - 1.).abs());
+                        count += 1;
+                    }
+                }
+            }
+        }
+        assert!(improved * 2 > count, "factor {factor}: {improved}/{count}");
+    }
+}

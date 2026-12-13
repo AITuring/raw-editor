@@ -101,6 +101,11 @@ export interface ExportState {
       neuralBackend: 'metal' | 'cpu' | null;
       metalChromaStrips?: number;
       metalLumaStrips?: number;
+      metalDetailStrips?: number;
+      bayerGpuWaitUs?: number;
+      renderGpuWaitUs?: number;
+      releasedInputBytes?: number;
+      gpuProcessorBuilt?: boolean;
       rgbFallback?: boolean;
       overlapUs?: number;
       stagesUs: Partial<
