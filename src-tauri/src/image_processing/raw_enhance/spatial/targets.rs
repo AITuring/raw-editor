@@ -16,8 +16,17 @@ enum Target {
     Ridge { sin: f32, cos: f32 },
 }
 
-fn response(kind: Target, iso: u32, base: f32, width: f32, amplitude: f32) -> [f64; 2] {
-    let mut gains = [0.; 2];
+#[derive(Clone, Copy, Default)]
+struct Response {
+    gain: f64,
+    // Absolute error in units of the input amplitude. A gain near one
+    // can hide a flattened center and over-sharpened shoulders.
+    core: f64,
+    flank: f64,
+}
+
+fn response(kind: Target, iso: u32, base: f32, width: f32, amplitude: f32) -> [Response; 2] {
+    let mut responses = [Response::default(); 2];
     for sign in [-1., 1.] {
         let reference = Rgb32FImage::from_fn(63, 63, |x, y| {
             let horizontal = x as f32 - 31.;
@@ -38,11 +47,13 @@ fn response(kind: Target, iso: u32, base: f32, width: f32, amplitude: f32) -> [f
             }
         }
         let mut guide = Guide::new(&input, 32);
-        for (gain, version) in gains.iter_mut().zip([26, 27]) {
+        for (response, version) in responses.iter_mut().zip([26, 27]) {
             let mut output = input.clone();
             refine(&mut output, &mut guide, &src, iso, 0.35, version);
             let mut dot = 0.;
             let mut energy = 0.;
+            let mut errors = [0.; 2];
+            let mut counts = [0; 2];
             for y in 21..42 {
                 for x in 21..42 {
                     if matches!(kind, Target::Step | Target::Faded) && distance(x, y).abs() > 3. {
@@ -51,12 +62,30 @@ fn response(kind: Target, iso: u32, base: f32, width: f32, amplitude: f32) -> [f
                     let v = f64::from(reference.get_pixel(x, y)[0] - base);
                     dot += v * f64::from(output.get_pixel(x, y)[0] - base);
                     energy += v * v;
+                    if let Target::Ridge { sin, cos } = kind {
+                        let normal = (x as f32 - 31.) * cos + (y as f32 - 31.) * sin;
+                        let radius = normal.abs() / width;
+                        if radius <= 2. {
+                            let band = usize::from(radius > 0.5);
+                            errors[band] += f64::from(
+                                (output.get_pixel(x, y)[0] - reference.get_pixel(x, y)[0]).abs(),
+                            );
+                            counts[band] += 1;
+                        }
+                    }
                 }
             }
-            *gain += 0.5 * dot / energy;
+            response.gain += 0.5 * dot / energy;
+            if matches!(kind, Target::Ridge { .. }) {
+                assert!(counts.iter().all(|&n| n > 0));
+                let error =
+                    |i: usize| 0.5 * errors[i] / (f64::from(counts[i]) * f64::from(amplitude));
+                response.core += error(0);
+                response.flank += error(1);
+            }
         }
     }
-    gains
+    responses
 }
 
 #[test]
@@ -64,6 +93,8 @@ fn response(kind: Target, iso: u32, base: f32, width: f32, amplitude: f32) -> [f
 fn v27_shadow_target_response() {
     let mut steps_improved = 0;
     let mut ridges_improved = 0;
+    let mut cores_improved = 0;
+    let mut flanks_improved = 0;
     let mut attenuated_error = [0_f64; 2];
     for iso in [2400, 4800, 9600] {
         for base in [0.012_f32, 0.032, 0.060] {
@@ -79,7 +110,8 @@ fn v27_shadow_target_response() {
             ] {
                 for width in [1., 1.8, 2.6] {
                     for strength in [1., 2., 3., 4.] {
-                        let [a, b] = response(target, iso, base, width, strength * variance.sqrt());
+                        let [a, b] = response(target, iso, base, width, strength * variance.sqrt())
+                            .map(|r| r.gain);
                         println!("ShadowTarget,{kind},{iso},{base},{width},{strength},{a},{b}");
                         assert!(a.is_finite() && b.is_finite() && b > 0.);
                         if kind == "spot" {
@@ -92,12 +124,19 @@ fn v27_shadow_target_response() {
                             // every line cannot pass as improved separation.
                             for angle in [0_f32, 11.25, 22.5, 33.75, 45.] {
                                 let (sin, cos) = angle.to_radians().sin_cos();
-                                let [old, new] = response(
+                                let [before, after] = response(
                                     Target::Ridge { sin, cos },
                                     iso,
                                     base,
                                     width,
                                     strength * variance.sqrt(),
+                                );
+                                let [old, new] = [before.gain, after.gain];
+                                cores_improved += usize::from(after.core < before.core);
+                                flanks_improved += usize::from(after.flank < before.flank);
+                                println!(
+                                    "ShadowProfile,{angle},{iso},{base},{width},{strength},{},{},{},{}",
+                                    before.core, after.core, before.flank, after.flank
                                 );
                                 println!(
                                     "ShadowRidge,{angle},{iso},{base},{width},{strength},{old},{new}"
@@ -129,6 +168,10 @@ fn v27_shadow_target_response() {
     assert!(
         ridges_improved > 540 / 2,
         "ridges closer to target: {ridges_improved}/540"
+    );
+    assert!(
+        cores_improved > 540 / 2 && flanks_improved > 540 / 2,
+        "lower absolute errors on {cores_improved}/540 cores and {flanks_improved}/540 flanks"
     );
     assert!(
         steps_improved > 108 / 2,

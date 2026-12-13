@@ -637,7 +637,13 @@ fn v27_noisy_remosaic() {
 #[test]
 #[ignore = "requires RAW_EDITOR_ACR_PAIRS"]
 fn v27_rotated_noisy_remosaic() {
-    remosaic_sweep(27, true);
+    remosaic_sweep(27, Orientation::QuarterTurn);
+}
+
+#[test]
+#[ignore = "requires RAW_EDITOR_ACR_PAIRS"]
+fn v27_half_turn_noisy_remosaic() {
+    remosaic_sweep(27, Orientation::HalfTurn);
 }
 
 fn normal(seed: &mut u32) -> f32 {
@@ -702,10 +708,16 @@ fn dim_texture_band(
 }
 
 fn noisy_remosaic(trial: u32) {
-    remosaic_sweep(trial, false);
+    remosaic_sweep(trial, Orientation::Original);
 }
 
-fn remosaic_sweep(trial: u32, rotated: bool) {
+enum Orientation {
+    Original,
+    QuarterTurn,
+    HalfTurn,
+}
+
+fn remosaic_sweep(trial: u32, orientation: Orientation) {
     // V21 uses the V19 sensor pipeline. Compare the two wide predictors
     // directly so the only difference is the post-demosaic refinement.
     let base = if trial == 22 { 20 } else { trial - 1 };
@@ -723,10 +735,10 @@ fn remosaic_sweep(trial: u32, rotated: bool) {
     let mut band_scores = [[0usize; 3]; 2];
     // Change the noise realization, gains and sensitivity as well as
     // orientation. Both versions see exactly the same Bayer samples.
-    let (mut rng, mut coarse_rng, gains, isos) = if rotated {
-        (783711, 801978, [2.15, 1., 1.35], [3200, 8000])
-    } else {
-        (712381, 180712, [1.9, 1., 1.55], [2500, 6400])
+    let (mut rng, mut coarse_rng, gains, isos) = match orientation {
+        Orientation::Original => (712381, 180712, [1.9, 1., 1.55], [2500, 6400]),
+        Orientation::QuarterTurn => (783711, 801978, [2.15, 1., 1.35], [3200, 8000]),
+        Orientation::HalfTurn => (918403, 726541, [2.05, 1., 1.45], [4000, 10000]),
     };
     let mut total = 0;
     let mut wins = 0;
@@ -750,10 +762,10 @@ fn remosaic_sweep(trial: u32, rotated: bool) {
                 .unwrap()
                 .to_rgb8();
             assert_eq!(image.dimensions(), (640, 640));
-            let image = if rotated {
-                image::imageops::rotate90(&image)
-            } else {
-                image
+            let image = match orientation {
+                Orientation::Original => image,
+                Orientation::QuarterTurn => image::imageops::rotate90(&image),
+                Orientation::HalfTurn => image::imageops::rotate180(&image),
             };
             let truth: Vec<_> = image
                 .pixels()
