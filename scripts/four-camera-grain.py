@@ -41,8 +41,9 @@ def measure(root, row):
 def audit(root, out):
     report = json.loads((root / 'acr-comparison.json').read_text())
     base, trial = (opts['processVersion'] for opts in report['settings'])
-    if trial != base + 1 or trial < 18:
-        raise ValueError('Expected consecutive versions with V18 or later as the trial')
+    if (type(base) is not int or type(trial) is not int or trial < 18
+            or (trial != base + 1 and (base, trial) != (20, 22))):
+        raise ValueError('Expected consecutive versions with V18 or later as the trial, or V20 vs V22')
     info = dict(reference=report['reference'], baseVersion=base, trialVersion=trial)
     rows = [measure(root, row) for row in report['rows']]
     if not rows or len({row['id'] for row in rows}) != len(rows):

@@ -223,9 +223,36 @@ class ColorDifferenceTests(unittest.TestCase):
             for opts in ({}, {'processVersion': 21}):
                 run(trial, 'new', **opts)
                 self.assertEqual(acr['process_versions']((base, trial)), [20, 21])
+            run(base, 'new')
             run(trial, 'new', processVersion=22)
+            self.assertEqual(acr['process_versions']((base, trial)), [21, 22])
+            run(trial, 'new', processVersion=23)
             with self.assertRaisesRegex(ValueError, 'sequential'):
                 acr['process_versions']((base, trial))
+            run(base, 'new', processVersion=22)
+            self.assertEqual(acr['process_versions']((base, trial)), [22, 23])
+            run(trial, 'new', processVersion=24)
+            with self.assertRaisesRegex(ValueError, 'sequential'):
+                acr['process_versions']((base, trial))
+            run(base, 'new', processVersion=23)
+            self.assertEqual(acr['process_versions']((base, trial)), [23, 24])
+            run(trial, 'new', processVersion=25)
+            with self.assertRaisesRegex(ValueError, 'sequential'):
+                acr['process_versions']((base, trial))
+            run(base, 'new', processVersion=24)
+            self.assertEqual(acr['process_versions']((base, trial)), [24, 25])
+            run(base, 'new', processVersion=25)
+            run(trial, 'new', processVersion=26)
+            with self.assertRaisesRegex(ValueError, 'sequential'):
+                acr['process_versions']((base, trial))
+            run(trial, 'new', processVersion=22)
+            for version in (20, 21):
+                run(base, 'new', processVersion=version)
+                self.assertEqual(acr['process_versions']((base, trial)), [version, 22])
+            for version in (19, 20.0, '20', 22):
+                run(base, 'new', processVersion=version)
+                with self.assertRaisesRegex(ValueError, 'sequential'):
+                    acr['process_versions']((base, trial))
 
     def test_published_ciede2000_pairs(self):
         # Sharma, Wu & Dalal (2005), selected supplementary pairs covering
@@ -326,6 +353,40 @@ class TransitionTests(unittest.TestCase):
         self.assertIsNone(row['highlightStepGapTrial'])
         self.assertGreater(row['edgeDetailGapTrial'], 0)
 
+    def test_weak_edge_mask_is_fixed_and_response_is_signed(self):
+        ref = self.steps(4, 32, 44)
+        base = self.steps(4, 32, 41)
+        for height, response in ((0, 0), (12, 100), (-6, -50)):
+            trial = self.steps(4, 32, 32 + height)
+            row = acr['transitions'](ref, base, trial, weak_edges=True)
+            self.assertEqual(row['weakEdgeTiles'], 4)
+            self.assertAlmostEqual(row['weakEdgeBase'], 75, places=3)
+            self.assertAlmostEqual(row['weakEdgeTrial'], response, places=3)
+            self.assertAlmostEqual(row['weakEdgeGapTrial'], abs(100-response), places=3)
+            self.assertEqual(row['attenuatedEdgeTiles'], 4)
+            self.assertEqual(row['attenuatedEdgeTrial'], row['weakEdgeTrial'])
+        self.assertIsNone(acr['transitions'](ref, ref, base, weak_edges=True)['attenuatedEdgeTrial'])
+        sparse = acr['transitions'](ref, self.steps(3, 32, 41), base, weak_edges=True)
+        self.assertEqual(sparse['attenuatedEdgeTiles'], 3)
+        self.assertIsNone(sparse['attenuatedEdgeBase'])
+        for other in (self.steps(3, 32, 44), self.steps(5), self.steps(4, 32, 34)):
+            row = acr['transitions'](other, other, ref, weak_edges=True)
+            self.assertIsNone(row['weakEdgeGapTrial'])
+
+    def test_amplified_weak_edges_use_the_baseline_only(self):
+        ref = self.steps(4, 32, 44)
+        stronger = self.steps(4, 32, 47)
+        for trial, expected in ((ref, 100), (stronger, 125), (self.steps(4, 32, 41), 75)):
+            row = acr['transitions'](ref, stronger, trial, weak_edges=True)
+            self.assertEqual(row['amplifiedEdgeTiles'], 4)
+            self.assertAlmostEqual(row['amplifiedEdgeBase'], 125, places=3)
+            self.assertAlmostEqual(row['amplifiedEdgeTrial'], expected, places=3)
+            self.assertIsNone(row['attenuatedEdgeBase'])
+        for baseline, count in ((ref, 0), (self.steps(3, 32, 47), 3)):
+            row = acr['transitions'](ref, baseline, stronger, weak_edges=True)
+            self.assertEqual(row['amplifiedEdgeTiles'], count)
+            self.assertIsNone(row['amplifiedEdgeGapTrial'])
+
     def test_edge_oscillations_blur_and_desaturation_are_distinct(self):
         ref = self.steps(4)
         ref[..., 0] += 12
@@ -419,6 +480,12 @@ class ShadowTests(unittest.TestCase):
         for metric in ('shadowFine', 'shadowCoarse', 'shadowCoarseShare'):
             self.assertEqual(row[metric+'GapBase'], 0.)
         self.assertEqual(row['shadowCoarseShareBase'], 80.)
+        peak = acr['transitions'](ref, clumped, ref, peak_noise=True)
+        self.assertEqual(peak['shadowPeak90Base'], 2 * peak['shadowPeak90Acr'])
+        self.assertGreater(peak['shadowPeak90GapBase'], 0.)
+        self.assertEqual(peak['shadowPeak90GapTrial'], 0.)
+        empty = np.full_like(ref, 200.)
+        self.assertIsNone(acr['transitions'](empty, empty, ref, peak_noise=True)['shadowPeak90Base'])
         # Central window straddles all four quadrants, which each have zero mean.
         band = -np.ones((1, 4, 4))
         band[:, 1:3, 1:3] = 3

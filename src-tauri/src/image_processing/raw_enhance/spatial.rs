@@ -13,7 +13,7 @@ pub(super) fn refine(
     src: &mut [f32],
     iso: u32,
     sharpening: f32,
-    multiscale: bool,
+    version: u32,
 ) {
     let (w, h) = (buffer.width() as usize, buffer.height() as usize);
     if w <= 2 * RADIUS || h <= 2 * RADIUS || iso <= 1600 {
@@ -23,6 +23,9 @@ pub(super) fn refine(
     let weight = (iso as f32 / 1600.).log2().min(1.);
     // Same post-network variance estimate as filter_sensor_luma.
     let variance_scale = (iso as f32 / 6400.).min(2.) * (1. - 0.24 * weight);
+    let profile =
+        (version >= 23).then(|| super::adaptive::Profile::estimate(src, w, variance_scale));
+    let faint_weight = (iso as f32 / 3200.).log2().clamp(0., 1.);
     let gain = (sharpening / 0.35).clamp(0., 1.);
 
     // Reuse the original Y and the two now disposable moment planes.
@@ -131,7 +134,7 @@ pub(super) fn refine(
                 let restore =
                     gain * 0.30 * shadow * texture * (mid + 0.38 * fine) / (1. + 0.07 * relative);
                 let mut change = grain + (restore - suppress) * rolloff;
-                if multiscale {
+                if version >= 20 {
                     // V20 leaves a different residual after same-phase pooling.
                     // Restore contrast only on multi-directional structure.
                     // Keep the positive terms tied to the user's sharpening.
@@ -141,6 +144,127 @@ pub(super) fn refine(
                     let trim = 0.06 * edge * fine * fine_gate;
                     let residual = flat * mid * (0.34 * gain * weak * fine_gate - 0.22 * isolated);
                     change += (contrast - trim + residual) * rolloff;
+                }
+                if version >= 22 {
+                    // Undo only the part reinforced by the previous pass.
+                    // Require both a strong gradient and a consistent direction,
+                    // tapering at very high contrast (e.g. a specular boundary).
+                    let directional = edge * coherence * strength / (strength + 3.);
+                    change -= 0.45 * gain * directional * halo / (1. + power / 0.0025);
+
+                    // Shrink the remaining noise on quiet patches. Include the
+                    // proposed correction in the residual so a mid-band clump
+                    // already suppressed above isn't subtracted twice.
+                    change -= 0.13 * flat * fine_gate * (fine + 0.35 * (mid + change));
+                }
+                if let Some(profile) = &profile {
+                    // Both the outer ring and surrounding gradients must carry
+                    // signal. A noisy center alone must never trigger a boost.
+                    let noise_ratio = profile.relative(mean);
+                    let variance = noise * noise_ratio;
+                    let power_ratio = power / variance;
+                    let support = strength / (strength + 0.5 * noise_ratio);
+                    let texture_gain = shadow
+                        * support
+                        * (1. - coherence)
+                        * (1. - 0.55 * coherence)
+                        * (power_ratio / (power_ratio + 1.2))
+                        / (1. + strength * 0.15 + mid * mid / variance * 0.22);
+                    let quiet = flat * noise_ratio.sqrt() / (1. + power_ratio);
+                    // Keep the sharpening control independent of the noise floor.
+                    // Taper fine-band suppression in low-contrast shadows.
+                    change += 0.44 * gain * texture_gain * (mid + 0.5 * fine)
+                        - 0.10 * quiet * (mid + fine * fine_gate)
+                        - 0.16 * (1. - shadow * shadow) * (fine * fine_gate + 0.45 * gain * halo);
+                    // At higher ISO a faint pattern may fall below the outer
+                    // ring's noise floor. Compare two rings without including
+                    // the center pixel, tapering for isolated excursions.
+                    if faint_weight > 0. || version >= 24 {
+                        let near =
+                            (low(i - 6) + low(i + 6) + low(i - 2 * row) + low(i + 2 * row)) * 0.25;
+                        let inner_band = near - mean;
+                        change += 0.38 * flat * weak / (1. + 2. * relative)
+                            * gain
+                            * shadow
+                            * inner_band
+                            * faint_weight;
+
+                        if version >= 24 {
+                            // Preserve weak, spatially supported variation while
+                            // compressing stronger deviations on quiet patches.
+                            let inner_band_power = inner_band * inner_band / variance;
+                            let quiet_patch = flat * (1. - coherence);
+                            // Deep blacks have very little signal. Limit isolated
+                            // excursions before restoring the surrounding band.
+                            let mut black_weight =
+                                0.38 * quiet_patch / (1. + (mean / 0.009).powi(8));
+                            let mut fine_weight = 0.16;
+                            if version >= 25 {
+                                // Extend the near-black roll-off to the next shadow
+                                // band. Keep fine-grain shrinkage off directed edges.
+                                black_weight += 0.50 * quiet_patch / (1. + (mean / 0.011).powi(8));
+                                fine_weight = 0.40;
+                            }
+                            change -= black_weight * mid * isolated;
+                            let grain_balance = quiet_patch
+                                * (gain
+                                    * (0.5 + 0.17 * faint_weight + 0.25 * dark.powi(4))
+                                    * inner_band
+                                    / (1. + 12. * inner_band_power)
+                                    - 0.08 * mid
+                                    - fine_weight * fine * fine_gate);
+                            // Apply the second derivative along the contour.
+                            // The rotated structure tensor gives more weight to
+                            // the tangent than the normal. Use the immutable
+                            // input to this pass, including for diagonal samples.
+                            let luma = |j: usize| src[j + 1];
+                            let horiz = 0.5 * (luma(i - 6) + luma(i + 6)) - src[i + 1];
+                            let vert = 0.5 * (luma(i - 2 * row) + luma(i + 2 * row)) - src[i + 1];
+                            let diag = 0.25
+                                * (luma(i - 2 * row - 6) + luma(i + 2 * row + 6)
+                                    - luma(i + 2 * row - 6)
+                                    - luma(i - 2 * row + 6));
+                            let tangent = (yy * horiz + xx * vert - xy * diag) / (trace + noise);
+                            let oriented = coherence * strength
+                                / (strength + 0.12)
+                                / (1. + power_ratio * 0.16);
+                            // Protect low-contrast contours and limit sharpening
+                            // already applied to the bright and dark sides.
+                            let along_edge = 0.3
+                                * oriented
+                                * (tangent
+                                    + gain * (0.7 * mid / (1. + 0.5 * power_ratio) - 1.4 * halo))
+                                / (1. + relative);
+                            let detail = gain
+                                * mid
+                                * (0.16 * texture_gain
+                                    + 0.5 * dark.powi(4) * support
+                                        / (1. + relative + power_ratio * 0.2));
+                            change += grain_balance + along_edge + detail;
+                            if version >= 25 {
+                                // A single large excursion should not dominate a
+                                // quiet patch. Rebalance the middle band around
+                                // the noise floor, recovering faint high-ISO
+                                // variation only from the center-free rings.
+                                let balance = 0.22 * mid * (gain * weak - isolated);
+                                let faint = 0.45 * faint_weight * gain * shadow * inner_band
+                                    / (1. + 12. * inner_band_power);
+                                // Require a consistent normal for extra contrast.
+                                // Cap it as either the center or surrounding ring
+                                // gets stronger, and undo prior edge overshoot.
+                                let contour = 0.42 * oriented * coherence * mid
+                                    / (1. + relative + power_ratio);
+                                change += flat * (balance + faint)
+                                    + gain * (contour - 0.06 * edge * halo)
+                                    + 0.30 * detail;
+                                // Both bands can suppress the same peak
+                                // in deep shadows. If the signs agree, stay
+                                // on the same side of the surrounding mean.
+                                let limit = (mid.abs() + fine.abs()).max(0.);
+                                change = change.clamp(-limit, limit);
+                            }
+                        }
+                    }
                 }
 
                 // Taper the last few pixels next to the unsupported border
@@ -163,7 +287,7 @@ mod tests {
     use image::Rgb;
 
     fn run(input: &Rgb32FImage, original: &Rgb32FImage, iso: u32, sharp: f32) -> Rgb32FImage {
-        run_mode(input, original, iso, sharp, false)
+        run_mode(input, original, iso, sharp, 19)
     }
 
     fn run_mode(
@@ -171,7 +295,7 @@ mod tests {
         original: &Rgb32FImage,
         iso: u32,
         sharp: f32,
-        multiscale: bool,
+        version: u32,
     ) -> Rgb32FImage {
         let mut output = input.clone();
         let mut src = original.as_raw().clone();
@@ -181,7 +305,7 @@ mod tests {
             p[1] = f32::NAN;
             p[2] = f32::NAN;
         }
-        refine(&mut output, &mut src, iso, sharp, multiscale);
+        refine(&mut output, &mut src, iso, sharp, version);
         output
     }
 
@@ -195,13 +319,52 @@ mod tests {
                     input.put_pixel(x, y, Rgb([0.025 + sign * 0.002; 3]));
                 }
             }
-            assert_eq!(run_mode(&input, &input, 1600, 0.35, true), input);
-            let out = run_mode(&input, &input, 6400, 0., true);
+            assert_eq!(run_mode(&input, &input, 1600, 0.35, 20), input);
+            let out = run_mode(&input, &input, 6400, 0., 20);
             assert!(out.as_raw().iter().all(|v| v.is_finite()));
             assert_eq!(out.get_pixel(12, 12), input.get_pixel(12, 12));
             let residual = (out.get_pixel(20, 20)[0] - 0.025) * sign;
             assert!((0.0..0.002).contains(&residual));
             assert_ne!(out, run(&input, &input, 6400, 0.));
+        }
+    }
+
+    #[test]
+    fn v22_preserves_low_iso_highlights_and_chroma() {
+        check_low_iso_highlights_and_chroma(22);
+    }
+
+    #[test]
+    fn v25_preserves_low_iso_highlights_and_chroma() {
+        check_low_iso_highlights_and_chroma(25);
+    }
+
+    fn check_low_iso_highlights_and_chroma(version: u32) {
+        let input = Rgb32FImage::from_fn(43, 39, |x, y| {
+            if x == 18 && y == 18 {
+                return Rgb([0.7, 0.1, 0.05]);
+            }
+            let noise = 0.0004 * ((x * 13 + y * 23) % 9) as f32;
+            Rgb([0.018 + noise, 0.022 + noise, 0.025 + noise])
+        });
+        assert_eq!(run_mode(&input, &input, 1600, 0.35, version), input);
+        let out = run_mode(&input, &input, 6400, 0., version);
+        assert_ne!(
+            out,
+            run_mode(
+                &input,
+                &input,
+                6400,
+                0.,
+                if version == 22 { 20 } else { 24 }
+            )
+        );
+        assert_eq!(out.get_pixel(18, 18), input.get_pixel(18, 18));
+        for (a, b) in input.pixels().zip(out.pixels()) {
+            assert!(b.0.iter().all(|v| v.is_finite() && *v >= 0.));
+            for c in [0, 2] {
+                assert!(((a[c] - a[1]) - (b[c] - b[1])).abs() < 1e-7);
+            }
         }
     }
 
@@ -270,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn v19_reduces_existing_overshoot_on_both_sides_of_an_edge() {
+    fn v22_reduces_overshoot_beyond_v19_and_v20_without_blurring_clean_steps() {
         for horizontal in [false, true] {
             let position = |x, y| if horizontal { y } else { x };
             let original = Rgb32FImage::from_fn(48, 48, |x, y| {
@@ -288,6 +451,9 @@ mod tests {
                 }
             }
             let output = run(&input, &original, 6400, 0.35);
+            let old = run_mode(&input, &original, 6400, 0.35, 20);
+            let new = run_mode(&input, &original, 6400, 0.35, 22);
+            let clean = run_mode(&original, &original, 6400, 0., 22);
             for (x, y, p) in output.enumerate_pixels() {
                 if !(12..36).contains(&x) || !(12..36).contains(&y) {
                     continue;
@@ -295,6 +461,47 @@ mod tests {
                 let value = original.get_pixel(x, y)[1];
                 if (23..=24).contains(&position(x, y)) {
                     assert!((p[1] - value).abs() < 0.005);
+                    let error = |img: &Rgb32FImage| img.get_pixel(x, y)[1] - value;
+                    assert!(error(&new) * error(&old) > 0.);
+                    assert!(error(&new).abs() < error(&old).abs());
+                    assert!(error(&new).abs() < (p[1] - value).abs());
+                    assert!(error(&clean).abs() < 0.0005);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn v24_reduces_isolated_shadow_blobs_and_limits_ringing() {
+        for sign in [-1., 1.] {
+            let image = Rgb32FImage::from_fn(65, 65, |x, y| {
+                let d = (x as f32 - 32.).powi(2) + (y as f32 - 32.).powi(2);
+                Rgb([0.024 + sign * 0.006 * (-d / 5.).exp(); 3])
+            });
+            for sharp in [0., 0.35] {
+                let before = run_mode(&image, &image, 6400, sharp, 23);
+                let after = run_mode(&image, &image, 6400, sharp, 24);
+                let residual = |im: &Rgb32FImage, x| sign * (im.get_pixel(x, 32)[0] - 0.024);
+                let peak = residual(&after, 32);
+                assert!(peak > 0. && peak < residual(&before, 32));
+                assert!((33..44).all(|x| (-0.0006..peak).contains(&residual(&after, x))));
+            }
+        }
+    }
+
+    #[test]
+    fn v25_shadow_clumps_do_not_reverse_polarity() {
+        for sign in [-1., 1.] {
+            for amplitude in [0.002, 0.004, 0.006] {
+                let image = Rgb32FImage::from_fn(65, 65, |x, y| {
+                    let d = (x as f32 - 32.).powi(2) + (y as f32 - 32.).powi(2);
+                    Rgb([0.006 + sign * amplitude * (-d / 5.).exp(); 3])
+                });
+                for sharp in [0., 0.35] {
+                    let out = run_mode(&image, &image, 6400, sharp, 25);
+                    let residual = |x| sign * (out.get_pixel(x, 32)[0] - 0.006);
+                    assert!(residual(32) > 0. && residual(32) < 0.8 * amplitude);
+                    assert!((33..44).all(|x| residual(x) > -0.1 * amplitude));
                 }
             }
         }

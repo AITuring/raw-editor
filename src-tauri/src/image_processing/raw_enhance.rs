@@ -6,6 +6,7 @@ use image::DynamicImage;
 use image::Rgb32FImage;
 use rayon::prelude::*;
 
+mod adaptive;
 mod fringe;
 mod grain;
 mod multiscale;
@@ -222,13 +223,10 @@ fn enhance_buffer(
     {
         filter_sensor_luma(buffer, &mut ycbcr_buffer, sharpening_amount, iso, version);
         if version >= 19 && iso > 1600 {
-            spatial::refine(
-                buffer,
-                &mut ycbcr_buffer,
-                iso,
-                sharpening_amount,
-                version >= 20,
-            );
+            spatial::refine(buffer, &mut ycbcr_buffer, iso, sharpening_amount, version);
+            if version >= 23 {
+                adaptive::chroma(buffer, &mut ycbcr_buffer, iso, color_nr_inv_sigma);
+            }
         }
     } else if sharpening_amount > 0.0 {
         apply_gentle_detail_enhance(

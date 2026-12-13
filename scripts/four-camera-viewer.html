@@ -428,6 +428,16 @@
       if (report.rows.some((r) => r.detail?.directionTiles != null)) {
         el('transition').hidden = el('transitionHelp').hidden = false;
       }
+      if (report.rows.some((r) => r.detail?.weakEdgeTiles != null)) {
+        el('transition').add(new Option('弱边缘 · 相对反差', 'weakEdge'));
+        el('transition').add(new Option('弱边缘 · 旧版反差不足 90%', 'attenuatedEdge'));
+        el('transitionHelp').textContent +=
+          ' 弱边缘只取参考图中半分辨率亮度梯度均方根在 2 至 6 之间（不含 6）、旧版和参考图方向相符的图块。沿参考梯度测反差，100% 对应参考图。可单独查看旧版反差低于 90% 的图块。';
+      }
+      if (report.rows.some((r) => r.detail?.amplifiedEdgeTiles != null)) {
+        el('transition').add(new Option('弱边缘 · 旧版反差超过 110%', 'amplifiedEdge'));
+        el('transitionHelp').textContent += ' 另可查看旧版反差超过 110% 的图块，检查过冲。';
+      }
       if (report.rows.some((r) => r.detail?.shadowFlatTiles != null)) {
         el('shadowHelp').hidden = el('shadowCsv').hidden = false;
         el('transition').add(new Option('暗部平坦区 · 亮度细颗粒', 'shadowFine'));
@@ -435,6 +445,11 @@
         if (report.rows.some((r) => r.detail?.shadowClusterAcr !== undefined)) {
           el('grainHelp').hidden = false;
           el('transition').add(new Option('暗部平坦区 · 粗颗粒聚集度', 'shadowCluster'));
+          if (report.rows.some((r) => r.detail?.shadowPeak90Acr !== undefined)) {
+            el('transition').add(new Option('暗部平坦区 · 局部噪团峰值 P90', 'shadowPeak90'));
+            el('grainHelp').textContent +=
+              ' 局部噪团峰值取每块最强窗口的粗颗粒均方根，在全部合格图块中取第 90 百分位。这个指标衡量局部噪团的绝对强度，差距为两张图的峰值之差的绝对值。';
+          }
           el('transition').add(new Option('暗部平坦区 · 粗颗粒能量占比', 'shadowCoarseShare'));
           if (report.rows.some((r) => r.detail?.shadowClusterW1Acr !== undefined)) {
             el('distributionHelp').hidden = false;
@@ -454,7 +469,10 @@
       Sony_A7IV: '索尼 α7 IV',
       Sony_A7RV: '索尼 α7R V',
     };
-    const pct = (v) => (v === 0 ? '0%' : v < 0.001 ? '＜0.001%' : v.toFixed(3) + '%');
+    const pct = (v) => {
+      if (v == null) return '—';
+      return v === 0 ? '0%' : v < 0.001 ? '＜0.001%' : v.toFixed(3) + '%';
+    };
     const ev = (v) => (v === null ? '样本不足' : (v > 0 ? '+' : '') + v.toFixed(2) + ' 档');
     const title = (r) => camNames[r.camera] + '　' + r.id.split('-')[1] + '　' + r.scene;
     let list = [],
@@ -465,6 +483,9 @@
     let noise = false;
     const transitionLabels = {
       edgeDetail: '法线梯度',
+      weakEdge: '弱边缘反差',
+      attenuatedEdge: '原偏弱轮廓反差',
+      amplifiedEdge: '原偏强轮廓反差',
       edgeChroma: '色度起伏',
       edgeColor: '色度幅值',
       highlightStep: '亮度跳变',
@@ -477,11 +498,16 @@
       shadowClusterTail75: '强聚集图块占比',
       shadowChroma: '色斑',
       shadowTexture: '纹理反差',
+      shadowPeak90: '局部噪团峰值 P90',
     };
     const grainRatios = ['shadowCluster', 'shadowCoarseShare'];
+    const edgeRatios = ['weakEdge', 'attenuatedEdge', 'amplifiedEdge'];
     const distributionMetrics = ['shadowClusterW1', 'shadowClusterTail75'];
     const percentMetric = (metric) =>
-      metric === 'shadowTexture' || metric === 'shadowClusterTail75' || grainRatios.includes(metric);
+      metric === 'shadowTexture' ||
+      metric === 'shadowClusterTail75' ||
+      grainRatios.includes(metric) ||
+      edgeRatios.includes(metric);
     const score = (value) => value?.toFixed(3) ?? '—';
     function show(i) {
       el('prev').disabled = el('next').disabled = !list.length;
@@ -609,7 +635,11 @@
           };
           const edge = group('方向边缘', stats.directionTiles, ['edgeDetail', 'edgeChroma', 'edgeColor']);
           const highlights = group('亮部', stats.highlightTiles, ['highlightStep', 'highlightChroma']);
-          if (focus === 'shadowTexture') {
+          if (edgeRatios.includes(focus)) {
+            metrics.textContent = group('弱边缘', stats[focus + 'Tiles'], [focus]);
+          } else if (focus === 'shadowPeak90') {
+            metrics.textContent = group('暗部平坦区', stats.shadowFlatTiles, [focus, 'shadowCluster', 'shadowCoarse']);
+          } else if (focus === 'shadowTexture') {
             metrics.textContent = group('暗部纹理区', stats.shadowTextureTiles, ['shadowTexture']);
           } else if (distributionMetrics.includes(focus)) {
             metrics.textContent = group('暗部平坦区', stats.shadowFlatTiles, [...distributionMetrics, 'shadowCluster']);
@@ -693,7 +723,7 @@
               medianError(list, 'detail', metric + 'GapTrial');
         if (metric === 'shadowClusterW1' && el('transitionStats').textContent) {
           el('transitionStats').textContent += ' 个百分点';
-        } else if (metric.startsWith('shadow') && el('transitionStats').textContent) {
+        } else if ((metric.startsWith('shadow') || edgeRatios.includes(metric)) && el('transitionStats').textContent) {
           const unit = percentMetric(metric) ? '%' : '';
           if (unit) el('transitionStats').textContent += ' 个百分点';
           const raw = ['Acr', 'Base', 'Trial'].map((key) => medianScore(list, 'detail', metric + key) + unit);

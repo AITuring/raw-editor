@@ -93,8 +93,8 @@ def review(root):
     report = json.loads((root / 'acr-comparison.json').read_text())
     baseline, trial = (s['processVersion'] for s in report['settings'])
     if (type(baseline) is not int or type(trial) is not int
-            or trial != baseline + 1 or trial < 19):
-        raise ValueError('Expected consecutive versions starting with a V19 trial')
+            or trial < 19 or (trial != baseline + 1 and (baseline, trial) != (20, 22))):
+        raise ValueError('Expected consecutive versions starting with a V19 trial, or V20 vs V22')
     samples = {}
     for path, extra in [('four-camera-raw.json', False), ('four-camera-extra-40.json', True)]:
         for sample in json.loads((HERE / path).read_text())['samples']:

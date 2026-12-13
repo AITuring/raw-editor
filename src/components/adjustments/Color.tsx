@@ -843,6 +843,10 @@ export default function ColorPanel({
               }}
               value={adjustments.processVersion ?? 2}
             >
+              <option value={25}>{t('adjustments.color.processVersionV25')}</option>
+              <option value={24}>{t('adjustments.color.processVersionV24')}</option>
+              <option value={23}>{t('adjustments.color.processVersionV23')}</option>
+              <option value={22}>{t('adjustments.color.processVersionV22')}</option>
               <option value={21}>{t('adjustments.color.processVersionV21')}</option>
               <option value={20}>{t('adjustments.color.processVersionV20')}</option>
               <option value={19}>{t('adjustments.color.processVersionV19')}</option>

@@ -36,8 +36,8 @@ test('fresh images start at V21 with no user exposure offset', () => {
 });
 
 test('saved edits retain their rendering version and exposure after reopening', () => {
-  const versions = Array.from({ length: 21 }, (_, index) => index + 1);
-  for (const version of [...versions, undefined, null, 0, 19.5, 22, '5', '17', '18', '19', '20']) {
+  const versions = Array.from({ length: 25 }, (_, index) => index + 1);
+  for (const version of [...versions, undefined, null, 0, 19.5, 26, '5', '17', '18', '19', '20']) {
     const input = { processVersion: version, exposure: -0.6 };
     const loaded = load(JSON.parse(JSON.stringify(input)));
     const expected = versions.includes(version) ? version : 2;
@@ -50,7 +50,7 @@ test('saved edits retain their rendering version and exposure after reopening', 
 test('DCP style remains separate from the input calibration and the editor look', () => {
   assert.equal(load({}).dcpStyle, 'calibration');
   assert.equal(load({ processVersion: 15, dcpStyle: 'false' }).dcpStyle, 'calibration');
-  for (const processVersion of [15, 16, 17, 18, 19, 20, 21])
+  for (const processVersion of [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25])
     for (const dcpProfilePath of [null, '', '/profiles/Test.DCP']) {
       for (const dcpStyle of ['calibration', 'look', 'full']) {
         const value = load({ processVersion, dcpProfilePath, dcpStyle, cameraProfile: 'portrait' });
@@ -63,8 +63,8 @@ test('DCP style remains separate from the input calibration and the editor look'
     }
 });
 
-test('distinct RAW pipelines through V20 require a fresh decode with or without DCP', () => {
-  const versions = [16, 17, 18, 19, 20];
+test('distinct RAW pipelines including V25 require a fresh decode with or without DCP', () => {
+  const versions = [16, 17, 18, 19, 20, 22, 23, 24, 25];
   for (const path of [null, '', '/profiles/Test.dcp']) {
     for (const version of versions) {
       const image = { loadedSensorProcessing: version, loadedDcpProfilePath: path, loadedDcpStyle: 'look' };
@@ -103,5 +103,6 @@ test('V21 shares the V19 sensor buffer with the same DCP and style', () => {
     const settings = load({ processVersion: 21, dcpProfilePath: path, dcpStyle: 'look' });
     assert.equal(matchesRawRecipe(image, settings), true);
     assert.equal(matchesRawRecipe({ ...image, loadedSensorProcessing: 20 }, settings), false);
+    assert.equal(matchesRawRecipe({ ...image, loadedSensorProcessing: 22 }, settings), false);
   }
 });

@@ -318,6 +318,30 @@ fn compare_backends(version: u32) {
 // raising local contrast alone must not be sufficient to pass this test.
 #[test]
 fn v17_combined_shadow_detail_and_flat_noise() {
+    check_detail_and_noise(16, 17);
+}
+
+#[test]
+fn v22_combined_shadow_detail_and_flat_noise() {
+    check_detail_and_noise(20, 22);
+}
+
+#[test]
+fn v23_combined_shadow_detail_and_flat_noise() {
+    check_detail_and_noise(22, 23);
+}
+
+#[test]
+fn v24_combined_shadow_detail_and_flat_noise() {
+    check_detail_and_noise(23, 24);
+}
+
+#[test]
+fn v25_combined_shadow_detail_and_flat_noise() {
+    check_detail_and_noise(24, 25);
+}
+
+fn check_detail_and_noise(base: u32, trial: u32) {
     let w = 160usize;
     let gains = [1.84, 1., 1.53];
     let mut seed = 28319_u32;
@@ -353,7 +377,7 @@ fn v17_combined_shadow_detail_and_flat_noise() {
                         (v + z * (net.noise.shot * v + net.noise.read).sqrt()).max(0.)
                     })
                     .collect();
-                for (version, sum) in [16, 17].into_iter().zip(&mut totals) {
+                for (version, sum) in [base, trial].into_iter().zip(&mut totals) {
                     let rgb = render(&net, &observed, w, gains, iso, version);
                     for y in 16..w - 16 {
                         for x in 16..w - 16 {
@@ -374,10 +398,103 @@ fn v17_combined_shadow_detail_and_flat_noise() {
         }
         let n = 12. * 128. * 48.;
         let [old, new] = totals.map(|s| [(s[0] / n).sqrt(), (s[1] / n).sqrt(), s[2] / s[3]]);
-        println!("V17 combined ISO {iso} [flat RMSE, texture RMSE, response] {old:?} -> {new:?}");
+        println!(
+            "V{base} vs V{trial} ISO {iso} [flat RMSE, texture RMSE, response] {old:?} -> {new:?}"
+        );
         assert!(new[0] < old[0]);
         assert!(new[1] < old[1]);
         assert!(new[2] >= 0.95 * old[2]);
+        if trial >= 22 {
+            assert!(new[0] < 0.98 * old[0]);
+            assert!(new[2] >= 0.97 * old[2]);
+        }
+    }
+}
+
+// A two-pixel optical transition, sampled at several orientations and phases.
+// Measure error near the step independently of noise in the flat patches.
+// A low RMSE alone could hide a loss of contrast across the edge.
+#[test]
+fn v22_noisy_edges_retain_contrast() {
+    check_noisy_edges([20, 22]);
+}
+
+#[test]
+fn v23_noisy_edges_retain_contrast() {
+    check_noisy_edges([22, 23]);
+}
+
+#[test]
+fn v24_weak_edge_error_and_response() {
+    for step in [0.004, 0.008, 0.012] {
+        check_edge_step([23, 24], 0.024, step);
+    }
+    check_noisy_edges([23, 24]);
+}
+
+#[test]
+fn v25_weak_edge_error_and_response() {
+    for step in [0.004, 0.008, 0.012] {
+        check_edge_step([24, 25], 0.024, step);
+    }
+    check_noisy_edges([24, 25]);
+}
+
+fn check_noisy_edges(versions: [u32; 2]) {
+    check_edge_step(versions, 0.04, 0.04);
+}
+
+fn check_edge_step(versions: [u32; 2], center: f32, step: f32) {
+    let w = 128;
+    let gains = [1.84, 1., 1.53];
+    let mut seed = 802721;
+    for iso in [2500, 6400] {
+        let mut net = network(RGGB);
+        net.noise = Noise::new("Nikon", "Z 6", iso);
+        net.strength = (iso as f32 / 1600.).log2().min(1.);
+        let mut totals = [[0_f64; 3]; 2];
+        for (dx, dy) in [(1., 0.), (0., 1.), (0.8, 0.6), (-0.6, 0.8)] {
+            for offset in [0., 0.5, 1.] {
+                let distance =
+                    |i: usize| ((i % w) as f32 - 63.5) * dx + ((i / w) as f32 - 63.5) * dy - offset;
+                let truth = |d: f32| center - 0.5 * step + step * (0.5 + 0.5 * d).clamp(0., 1.);
+                let raw: Vec<_> = (0..w * w)
+                    .map(|i| {
+                        let c = RGGB[2 * (i / w % 2) + (i % w % 2)];
+                        let level = truth(distance(i)) / gains[c];
+                        (level
+                            + normal(&mut seed) * (net.noise.read + net.noise.shot * level).sqrt())
+                        .max(0.)
+                    })
+                    .collect();
+                for (version, sum) in versions.into_iter().zip(&mut totals) {
+                    let rgb = render(&net, &raw, w, gains, iso, version);
+                    for y in 24..w - 24 {
+                        for x in 24..w - 24 {
+                            let d = distance(y * w + x);
+                            if d.abs() > 3. {
+                                continue;
+                            }
+                            let [r, g, b] = rgb.get_pixel(x as u32, y as u32).0;
+                            let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                            sum[0] += f64::from(luma - truth(d)).powi(2);
+                            sum[1] += f64::from((luma - center) * (truth(d) - center));
+                            sum[2] += f64::from(truth(d) - center).powi(2);
+                        }
+                    }
+                }
+            }
+        }
+        let [old, new] = totals.map(|s| [(s[0] / s[2]).sqrt(), s[1] / s[2]]);
+        println!("Edge {step} ISO {iso} [normalized error, response] {old:?} -> {new:?}");
+        assert!(new[0] < old[0]);
+        if step < 0.04 {
+            // A cleaner contour must not lose contrast or develop a large halo.
+            assert!(new[1] > 0.97 * old[1]);
+            assert!((new[1] - 1.).abs() < (old[1] - 1.).abs() + 0.02);
+        } else {
+            assert!((new[1] - 1.).abs() < (old[1] - 1.).abs());
+        }
     }
 }
 
@@ -450,6 +567,30 @@ fn v20_noisy_remosaic() {
     noisy_remosaic(20);
 }
 
+#[test]
+#[ignore = "requires RAW_EDITOR_ACR_PAIRS"]
+fn v22_noisy_remosaic() {
+    noisy_remosaic(22);
+}
+
+#[test]
+#[ignore = "requires RAW_EDITOR_ACR_PAIRS"]
+fn v23_noisy_remosaic() {
+    noisy_remosaic(23);
+}
+
+#[test]
+#[ignore = "requires RAW_EDITOR_ACR_PAIRS"]
+fn v24_noisy_remosaic() {
+    noisy_remosaic(24);
+}
+
+#[test]
+#[ignore = "requires RAW_EDITOR_ACR_PAIRS"]
+fn v25_noisy_remosaic() {
+    noisy_remosaic(25);
+}
+
 fn normal(seed: &mut u32) -> f32 {
     (0..12)
         .map(|_| {
@@ -460,6 +601,9 @@ fn normal(seed: &mut u32) -> f32 {
 }
 
 fn noisy_remosaic(trial: u32) {
+    // V21 uses the V19 sensor pipeline. Compare the two wide predictors
+    // directly so the only difference is the post-demosaic refinement.
+    let base = if trial == 22 { 20 } else { trial - 1 };
     let dir = std::path::PathBuf::from(std::env::var_os("RAW_EDITOR_ACR_PAIRS").unwrap());
     let lut: [f32; 256] = std::array::from_fn(|code| {
         let x = code as f32 / 255.;
@@ -534,7 +678,7 @@ fn noisy_remosaic(trial: u32) {
                         (v + z * (net.noise.read + net.noise.shot * v).sqrt()).clamp(0., 1.)
                     })
                     .collect();
-                let [old, new] = [trial - 1, trial].map(|version| {
+                let [old, new] = [base, trial].map(|version| {
                     let rgb = render(&net, &raw, 640, gains, iso, version);
                     let mut sum = 0.;
                     for y in 24..616 {
@@ -556,4 +700,185 @@ fn noisy_remosaic(trial: u32) {
     }
     assert_eq!(total, 84);
     assert!(wins > total / 2, "{wins}/{total}");
+}
+
+// A two-dimensional pattern barely above the noise floor. Project onto
+// the clean, signed pattern so incidental noise cannot count as detail.
+#[test]
+fn v23_dim_crosshatch_response() {
+    check_crosshatch([22, 23]);
+}
+
+#[test]
+fn v24_dim_crosshatch_response() {
+    check_crosshatch([23, 24]);
+}
+
+#[test]
+fn v25_dim_crosshatch_response() {
+    check_crosshatch([24, 25]);
+}
+
+fn check_crosshatch(versions: [u32; 2]) {
+    let w = 176;
+    let gains = [1.9, 1., 1.55];
+    let mut seed = 283741;
+    for iso in [2500, 6400] {
+        let mut net = network(RGGB);
+        net.noise = Noise::new("Nikon", "Z 6", iso);
+        net.strength = (iso as f32 / 1600.).log2().min(1.);
+        let mut totals = [[0_f64; 3]; 2];
+        for base in [0.012, 0.024] {
+            for period in [6., 9., 13.] {
+                let signal: Vec<f32> = (0..w * w)
+                    .map(|i| {
+                        let x = (i % w) as f32;
+                        let y = (i / w) as f32;
+                        let k = std::f32::consts::TAU / period;
+                        base * 0.10 * ((k * (x + 0.3 * y)).sin() + (k * (0.2 * x - y)).sin())
+                    })
+                    .collect();
+                let samples: Vec<_> = signal
+                    .iter()
+                    .enumerate()
+                    .map(|(i, ac)| {
+                        let c = RGGB[2 * (i / w % 2) + (i % w % 2)];
+                        let value = (base + ac) / gains[c];
+                        (value
+                            + normal(&mut seed) * (net.noise.read + net.noise.shot * value).sqrt())
+                        .max(0.)
+                    })
+                    .collect();
+                for (version, sum) in versions.into_iter().zip(&mut totals) {
+                    let rgb = render(&net, &samples, w, gains, iso, version);
+                    for y in 24..w - 24 {
+                        for x in 24..w - 24 {
+                            let [r, g, b] = rgb.get_pixel(x as u32, y as u32).0;
+                            let v = f64::from(0.299 * r + 0.587 * g + 0.114 * b - base);
+                            let truth = f64::from(signal[y * w + x]);
+                            sum[0] += (v - truth).powi(2);
+                            sum[1] += v * truth;
+                            sum[2] += truth * truth;
+                        }
+                    }
+                }
+            }
+        }
+        let [old, new] = totals.map(|s| [(s[0] / s[2]).sqrt(), s[1] / s[2]]);
+        println!("Crosshatch ISO {iso} [normalized error, response] {old:?} -> {new:?}");
+        assert!(new[0] < old[0]);
+        if versions[1] == 25 && iso == 6400 {
+            // Bound the cost of reducing the largest shadow clumps to one
+            // percentage point of response at the lowest signal-to-noise ratio.
+            assert!((new[1] - 1.).abs() <= (old[1] - 1.).abs() + 0.01);
+        } else {
+            assert!((new[1] - 1.).abs() < (old[1] - 1.).abs());
+        }
+    }
+}
+
+// Use the same 16px tiles and 4px coarse residuals as four-camera-acr.py,
+// here in linear luma. Track the absolute peak as well as its energy share:
+// adding uniform noise can lower the share without reducing any peaks.
+fn flat_noise_stats(image: &image::Rgb32FImage, level: f32) -> [f64; 4] {
+    let mut error = 0.;
+    let mut coarse = 0.;
+    let mut concentration = 0.;
+    let mut peaks = Vec::new();
+    for y in (32..image.height() - 32).step_by(16) {
+        for x in (32..image.width() - 32).step_by(16) {
+            let mut avg = [0.; 16];
+            for j in 0..16 {
+                for i in 0..16 {
+                    let [r, g, b] = image.get_pixel(x + i, y + j).0;
+                    let v = f64::from(0.299 * r + 0.587 * g + 0.114 * b);
+                    error += (v - f64::from(level)).powi(2);
+                    avg[((j / 4) * 4 + i / 4) as usize] += v / 16.;
+                }
+            }
+            let windows = |v: &[f64; 16], i: usize| v[i] + v[i + 1] + v[i + 4] + v[i + 5];
+            let power: [f64; 16] = std::array::from_fn(|i| {
+                let parent = (i / 8) * 8 + (i % 4 / 2) * 2;
+                (avg[i] - windows(&avg, parent) * 0.25).powi(2)
+            });
+            let total = power.iter().sum::<f64>();
+            let peak = (0..9)
+                .map(|i| windows(&power, i / 3 * 4 + i % 3))
+                .fold(0., f64::max);
+            coarse += total / 16.;
+            if total > 0. {
+                concentration += 100. * peak / total;
+            }
+            peaks.push((peak / 4.).sqrt());
+        }
+    }
+    peaks.sort_unstable_by(f64::total_cmp);
+    let n = peaks.len() as f64;
+    let rank = 0.9 * (n - 1.);
+    let i = rank as usize;
+    let p90 = peaks[i] + rank.fract() * (peaks[i + 1] - peaks[i]);
+    [
+        (error / (256. * n)).sqrt(),
+        (coarse / n).sqrt(),
+        concentration / n,
+        p90,
+    ]
+}
+
+#[test]
+#[ignore = "full flat-field noise sweep"]
+fn v24_flat_noise_concentration() {
+    check_flat_noise([23, 24]);
+}
+
+#[test]
+#[ignore = "full flat-field noise sweep"]
+fn v25_flat_noise_concentration() {
+    check_flat_noise([24, 25]);
+}
+
+fn check_flat_noise(versions: [u32; 2]) {
+    let trial = versions[1];
+    let mut dark_peaks_lower = 0;
+    let mut lower_coarse = 0;
+    let w = 384;
+    let gains = [1.84, 1., 1.53];
+    let mut seed = 984701;
+    let mut peaks_lower = 0;
+    for (make, model) in [("Nikon", "Z 6"), ("Sony", "ILCE-7M4")] {
+        for iso in [2000, 3200, 5000, 8000] {
+            let mut net = network(RGGB);
+            net.noise = Noise::new(make, model, iso);
+            net.strength = (iso as f32 / 1600.).log2().min(1.);
+            for level in [0.006, 0.012, 0.024, 0.048] {
+                let raw = (0..w * w)
+                    .map(|i| {
+                        let channel = RGGB[(i / w % 2) * 2 + i % 2];
+                        let signal = level / gains[channel];
+                        (signal
+                            + normal(&mut seed) * (net.noise.shot * signal + net.noise.read).sqrt())
+                        .max(0.)
+                    })
+                    .collect::<Vec<_>>();
+                let [old, new] = versions
+                    .map(|v| flat_noise_stats(&render(&net, &raw, w, gains, iso, v), level));
+                println!("flat{trial} {model} {iso} {level} {old:?} -> {new:?}");
+                assert!(new[0] < old[0]);
+                assert!(new[2] < old[2]);
+                lower_coarse += usize::from(new[1] < old[1]);
+                if level == 0.006 {
+                    dark_peaks_lower += usize::from(new[3] < old[3]);
+                }
+                peaks_lower += usize::from(new[3] < old[3]);
+            }
+        }
+    }
+    assert!(peaks_lower > 16);
+    if trial == 24 {
+        assert_eq!(dark_peaks_lower, 8);
+    } else {
+        assert!(dark_peaks_lower >= 6);
+        assert!(peaks_lower >= 20);
+        assert!(lower_coarse > 16);
+    }
 }

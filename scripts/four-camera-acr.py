@@ -174,7 +174,8 @@ def cluster_distribution(samples):
     return stats
 
 
-def transitions(acr, base, trial, *, shadows=False, grain=False, distribution=False):
+def transitions(acr, base, trial, *, shadows=False, grain=False, distribution=False,
+                weak_edges=False, peak_noise=False):
     """Compare 16 px tiles with shared structure. Trial never determines inclusion.
 
     Integer sRGB codes in floating point, matching the center PNGs. We compare
@@ -198,7 +199,7 @@ def transitions(acr, base, trial, *, shadows=False, grain=False, distribution=Fa
     def chroma(rgb):
         return rgb[..., ::2] - rgb[..., 1:2]
 
-    grain = grain or distribution
+    grain = grain or distribution or peak_noise
     images = [tiles(rgb.astype(np.float32, copy=False)) for rgb in (acr, base, trial)]
     # Avoid cross-tile differences and attenuate pixel noise before selection.
     guide = np.stack([reduce2(image) @ Y for image in images[:2]])
@@ -222,6 +223,29 @@ def transitions(acr, base, trial, *, shadows=False, grain=False, distribution=Fa
                 # on different edges cannot cancel.
                 stats[key+'Gap'+name] = (None if values is None else
                                         round(float(np.abs(values[i] - values[0]).mean()), 5))
+
+    if weak_edges:
+        # Include faint contours below the regular edge threshold. Use only
+        # ACR to set the contrast range, and never select on the trial.
+        weak = ((corr >= .60) & (coherence >= .60).all(axis=0)
+                & (energy[0] >= 4.) & (energy[0] < 36.))
+        stats['weakEdgeTiles'] = int(weak.sum())
+        if stats['weakEdgeTiles']:
+            # Signed projection rejects unrelated noise and reversed edges.
+            dx, dy = central(np.stack([reduce2(image[weak]) @ Y for image in images]))
+            response = 100. * mean(dx * dx[0] + dy * dy[0]) / energy[0, weak]
+            save('weakEdge', response if stats['weakEdgeTiles'] >= 4 else None)
+            # Fix both tails using the baseline alone. A global contrast
+            # increase helps one tail while pushing the other farther away.
+            for key, mask in (('attenuatedEdge', response[1] < 90.),
+                              ('amplifiedEdge', response[1] > 110.)):
+                count = int(mask.sum())
+                stats[key+'Tiles'] = count
+                save(key, response[:, mask] if count >= 4 else None)
+        else:
+            for key in ('weakEdge', 'attenuatedEdge', 'amplifiedEdge'):
+                stats[key+'Tiles'] = 0
+                save(key)
 
     if stats['directionTiles'] >= 4:
         # Normal to the dominant edge in the ACR structure tensor.
@@ -281,13 +305,19 @@ def transitions(acr, base, trial, *, shadows=False, grain=False, distribution=Fa
         coarse = band(reduce2(reduce2(rgb)))
         fine_energy = mean((fine @ Y)**2)
         coarse_y = coarse @ Y
+        coarse_energy = mean(coarse_y**2)
         save('shadowFine', np.sqrt(fine_energy))
-        save('shadowCoarse', np.sqrt(mean(coarse_y**2)))
+        save('shadowCoarse', np.sqrt(coarse_energy))
         save('shadowChroma', np.sqrt(mean(np.sum(chroma(coarse)**2, axis=-1))))
         if grain:
             cluster, share = grain_distribution(fine_energy, coarse_y)
             save('shadowCluster', cluster)
             save('shadowCoarseShare', share)
+            if peak_noise:
+                # The peak window contains 4 of the 16 residuals. Convert
+                # its energy share (%) to an absolute RMS before pooling.
+                peak = np.sqrt(coarse_energy * cluster * (4. / 100.))
+                save('shadowPeak90', np.percentile(peak, 90, axis=1, keepdims=True))
             if distribution:
                 stats.update(cluster_distribution(cluster))
     else:
@@ -295,6 +325,8 @@ def transitions(acr, base, trial, *, shadows=False, grain=False, distribution=Fa
             save(key)
         if distribution:
             stats.update(cluster_distribution(None))
+        if peak_noise:
+            save('shadowPeak90')
 
     if stats['shadowTextureTiles'] >= 4:
         # Project half-resolution gradients onto the signed ACR gradients.
@@ -608,15 +640,17 @@ def process_versions(versions):
     for folder in versions:
         run = json.loads((folder / 'run.json').read_text())
         opts = run['settings']
-        # V21 updates editing units and retains the V19 sensor pipeline.
+        # Experimental versions require explicit recipes, even on the same build.
         process.append(opts.get('processVersion', ARCHIVED_DEFAULTS.get(run['binarySha256'], 21)))
         if (run['depth'] != 16 or run['space'] != 'srgb'
                 or opts.get('toneMapper', 'basic') != 'basic' or opts.get('cameraProfile', 'standard') != 'standard'
                 or set(opts) - {'processVersion', 'toneMapper', 'cameraProfile'}):
             raise ValueError('Expected a default sRGB Basic run: ' + str(folder))
+    # V21 shares the V19 RAW decoder. V20 -> V22 isolates RGB refinement.
     if (len(process) != 2 or not all(type(v) is int for v in process)
-            or process[0] not in range(5, 21) or process[1] != process[0]+1):
-        raise ValueError(f'Expected sequential process versions between V5 and V21 runs, got {process}')
+            or (process != [20, 22]
+                and (process[0] not in range(5, 25) or process[1] != process[0]+1))):
+        raise ValueError(f'Expected sequential versions from V5 to V25 or V20 vs V22, got {process}')
     return process
 
 
@@ -664,7 +698,8 @@ def report(root, baseline, samples, directory=None, extra=False, audit_color=Fal
             stats.update({k+name: v for k, v in detail(crop, guide).items()})
         if process[1] >= 16:
             stats.update(transitions(*crops, shadows=process[1] >= 17, grain=process[1] >= 18,
-                                     distribution=process[1] >= 19))
+                                     distribution=process[1] >= 19, weak_edges=process[1] >= 24,
+                                     peak_noise=process[1] >= 24))
         with Image.open(stems[0].with_suffix('.jpg')) as ref:
             for stem, group in zip(stems[1:], metrics):
                 with Image.open(stem.with_suffix('.jpg')) as im:
