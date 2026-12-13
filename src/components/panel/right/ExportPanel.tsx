@@ -305,7 +305,7 @@ export default function ExportPanel({
   );
 
   useEffect(() => {
-    if (!isPanelReallyActive) return;
+    if (!isPanelReallyActive || isExporting) return;
 
     const exportSettings: ExportSettings = {
       bitDepth,
@@ -345,6 +345,7 @@ export default function ExportPanel({
     };
   }, [
     isPanelReallyActive,
+    isExporting,
     pathsToExport,
     selectedImage?.path,
     fileFormat,
@@ -501,14 +502,14 @@ export default function ExportPanel({
   const itemLabelPlural = isLut ? t('export.labels.lut_plural') : t('export.labels.image_plural');
 
   return (
-    <div className={onClose ? 'ui-panel-root rounded-lg bg-bg-secondary' : 'ui-panel-root'}>
+    <div className={onClose ? 'ui-panel-root export-panel bg-bg-secondary' : 'ui-panel-root export-panel'}>
       <div className="ui-panel-header">
         <Text variant={TextVariants.heading}>{t('export.title')}</Text>
       </div>
-      <div className="ui-panel-body space-y-8">
+      <div className="ui-panel-body space-y-5">
         {canExport ? (
           <>
-            <div className={isExporting ? 'opacity-50 pointer-events-none' : ''}>
+            <div inert={isExporting}>
               <ExportPresetsList
                 appSettings={appSettings}
                 onSettingsChange={onSettingsChange}
@@ -518,46 +519,41 @@ export default function ExportPanel({
             </div>
 
             <Section title={t('export.sections.fileSettings')}>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-2">
                 {FILE_FORMATS.map((format: FileFormat) => (
                   <button
-                    className={`px-2 py-1.5 rounded-md transition-colors ${fileFormat === format.id ? 'bg-accent' : 'bg-surface hover:bg-card-active'} disabled:opacity-50`}
+                    aria-pressed={fileFormat === format.id}
+                    className={`ui-choice-button ${fileFormat === format.id ? 'is-active' : ''}`}
                     disabled={isExporting}
                     key={format.id}
                     onClick={() => setFileFormat(format.id)}
+                    type="button"
                   >
-                    <Text color={fileFormat === format.id ? TextColors.button : TextColors.secondary}>
-                      {format.name}
-                    </Text>
+                    {format.name}
                   </button>
                 ))}
               </div>
               {[FileFormats.Jpeg, FileFormats.Webp, FileFormats.Jxl].includes(fileFormat as FileFormats) && (
-                <div className={isExporting ? 'opacity-50 pointer-events-none' : ''}>
-                  <Slider
-                    defaultValue={90}
-                    label={
-                      fileFormat === FileFormats.Jxl && jpegQuality === 100
-                        ? t('export.file.qualityLossless')
-                        : t('export.file.quality')
-                    }
-                    max={100}
-                    min={1}
-                    onChange={(e) => setJpegQuality(Number(e.target.value))}
-                    step={1}
-                    value={jpegQuality}
-                    fillOrigin="min"
-                  />
-                </div>
+                <Slider
+                  defaultValue={90}
+                  disabled={isExporting}
+                  label={
+                    fileFormat === FileFormats.Jxl && jpegQuality === 100
+                      ? t('export.file.qualityLossless')
+                      : t('export.file.quality')
+                  }
+                  max={100}
+                  min={1}
+                  onChange={(e) => setJpegQuality(Number(e.target.value))}
+                  showPositiveSign={false}
+                  step={1}
+                  value={jpegQuality}
+                  fillOrigin="min"
+                />
               )}
               {fileFormat !== FileFormats.Cube && (
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <Text color={TextColors.secondary}>{t('export.exportDialog.bitDepth')}</Text>
-                    <Text color={TextColors.primary}>
-                      {t(bitDepth === 16 ? 'export.exportDialog.bitDepth16' : 'export.exportDialog.bitDepth8')}
-                    </Text>
-                  </div>
+                  <div className="text-xs text-text-secondary">{t('export.exportDialog.bitDepth')}</div>
                   <div
                     aria-label={t('export.exportDialog.bitDepth')}
                     className="grid grid-cols-2 gap-2"
@@ -569,11 +565,7 @@ export default function ExportPanel({
                       return (
                         <button
                           aria-checked={bitDepth === depth}
-                          className={`rounded-md px-2 py-1.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                            bitDepth === depth
-                              ? 'bg-accent text-text-primary'
-                              : 'bg-surface text-text-secondary hover:bg-card-active'
-                          }`}
+                          className={`ui-choice-button ${bitDepth === depth ? 'is-active' : ''} ${isUnsupported ? 'opacity-50' : ''}`}
                           disabled={isExporting || isUnsupported}
                           key={depth}
                           onClick={() => setBitDepth(depth as 8 | 16)}
@@ -607,11 +599,7 @@ export default function ExportPanel({
                   ).map((space) => (
                     <button
                       aria-checked={(useHdrJpeg ? 'srgb' : colorSpace) === space.id}
-                      className={`rounded-md px-2 py-1.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                        (useHdrJpeg ? 'srgb' : colorSpace) === space.id
-                          ? 'bg-accent text-text-primary'
-                          : 'bg-surface text-text-secondary hover:bg-card-active'
-                      }`}
+                      className={`ui-choice-button ${(useHdrJpeg ? 'srgb' : colorSpace) === space.id ? 'is-active' : ''}`}
                       disabled={isExporting || useHdrJpeg}
                       key={space.id}
                       onClick={() => setColorSpace(space.id)}
@@ -628,7 +616,8 @@ export default function ExportPanel({
             {numImages > 1 && (
               <Section title={t('export.sections.fileNaming')}>
                 <input
-                  className="w-full rounded-md border border-border-color bg-surface p-2 text-sm text-text-primary focus:border-accent focus:ring-accent"
+                  aria-label={t('export.sections.fileNaming')}
+                  className="ui-input"
                   disabled={isExporting}
                   onChange={(e) => setFilenameTemplate(e.target.value)}
                   ref={filenameInputRef}
@@ -662,23 +651,26 @@ export default function ExportPanel({
                   />
                   {enableResize && (
                     <div className="space-y-4 border-l-2 border-border-color pl-2">
-                      <div className="flex items-center gap-2">
+                      <div className="export-resize-fields">
                         <Dropdown
                           options={resizeModeOptions}
                           value={resizeMode}
                           onChange={setResizeMode}
                           disabled={isExporting}
-                          className="w-full"
+                          className="min-w-0"
                         />
                         <input
-                          className="w-24 rounded-md border border-border-color bg-surface p-2 text-center text-text-secondary focus:border-accent focus:text-text-primary focus:ring-accent"
+                          aria-label={t('export.resize.pixels')}
+                          className="ui-input min-w-0 text-center"
                           disabled={isExporting}
                           min="1"
                           onChange={(e) => setResizeValue(parseInt(e?.target?.value))}
                           type="number"
                           value={resizeValue}
                         />
-                        <Text variant={TextVariants.label}>{t('export.resize.pixels')}</Text>
+                        <Text as="span" variant={TextVariants.small}>
+                          {t('export.resize.pixels')}
+                        </Text>
                       </div>
                       <Switch
                         checked={dontEnlarge}
@@ -921,16 +913,15 @@ export default function ExportPanel({
         )}
       </div>
 
-      <div className="ui-panel-footer space-y-2">
+      <div className="ui-panel-footer">
         {isExporting && (
           <TaskProgress
             ariaLabel={isCancelling ? t('export.status.cancelling') : t('export.status.exporting')}
-            compact
             current={progress.current}
             indeterminate={isCancelling || progress.total <= 0 || (progress.total === 1 && progress.current === 0)}
             label={
               isCancelling
-                ? t('export.status.cancelling')
+                ? undefined
                 : progress.total > 1
                   ? t('export.status.exportingProgress', { current: progress.current, total: progress.total })
                   : t('export.status.exporting')
@@ -938,69 +929,51 @@ export default function ExportPanel({
             total={progress.total}
           />
         )}
-        <Text as="div" variant={TextVariants.small} color={TextColors.primary} className="text-center">
-          {isEstimating ? (
-            <span className="italic">{t('export.status.estimatingSize')}</span>
-          ) : estimatedSize !== null ? (
-            <span>
-              {numImages > 1
-                ? t('export.status.estimatedTotalSize', { size: formatBytes(estimatedSize, t) }) ||
-                  t('export.status.estimatedSize', { size: formatBytes(estimatedSize, t) })
+        {status === Status.Idle && canExport && (isEstimating || estimatedSize !== null) && (
+          <Text as="div" variant={TextVariants.small} color={TextColors.secondary} className="text-center">
+            {isEstimating || estimatedSize === null
+              ? t('export.status.estimatingSize')
+              : numImages > 1
+                ? t('export.status.estimatedTotalSize', { size: formatBytes(estimatedSize, t) }) +
+                  t('export.status.estimatedAverageSize', { size: formatBytes(estimatedSize / numImages, t) })
                 : t('export.status.estimatedSize', { size: formatBytes(estimatedSize, t) })}
-              {numImages > 1 && ` (~${formatBytes(estimatedSize / numImages, t)})`}
-            </span>
-          ) : null}
-        </Text>
+          </Text>
+        )}
+        {status === Status.Error && (
+          <div role="alert" className="max-h-24 overflow-auto break-all text-xs text-status-error">
+            <XCircle aria-hidden="true" className="inline-block" size={14} />{' '}
+            {errorMessage || t('export.status.failed')}
+          </div>
+        )}
+        {status === Status.Success && (
+          <div role="status" className="flex items-center justify-center gap-2 text-xs text-status-success">
+            <CheckCircle aria-hidden="true" size={14} /> {t('export.status.success')}
+          </div>
+        )}
+        {status === Status.Cancelled && (
+          <div role="status" className="text-center text-xs text-status-warning">
+            {t('export.status.cancelled')}
+          </div>
+        )}
         <Button
-          className={`group rounded-md h-11 w-full flex items-center text-md font-bold! justify-center ${
-            status === Status.Exporting
-              ? 'bg-status-info/14 text-status-info hover:bg-status-error/16 hover:text-status-error'
-              : status === Status.Cancelling
-                ? 'bg-status-warning/14 text-status-warning'
-                : status === Status.Success
-                  ? 'bg-status-success/14 text-status-success'
-                  : status === Status.Error
-                    ? 'bg-status-error/14 text-status-error'
-                    : status === Status.Cancelled
-                      ? 'bg-status-warning/14 text-status-warning'
-                      : ''
-          }`}
+          className="w-full"
           disabled={isCancelling || (status !== Status.Exporting && !canStartExport)}
           onClick={status === Status.Exporting ? handleCancel : handleExport}
           size="lg"
+          variant={isExporting ? 'secondary' : 'primary'}
         >
           {status === Status.Exporting ? (
             <>
-              <span className="flex items-center group-hover:hidden">
-                <Loader size={18} className="animate-spin mr-2" />
-                {progress.total > 1
-                  ? t('export.status.exportingProgress', { current: progress.current, total: progress.total })
-                  : t('export.status.exporting')}
-              </span>
-              <span className="hidden items-center group-hover:flex">
-                <Ban size={18} className="mr-2" />
-                {t('export.status.cancelExport')}
-              </span>
+              <Ban aria-hidden="true" size={16} /> {t('export.status.cancelExport')}
             </>
-          ) : status === Status.Cancelling ? (
+          ) : isCancelling ? (
             <>
-              <Loader size={18} className="animate-spin mr-2" /> {t('export.status.cancelling')}
-            </>
-          ) : status === Status.Success ? (
-            <>
-              <CheckCircle size={18} className="mr-2" /> {t('export.status.success')}
-            </>
-          ) : status === Status.Error ? (
-            <>
-              <XCircle size={18} className="mr-2" /> {errorMessage || t('export.status.failed')}
-            </>
-          ) : status === Status.Cancelled ? (
-            <>
-              <Ban size={18} className="mr-2" /> {t('export.status.cancelled')}
+              <Loader aria-hidden="true" size={16} className="motion-safe:animate-spin" />{' '}
+              {t('export.status.cancelling')}
             </>
           ) : (
             <>
-              <FileInput size={18} className="mr-2" />{' '}
+              <FileInput aria-hidden="true" size={16} />
               {numImages > 1
                 ? t('export.status.exportMultiple', { count: numImages, label: itemLabelPlural })
                 : t('export.status.exportSingle', { label: itemLabel })}

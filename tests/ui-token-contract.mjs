@@ -89,9 +89,22 @@ if (styles.indexOf("@import './styles/tokens.css';") > styles.indexOf("@import '
   failures.push('tokens.css must load before Tailwind.');
 }
 
+// The first stylesheet to declare a layer fixes its priority for the whole app.
+// Loading a component stylesheet first lets Preflight reset panel padding and borders.
+const entry = ts.createSourceFile('main.tsx', read('src/main.tsx'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const firstLocalImport = entry.statements
+  .filter(ts.isImportDeclaration)
+  .find((node) => ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text.startsWith('.'));
+if (firstLocalImport?.moduleSpecifier.text !== './styles.css') {
+  failures.push('Load styles.css before local modules so the Tailwind base layer precedes components.');
+}
+
 const selectorContracts = [
   ['.ui-panel-header', '--ui-panel-inset'],
   ['.ui-panel-body', '--ui-panel-inset'],
+  ['.ui-panel-footer', '--ui-panel-inset'],
+  ['.batch-export-dialog {', '--ui-dialog-inset'],
+  ['.export-panel .ui-panel-footer', '--ui-dialog-footer-padding-block'],
   ['.ui-toolbar', '--ui-toolbar-height'],
   ['.ui-icon-button', '--ui-size-icon-hit'],
   ['.ui-icon-button', '--ui-shadow-tool-rest'],
@@ -213,29 +226,24 @@ const sourceComponentFiles = walkFiles(resolve(root, 'src')).filter((path) => pa
 for (const file of sourceComponentFiles) {
   const source = readFileSync(file, 'utf8');
 
-  if (
-    source.includes('app-modal-surface') &&
-    !['app-modal-surface--padded', 'app-modal-surface--structured', 'app-modal-surface--full-bleed'].some((variant) =>
-      source.includes(variant),
-    )
-  ) {
-    failures.push(`${file} must declare an explicit app-modal-surface layout variant.`);
-  }
-
   const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 
   const visit = (node) => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const tagName = node.tagName.getText(sourceFile);
-      if (tagName === 'button' || tagName === 'Button') {
-        const className = node.attributes.properties.find(
-          (property) => ts.isJsxAttribute(property) && property.name.getText(sourceFile) === 'className',
-        );
-
-        if (className && /\bborder(?:-|\b)/.test(className.getText(sourceFile))) {
-          const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-          failures.push(`${file}:${line + 1} adds a border utility to a button.`);
-        }
+      const classes = node.attributes.properties
+        .find((property) => ts.isJsxAttribute(property) && property.name.getText(sourceFile) === 'className')
+        ?.getText(sourceFile);
+      if (
+        classes?.includes('app-modal-surface') &&
+        !/app-modal-surface--(padded|structured|full-bleed)\b/.test(classes)
+      ) {
+        const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+        failures.push(`${file}:${line + 1} must declare an explicit app-modal-surface layout variant.`);
+      }
+      if ((tagName === 'button' || tagName === 'Button') && classes && /\bborder(?:-|\b)/.test(classes)) {
+        const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+        failures.push(`${file}:${line + 1} adds a border utility to a button.`);
       }
     }
 
@@ -260,6 +268,7 @@ const componentContracts = [
   ['src/components/panel/right/PresetsPanel.tsx', 'ui-panel-root'],
   ['src/components/panel/right/MetadataPanel.tsx', 'ui-panel-root'],
   ['src/components/panel/right/ExportPanel.tsx', 'ui-panel-root'],
+  ['src/components/modals/BatchExportDialog.tsx', 'app-modal-surface--structured batch-export-dialog'],
   ['src/components/ui/CollapsibleSection.tsx', 'develop-collapsible-content'],
   ['src/components/ui/CollapsibleSection.tsx', "isOpen && 'is-open'"],
   ['src/components/modals/CopyPasteSettingsModal.tsx', 'copy-paste-dialog'],

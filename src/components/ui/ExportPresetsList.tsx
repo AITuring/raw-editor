@@ -97,7 +97,7 @@ export default function ExportPresetsList({
     }));
 
   return (
-    <div className="mb-8">
+    <div>
       <Text variant={TextVariants.heading} className="mb-2">
         {t('ui.exportPresets.heading')}
       </Text>
@@ -105,14 +105,16 @@ export default function ExportPresetsList({
       {!isCreating ? (
         <div className="flex gap-2">
           <Dropdown
+            ariaLabel={t('ui.exportPresets.heading')}
             value={selectedPresetId}
             onChange={handleSelect}
             options={dropdownOptions}
             placeholder={t('ui.exportPresets.placeholder')}
-            className="w-full"
+            className="min-w-0 flex-1"
           />
 
           <button
+            aria-label={t('ui.exportPresets.saveAsNewTooltip')}
             onClick={() => setIsCreating(true)}
             className="p-2 bg-surface hover:bg-card-active rounded-md text-text-primary transition-colors"
             data-tooltip={t('ui.exportPresets.saveAsNewTooltip')}
@@ -123,6 +125,7 @@ export default function ExportPresetsList({
           {selectedPresetId && !isDefault && (
             <>
               <button
+                aria-label={t('ui.exportPresets.overwriteTooltip')}
                 onClick={handleOverwritePreset}
                 disabled={isSaved}
                 className={`p-2 bg-surface hover:bg-card-active rounded-md transition-colors ${
@@ -133,6 +136,7 @@ export default function ExportPresetsList({
                 {isSaved ? <Check size={18} /> : <Save size={18} />}
               </button>
               <button
+                aria-label={t('ui.exportPresets.deleteTooltip')}
                 onClick={handleDeletePreset}
                 className="p-2 bg-surface hover:bg-status-error/20 hover:text-status-error rounded-md text-text-secondary transition-colors"
                 data-tooltip={t('ui.exportPresets.deleteTooltip')}
@@ -145,15 +149,17 @@ export default function ExportPresetsList({
       ) : (
         <div className="flex gap-2 items-center animate-in fade-in slide-in-from-top-1 duration-200">
           <input
+            aria-label={t('ui.exportPresets.presetNamePlaceholder')}
             autoFocus
             type="text"
             placeholder={t('ui.exportPresets.presetNamePlaceholder')}
             value={newPresetName}
             onChange={(e) => setNewPresetName(e.target.value)}
-            className="ui-input grow"
+            className="ui-input min-w-0 flex-1"
             onKeyDown={(e) => e.key === 'Enter' && handleSavePreset()}
           />
           <button
+            aria-label={t('ui.exportPresets.saveAsNewTooltip')}
             onClick={handleSavePreset}
             disabled={!newPresetName.trim()}
             className="p-2 bg-accent text-button-text rounded-md hover:bg-accent/90 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -161,6 +167,7 @@ export default function ExportPresetsList({
             <Save size={18} />
           </button>
           <button
+            aria-label={t('export.exportDialog.cancel')}
             onClick={() => setIsCreating(false)}
             className="p-2 bg-surface text-text-secondary rounded-md hover:bg-card-active"
           >

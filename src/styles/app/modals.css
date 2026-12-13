@@ -1,5 +1,54 @@
-/* Denoise uses a split stage/footer layout, so its insets are explicit on
- * each region instead of depending on a utility padding class on the shell. */
+.batch-export-dialog {
+  --ui-panel-inset: var(--ui-dialog-inset);
+}
+
+.export-panel .ui-panel-body {
+  container-type: inline-size;
+  padding-block: var(--ui-space-4);
+  overscroll-behavior: contain;
+}
+
+.export-panel .ui-panel-body h3 {
+  font-size: var(--ui-font-size-body);
+  line-height: var(--ui-line-height-body);
+}
+
+.export-panel .ui-choice-button:disabled {
+  cursor: not-allowed;
+}
+
+.export-panel .develop-slider:has(input:disabled) {
+  opacity: 0.8;
+}
+
+.export-resize-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem auto;
+  align-items: center;
+  gap: var(--ui-component-gap);
+}
+
+@container (max-width: 320px) {
+  .export-resize-fields {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .export-resize-fields > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.export-panel .ui-panel-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-dialog-footer-gap);
+  padding-block: var(--ui-dialog-footer-padding-block);
+}
+
+.export-panel .ui-panel-footer .ui-button {
+  white-space: normal;
+}
+
 .batch-geometry-modal-surface {
   display: flex;
   width: min(100%, 1180px);
@@ -734,6 +783,10 @@
 }
 
 @media (max-width: 600px) {
+  .batch-export-dialog {
+    --ui-panel-inset: var(--ui-space-4);
+  }
+
   .app-modal-backdrop {
     padding: var(--ui-space-3);
   }

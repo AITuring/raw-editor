@@ -351,7 +351,7 @@
     animation: library-loading-sheen 1.4s ease-in-out infinite;
   }
 
-  .library-context-panel :is(.ui-panel-header, .develop-panel-header) {
+  :is(.library-context-panel, .batch-export-dialog) :is(.ui-panel-header, .develop-panel-header) {
     padding-inline-end: calc(var(--ui-panel-inset) + var(--ui-size-icon-hit) + var(--ui-space-2));
   }
 
