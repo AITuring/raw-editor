@@ -66,6 +66,8 @@ pub(super) fn enhance(
     rows: usize,
 ) {
     let (w, h) = (buffer.width() as usize, buffer.height() as usize);
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let mut metal = super::metal::Filter::new(version);
     let mut guide = Guide::new(buffer, rows);
     // Only Y survives both chroma passes and the coarse chroma grid.
     let mut luma = vec![0.; w * h];
@@ -100,6 +102,10 @@ pub(super) fn enhance(
                         });
                 },
                 |rgb, first, src| {
+                    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                    if metal.chroma(src, rgb, w, first, stride, gain, range, 0.) {
+                        return;
+                    }
                     filter_sensor_chroma::<true>(
                         rgb,
                         w,
@@ -119,7 +125,14 @@ pub(super) fn enhance(
             } else {
                 sigma
             };
-            multiscale::reduce_color_noise(buffer, strength, noise, coarse_sigma);
+            multiscale::reduce_color_noise(
+                buffer,
+                strength,
+                noise,
+                coarse_sigma,
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                &mut metal,
+            );
         }
     } else {
         luma.par_chunks_mut(w)
@@ -143,6 +156,10 @@ pub(super) fn enhance(
             }
         },
         |rgb, first, src| {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if (version >= 18 || iso <= 1600) && metal.luma(src, rgb, w, first, iso, sharp) {
+                return;
+            }
             if version >= 6 {
                 filter_sensor_luma(rgb, w, first, src, sharp, iso, version, &mut low_pass);
             } else if sharp > 0. {

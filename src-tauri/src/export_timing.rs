@@ -24,6 +24,7 @@ pub(crate) enum Stage {
     Detail,
     GpuPrepare,
     GpuRender,
+    OutputWait,
     Output,
 }
 
@@ -34,6 +35,10 @@ pub(crate) struct Profile {
     pub sensor_version: Option<u32>,
     pub neural_backend: Option<&'static str>,
     pub cache_hit: bool,
+    pub metal_chroma_strips: u32,
+    pub metal_luma_strips: u32,
+    pub rgb_fallback: bool,
+    pub overlap_us: u64,
     pub stages_us: BTreeMap<Stage, u64>,
 }
 
@@ -88,6 +93,11 @@ impl Drop for Session {
     fn drop(&mut self) {
         CLOCK.set(self.0.take());
     }
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(crate) fn active() -> bool {
+    CLOCK.with_borrow(Option::is_some)
 }
 
 pub(crate) fn annotate(f: impl FnOnce(&mut Profile)) {

@@ -33,6 +33,9 @@ def stage_stats(events, photos):
         delta = sum(stages.values()) - e['elapsedMs'] * 1000
         if not -len(stages) < delta < 1000:
             raise ValueError(f'Inconsistent timing for {name}')
+        overlap = profile.get('overlapUs', 0)
+        if not 0 <= overlap < 1000 * (1 + e.get('decodeMs', e['elapsedMs'])):
+            raise ValueError(f'Invalid overlap for {name}')
         if not profile['cacheHit']:
             required = {'rawRead', 'bayer', 'color', 'gpuPrepare', 'gpuRender', 'output'}
             if (profile['iso'] or 0) > 1600:
@@ -51,6 +54,18 @@ def stage_stats(events, photos):
     summary = {name: {k: dict(n=len(v), **distribution(v)) for k, v in rows.items()}
                for name, rows in groups.items()}
     summary['neuralBackend'] = dict(Counter(e['profile']['neuralBackend'] or 'none' for e in events))
+    if any('overlapUs' in e['profile'] for e in events):
+        profiles = [e['profile'] for e in events]
+        summary['pipeline'] = dict(
+            overlappedPhotos=sum(p['overlapUs'] > 0 for p in profiles),
+            overlapMs=round(sum(p['overlapUs'] for p in profiles) / 1000, 3),
+            outputWaitMs=round(sum(p['stagesUs'].get('outputWait', 0) for p in profiles) / 1000, 3),
+            metalChromaPhotos=sum(p['metalChromaStrips'] > 0 for p in profiles),
+            metalLumaPhotos=sum(p['metalLumaStrips'] > 0 for p in profiles),
+            metalChromaStrips=sum(p['metalChromaStrips'] for p in profiles),
+            metalLumaStrips=sum(p['metalLumaStrips'] for p in profiles),
+            rgbFallbacks=sum(p['rgbFallback'] for p in profiles),
+        )
     if repeated:
         spread = {}
         for name, runs in sorted(repeated.items()):

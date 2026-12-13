@@ -32,6 +32,17 @@ class ExportProfiles(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Inconsistent timing'):
             stage_stats(self.events, self.photos)
 
+    def test_overlap_is_not_an_extra_stage(self):
+        for e in self.events:
+            e['profile'].update(overlapUs=3000, metalChromaStrips=4, metalLumaStrips=2, rgbFallback=False)
+        summary = stage_stats(self.events, self.photos)['pipeline']
+        self.assertEqual(summary['overlapMs'], 9)
+        self.assertEqual(summary['metalChromaStrips'], 12)
+        self.assertEqual(summary['metalLumaPhotos'], 3)
+        self.events[0]['decodeMs'] = 1
+        with self.assertRaisesRegex(ValueError, 'Invalid overlap'):
+            stage_stats(self.events, self.photos)
+
     def test_missing_stage(self):
         del self.events[0]['profile']['stagesUs']['gpuPrepare']
         self.events[0]['profile']['stagesUs']['other'] = 100

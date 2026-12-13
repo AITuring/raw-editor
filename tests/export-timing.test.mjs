@@ -23,6 +23,7 @@ const render = (progress) => renderToStaticMarkup(createElement(instance.exports
 const profile = {
   iso: 3200,
   cacheHit: false,
+  overlapUs: 16000,
   stagesUs: {
     sourceOpen: 500,
     rawRead: 11500,
@@ -34,7 +35,8 @@ const profile = {
     detail: 9000,
     gpuPrepare: 8000,
     gpuRender: 16000,
-    output: 18000,
+    output: 16000,
+    outputWait: 2000,
     color: 15000,
     other: 1000,
   },

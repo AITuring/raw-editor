@@ -99,6 +99,10 @@ export interface ExportState {
       sensorVersion: number | null;
       cacheHit: boolean;
       neuralBackend: 'metal' | 'cpu' | null;
+      metalChromaStrips?: number;
+      metalLumaStrips?: number;
+      rgbFallback?: boolean;
+      overlapUs?: number;
       stagesUs: Partial<
         Record<
           | 'sourceOpen'
@@ -112,6 +116,7 @@ export interface ExportState {
           | 'color'
           | 'gpuPrepare'
           | 'gpuRender'
+          | 'outputWait'
           | 'output'
           | 'other',
           number

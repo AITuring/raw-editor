@@ -5,7 +5,8 @@ use rayon::prelude::*;
 
 const CELL: usize = 4;
 
-#[derive(Clone, Copy, Default)]
+#[repr(C)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 struct Cell {
     y: f32,
     cb: f32,
@@ -41,6 +42,7 @@ pub(super) fn reduce_color_noise(
     amount: f32,
     iso_weight: f32,
     sigma: f32,
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))] metal: &mut super::metal::Filter,
 ) {
     let w = buffer.width() as usize;
     let h = buffer.height() as usize;
@@ -71,6 +73,17 @@ pub(super) fn reduce_color_noise(
     let range = (0.045 + 2.3 * sigma).min(0.16);
     let inv_range = 1. / (range * range);
     for stride in [1isize, 2, 4] {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if metal.grid(
+            bytemuck::cast_slice(&grid),
+            bytemuck::cast_slice_mut(&mut scratch),
+            cols,
+            stride as usize,
+            inv_range,
+        ) {
+            std::mem::swap(&mut grid, &mut scratch);
+            continue;
+        }
         scratch
             .par_chunks_mut(cols)
             .enumerate()
@@ -114,9 +127,21 @@ pub(super) fn reduce_color_noise(
         [(i, 1. - t), ((i + 1).min(count - 1), t)]
     };
     let mix = amount * (iso_weight * 1.55).min(1.) * 0.94;
+    // CPU fallback starts at the first uncommitted full-resolution row.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let done = metal.upsample(
+        bytemuck::cast_slice(&grid),
+        buffer.as_mut(),
+        w,
+        mix,
+        inv_range,
+    );
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    let done = 0;
     buffer
         .par_chunks_mut(w * 3)
         .enumerate()
+        .skip(done)
         .for_each(|(y, row)| {
             let ys = axis(y, rows);
             for (x, p) in row.chunks_exact_mut(3).enumerate() {

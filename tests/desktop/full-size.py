@@ -46,6 +46,10 @@ def run(root, ui, options, disk):
         Path(str(dest)+'.rrdata').write_text(json.dumps(dict(version=1,adjustments=edits)))
         paths.append(str(dest))
     env = dict(os.environ)
+    if options.cpu_rgb:
+        env['RAW_EDITOR_CPU_RGB'] = '1'
+    else:
+        env.pop('RAW_EDITOR_CPU_RGB', None)
     if options.system_threads:
         env.pop('RAYON_NUM_THREADS', None)
     else:
@@ -155,6 +159,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ui',type=Path)
     parser.add_argument('--exe', type=Path, default=support['EXE'])
+    parser.add_argument('--cpu-rgb', action='store_true', help='Keep Bayer backend but force CPU RGB filters')
     parser.add_argument('--system-threads', action='store_true',
                         help='Use the app default Rayon pool instead of the five-thread reference setup')
     mode=parser.add_mutually_exclusive_group()

@@ -74,6 +74,8 @@ pub(super) fn chroma(
     }
     // Save the final luma guide and two difference channels. The chroma
     // estimate cannot feed back into detail detection or sharpening.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let mut metal = super::metal::Filter::new(23);
     guide.visit(
         buffer,
         9,
@@ -88,7 +90,13 @@ pub(super) fn chroma(
                     }
                 });
         },
-        |rows, first, src| chroma_band(rows, first, src, w, iso, amount),
+        |rows, first, src| {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if metal.adaptive(src, rows, w, first, iso, amount) {
+                return;
+            }
+            chroma_band(rows, first, src, w, iso, amount)
+        },
     );
 }
 

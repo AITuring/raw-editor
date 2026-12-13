@@ -23,9 +23,10 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use tauri::Emitter;
 use tauri::Manager;
 
@@ -99,6 +100,32 @@ fn relative_export_dir_for_preserved_folders(
                 None
             }
         })
+}
+
+// One decoder and one publisher, always acquired in that order. Keep the
+// decoder until the publisher is free, so a third frame cannot be admitted.
+// No cross-thread image handoff or unbounded channel is needed.
+#[derive(Default)]
+struct RawPipeline {
+    decode: Mutex<()>,
+    publish: Mutex<Option<Instant>>,
+}
+
+fn pipeline_workers(count: usize, cores: usize, available_gb: f64) -> usize {
+    if count >= 2 && cores >= 4 && available_gb >= 8. {
+        2
+    } else {
+        1
+    }
+}
+
+#[test]
+fn pipeline_bounds_work_and_reserves_memory() {
+    assert_eq!(pipeline_workers(50, 5, 8.), 2);
+    assert_eq!(pipeline_workers(50, 3, 32.), 1);
+    assert_eq!(pipeline_workers(50, 8, 7.9), 1);
+    assert_eq!(pipeline_workers(1, 10, 64.), 1);
+    assert_eq!(pipeline_workers(50, 32, 128.), 2);
 }
 
 // Resize runs after decoding. Even a small JPEG can need the full Bayer,
@@ -235,15 +262,6 @@ pub(super) async fn export_images_impl(
     } else {
         available_cores
     };
-    let num_threads =
-        export_parallelism(paths.len(), available_cores, available_ram_gb, contains_raw);
-
-    log::info!(
-        "Batch Export: {} cores, {:.1} GB free RAM -> {} threads",
-        available_cores,
-        available_ram_gb,
-        num_threads
-    );
 
     let mut settings = load_settings(app_handle.clone()).unwrap_or_default();
     let planner_app = app_handle.clone();
@@ -384,6 +402,21 @@ pub(super) async fn export_images_impl(
     let _export_task = tokio::spawn(async move {
         let _task_guard = task_guard;
         let total_paths = items.len();
+        let streaming_raw =
+            contains_raw && supports_streaming_export(&output_format, &export_settings);
+        let workers = move |gb| {
+            if streaming_raw {
+                pipeline_workers(total_paths, available_cores, gb)
+            } else {
+                export_parallelism(total_paths, available_cores, gb, contains_raw)
+            }
+        };
+        let num_threads = workers(available_ram_gb);
+        let pipeline = (streaming_raw && num_threads > 1).then(|| Arc::new(RawPipeline::default()));
+        log::info!(
+            "Batch export: {available_cores} cores, {available_ram_gb:.1} GiB available, {num_threads} workers, pipelined={}",
+            pipeline.is_some()
+        );
         // Keep each worker on one blocking thread for the batch. This
         // reuses allocator arenas instead of moving large RAW allocations
         // between unrelated Tokio threads on every photo.
@@ -391,6 +424,7 @@ pub(super) async fn export_images_impl(
         let paused = Arc::new(AtomicBool::new(false));
         let mut join_handles = Vec::new();
         for worker in 0..num_threads.min(total_paths) {
+            let pipeline = pipeline.clone();
             let queue = Arc::clone(&queue);
             let paused = Arc::clone(&paused);
             let job = job.clone();
@@ -411,13 +445,19 @@ pub(super) async fn export_images_impl(
                 while !cancellation_token_clone.load(Ordering::SeqCst)
                     && !paused.load(Ordering::SeqCst)
                 {
+                    let mut decoding = pipeline.as_ref().map(|p| p.decode.lock().unwrap());
+                    let mut publishing = None;
+                    if paused.load(Ordering::SeqCst)
+                        || cancellation_token_clone.load(Ordering::SeqCst)
+                    {
+                        break;
+                    }
                     // Under sustained load retire surplus decoders at a file
                     // boundary. Never restart or evict an in-flight image.
                     if worker > 0 && contains_raw && !completed.is_empty() {
                         memory.refresh_memory();
                         let free_gb = memory.available_memory() as f64 / (1u64 << 30) as f64;
-                        if worker >= export_parallelism(total_paths, available_cores, free_gb, true)
-                        {
+                        if worker >= workers(free_gb) {
                             log::info!(
                                 "Reducing batch concurrency with {free_gb:.1} GiB available"
                             );
@@ -573,7 +613,27 @@ pub(super) async fn export_images_impl(
                         };
                         ensure_export_not_cancelled(&cancellation_token_clone)?;
 
-                        decoded_ms = started.elapsed().as_millis();
+                        let decoded = Instant::now();
+                        decoded_ms = (decoded - started).as_millis();
+                        if let Some(pipeline) = &pipeline {
+                            let _wait = crate::export_timing::Stage::OutputWait.enter();
+                            let publisher = pipeline.publish.lock().unwrap();
+                            if let Some(last) = *publisher {
+                                crate::export_timing::annotate(|p| {
+                                    p.overlap_us = last
+                                        .min(decoded)
+                                        .saturating_duration_since(started)
+                                        .as_micros()
+                                        as u64;
+                                });
+                            }
+                            publishing = Some(publisher);
+                            if paused.load(Ordering::SeqCst) {
+                                return Ok(());
+                            }
+                            ensure_export_not_cancelled(&cancellation_token_clone)?;
+                            drop(decoding.take());
+                        }
                         let _stage = crate::export_timing::Stage::Output.enter();
                         let mut main_export_adjustments = Cow::Borrowed(&js_adjustments);
                         if export_settings.export_masks
@@ -646,7 +706,16 @@ pub(super) async fn export_images_impl(
                     };
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(render))
                         .unwrap_or_else(|_| Err("Export worker panicked".into()));
-                    if cancellation_token_clone.load(Ordering::SeqCst) {
+                    // Even a decode failure must wait for earlier publication.
+                    // If storage was lost, leave this prefetched entry pending.
+                    if publishing.is_none()
+                        && let Some(pipeline) = &pipeline
+                    {
+                        publishing = Some(pipeline.publish.lock().unwrap());
+                    }
+                    if cancellation_token_clone.load(Ordering::SeqCst)
+                        || (publishing.is_some() && paused.load(Ordering::SeqCst))
+                    {
                         break;
                     }
                     let result = result.map_err(|error| {
@@ -670,6 +739,9 @@ pub(super) async fn export_images_impl(
                     });
                     let ended = std::time::Instant::now();
                     let elapsed_ms = (ended - started).as_millis();
+                    if let Some(publisher) = publishing.as_mut() {
+                        **publisher = Some(ended);
+                    }
                     let profile = timing.finish(ended);
                     let current_progress =
                         progress_counter_clone.fetch_add(1, Ordering::SeqCst) + 1;

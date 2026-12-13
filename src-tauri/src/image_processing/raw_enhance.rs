@@ -10,6 +10,8 @@ mod adaptive;
 mod bands;
 mod fringe;
 mod grain;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod metal;
 mod multiscale;
 mod nonlocal;
 mod spatial;
@@ -214,11 +216,26 @@ fn enhance_low_iso(buffer: &mut Rgb32FImage, nr: f32, sharp: f32, version: u32) 
         return;
     }
     let w = buffer.width() as usize;
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let mut metal = metal::Filter::new(version);
     bands::Guide::new(buffer, 128).visit(
         buffer,
         3,
         |dst, rgb, _| fill_guide(dst, rgb),
         |rows, first, guide| {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if metal.chroma(
+                guide,
+                rows,
+                w,
+                first,
+                1,
+                (nr * 2.).min(1.),
+                0.009 * (0.5 + nr),
+                sharp,
+            ) {
+                return;
+            }
             if nr > 0. {
                 filter_sensor_chroma::<true>(
                     rows,

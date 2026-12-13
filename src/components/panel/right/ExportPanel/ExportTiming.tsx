@@ -16,7 +16,7 @@ export function ExportTiming({ progress }: Pick<ExportState, 'progress'>) {
     ],
     [t('export.status.timing.prepare'), us.gpuPrepare],
     [t('export.status.timing.render'), us.gpuRender],
-    [t('export.status.timing.output'), us.output],
+    [t('export.status.timing.output'), (us.output ?? 0) + (us.outputWait ?? 0)],
     [t('export.status.timing.other'), (us.color ?? 0) + (us.other ?? 0)],
   ] as const;
   const duration = new Intl.NumberFormat(i18n.language, {
