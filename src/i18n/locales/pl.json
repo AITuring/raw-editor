@@ -110,6 +110,7 @@
       "processVersionV24": "Wersja 24 (redukcja skupisk szumu i ochrona słabych krawędzi, eksperymentalna)",
       "processVersionV25": "Wersja 25 (skupiska szumu w cieniach i ochrona konturów, eksperymentalna)",
       "processVersionV26": "Wersja 26 (wieloskalowe odszumianie dostosowane do kierunku, domyślna)",
+      "processVersionV27": "Wersja 27 (redukcja skupisk szumu i ochrona szerokich faktur, eksperymentalna)",
       "processVersionV3": "Wersja 3 (łagodne przejście świateł w RAW)",
       "processVersionV4": "Wersja 4 (ekspozycja bazowa i krzywa tonalna RAW)",
       "processVersionV5": "Wersja 5 (światła RAW, ekspozycja aparatu i szum barwny)",

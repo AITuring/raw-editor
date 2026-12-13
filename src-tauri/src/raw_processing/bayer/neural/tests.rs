@@ -346,6 +346,11 @@ fn v26_combined_shadow_detail_and_flat_noise() {
     check_detail_and_noise(25, 26);
 }
 
+#[test]
+fn v27_combined_shadow_detail_and_flat_noise() {
+    check_detail_and_noise(26, 27);
+}
+
 fn check_detail_and_noise(base: u32, trial: u32) {
     let w = 160usize;
     let gains = [1.84, 1., 1.53];
@@ -409,7 +414,12 @@ fn check_detail_and_noise(base: u32, trial: u32) {
         assert!(new[0] < old[0]);
         assert!(new[1] < old[1]);
         assert!(new[2] >= 0.95 * old[2]);
-        if trial >= 22 {
+        if trial == 27 {
+            // V27 targets coarser clumps. Require the mixed patch to improve
+            // in flat noise, texture error and contrast fidelity together.
+            assert!(new[0] < 0.99 * old[0]);
+            assert!((new[2] - 1.).abs() < (old[2] - 1.).abs());
+        } else if trial >= 22 {
             assert!(new[0] < 0.98 * old[0]);
             assert!(new[2] >= 0.97 * old[2]);
         }
@@ -451,6 +461,14 @@ fn v26_weak_edge_error_and_response() {
         check_edge_step([25, 26], 0.024, step);
     }
     check_noisy_edges([25, 26]);
+}
+
+#[test]
+fn v27_weak_edge_error_and_response() {
+    for step in [0.004, 0.008, 0.012] {
+        check_edge_step([26, 27], 0.024, step);
+    }
+    check_noisy_edges([26, 27]);
 }
 
 fn check_noisy_edges(versions: [u32; 2]) {
@@ -610,6 +628,12 @@ fn v26_noisy_remosaic() {
     noisy_remosaic(26);
 }
 
+#[test]
+#[ignore = "requires RAW_EDITOR_ACR_PAIRS"]
+fn v27_noisy_remosaic() {
+    noisy_remosaic(27);
+}
+
 fn normal(seed: &mut u32) -> f32 {
     (0..12)
         .map(|_| {
@@ -684,6 +708,9 @@ fn noisy_remosaic(trial: u32) {
             ((x + 0.055) / 1.055).powf(2.4)
         }
     });
+    // Count paired wins separately at each scale; whole-image RGB error
+    // can hide loss of contrast on the coarser band.
+    let mut band_scores = [[0usize; 3]; 2];
     let mut rng = 712381u32;
     let mut coarse_rng = 180712u32;
     let mut total = 0;
@@ -749,15 +776,28 @@ fn noisy_remosaic(trial: u32) {
                         (v + z * (net.noise.read + net.noise.shot * v).sqrt()).clamp(0., 1.)
                     })
                     .collect();
+                let mut reference = [None; 2];
                 let [old, new] = [base, trial].map(|version| {
                     let rgb = render(&net, &raw, 640, gains, iso, version);
-                    if trial == 26 {
-                        for step in [2, 4] {
+                    if trial >= 26 {
+                        for (i, step) in [2, 4].into_iter().enumerate() {
                             if let Some((n, error, response)) = dim_texture_band(&truth, &rgb, step)
                             {
                                 assert!(error.is_finite() && response.is_finite());
+                                if version == base {
+                                    reference[i] = Some((n, error, response));
+                                } else {
+                                    let (count, old_error, old_response) = reference[i].unwrap();
+                                    assert_eq!(count, n);
+                                    let scores = &mut band_scores[i];
+                                    scores[0] += 1;
+                                    scores[1] += usize::from(error < old_error);
+                                    scores[2] += usize::from(
+                                        (response - 1.).abs() < (old_response - 1.).abs(),
+                                    );
+                                }
                                 println!(
-                                    "band26,{key},{iso},{step},{version},{n},{error},{response}"
+                                    "band{trial},{key},{iso},{step},{version},{n},{error},{response}"
                                 );
                             }
                         }
@@ -778,6 +818,13 @@ fn noisy_remosaic(trial: u32) {
                 total += 1;
                 wins += usize::from(new < old);
             }
+        }
+    }
+    if trial == 27 {
+        for [count, less_error, closer] in band_scores {
+            assert!(count >= 60);
+            assert!(less_error * 5 >= count * 4);
+            assert!(closer * 4 >= count * 3);
         }
     }
     assert_eq!(total, 84);
@@ -804,6 +851,11 @@ fn v25_dim_crosshatch_response() {
 #[test]
 fn v26_dim_crosshatch_response() {
     check_crosshatch([25, 26]);
+}
+
+#[test]
+fn v27_dim_crosshatch_response() {
+    check_crosshatch([26, 27]);
 }
 
 // Fit signed contrast to the known clean pattern. Accumulate both brightness
@@ -859,22 +911,106 @@ fn pattern_metrics(s: [f64; 3]) -> [f64; 2] {
 #[test]
 #[ignore = "full directional texture sweep"]
 fn v26_oriented_response() {
-    let mut seed = 470359;
-    for iso in [2500, 6400] {
+    check_oriented_response([25, 26], false);
+}
+
+#[test]
+#[ignore = "full directional texture sweep"]
+fn v27_oriented_response() {
+    check_oriented_response([26, 27], false);
+}
+
+#[test]
+#[ignore = "full directional texture sweep between the original angles"]
+fn v27_oblique_shadow_response() {
+    check_oriented_response([26, 27], true);
+}
+
+#[test]
+#[ignore = "curved low-contrast texture sweep"]
+fn v27_curved_shadow_response() {
+    let mut seed = 1548723;
+    for (make, model) in [("Nikon", "NIKON Z 7_2"), ("Sony", "ILCE-7RM5")] {
+        for iso in [2850, 5000] {
+            let mut net = network(RGGB);
+            net.noise = Noise::new(make, model, iso);
+            net.strength = (iso as f32 / 1600.).log2().min(1.);
+            for deg in [12_f32, 51., 103., 136.] {
+                let (sin, cos) = deg.to_radians().sin_cos();
+                for period in [8., 11., 16.] {
+                    let mut totals = [[0_f64; 3]; 2];
+                    for base in [0.009, 0.018] {
+                        accumulate_pattern(
+                            &net,
+                            iso,
+                            [26, 27],
+                            &mut seed,
+                            &mut totals,
+                            (base, period),
+                            |x, y, k| {
+                                let along = y * cos - x * sin;
+                                let phase = x * cos + y * sin + 2.5 * (along * 0.075).sin();
+                                (k * phase).sin() * (0.80 + 0.20 * (along * 0.09).cos())
+                            },
+                        );
+                    }
+                    let [old, new] = totals.map(pattern_metrics);
+                    // A common tangent is only local on a curved thread. Bound
+                    // each contrast loss even when the image error improves.
+                    let drift = (new[1] - 1.).abs() - (old[1] - 1.).abs();
+                    assert!(new[0] < old[0]);
+                    assert!(drift < 0.003);
+                    if period == 8. {
+                        assert!(drift < 0.);
+                    }
+                    println!(
+                        "Curve,{model},{iso},{deg},{period},{},{},{},{}",
+                        old[0], old[1], new[0], new[1]
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn check_oriented_response(versions: [u32; 2], oblique: bool) {
+    let trial = versions[1];
+    let (make, model, isos, periods, mut seed, offset, label) = if oblique {
+        (
+            "Sony",
+            "ILCE-7M4",
+            [3200, 8000],
+            [7., 10., 15.],
+            918743,
+            0.5,
+            "Oblique",
+        )
+    } else {
+        (
+            "Nikon",
+            "Z 6",
+            [2500, 6400],
+            [6., 9., 13.],
+            470359,
+            0.,
+            "Orient",
+        )
+    };
+    for iso in isos {
         let mut net = network(RGGB);
-        net.noise = Noise::new("Nikon", "Z 6", iso);
+        net.noise = Noise::new(make, model, iso);
         net.strength = (iso as f32 / 1600.).log2().min(1.);
         let mut closer = 0;
         let mut lower_error = 0;
         for angle in 0..8 {
-            let (sin, cos) = (angle as f32 * std::f32::consts::PI / 8.).sin_cos();
-            for period in [6., 9., 13.] {
+            let (sin, cos) = ((angle as f32 + offset) * std::f32::consts::PI / 8.).sin_cos();
+            for period in periods {
                 let mut totals = [[0_f64; 3]; 2];
                 for base in [0.012, 0.024] {
                     accumulate_pattern(
                         &net,
                         iso,
-                        [25, 26],
+                        versions,
                         &mut seed,
                         &mut totals,
                         (base, period),
@@ -883,18 +1019,31 @@ fn v26_oriented_response() {
                 }
                 let [old, new] = totals.map(pattern_metrics);
                 println!(
-                    "Orient,{iso},{angle},{period},{},{},{},{}",
+                    "{label}{trial},{iso},{angle},{period},{},{},{},{}",
                     old[0], old[1], new[0], new[1]
                 );
                 let drift = (new[1] - 1.).abs() - (old[1] - 1.).abs();
-                // Track amplification as well as attenuation. No orientation
-                // should lose more than two percentage points of fidelity.
-                assert!(drift < 0.02);
+                // The oblique sweep exposed attenuation on the longer
+                // periods. Bound every direction independently of RMSE.
+                if oblique {
+                    assert!(drift < 0.005);
+                    if period == 7. {
+                        assert!(drift < 0.);
+                    }
+                } else {
+                    assert!(drift < 0.02);
+                }
                 closer += usize::from(drift < 0.);
                 lower_error += usize::from(new[0] < old[0]);
             }
         }
-        assert!(closer > 12);
+        // The eight short oblique periods already pass individually.
+        // Require at least four longer-period improvements at each ISO too.
+        if oblique {
+            assert!(closer >= 12);
+        } else {
+            assert!(closer > 12);
+        }
         assert!(lower_error >= 20);
     }
 }
@@ -922,7 +1071,10 @@ fn check_crosshatch(versions: [u32; 2]) {
         let [old, new] = totals.map(pattern_metrics);
         println!("Crosshatch ISO {iso} [normalized error, response] {old:?} -> {new:?}");
         assert!(new[0] < old[0]);
-        if versions[1] == 26 && iso == 2500 {
+        if versions[1] == 27 && iso == 2500 {
+            // Allow at most 0.2 percentage points of lost contrast.
+            assert!((new[1] - 1.).abs() <= (old[1] - 1.).abs() + 0.002);
+        } else if versions[1] == 26 && iso == 2500 {
             // At moderate ISO allow up to half a point of response loss.
             // The noisier ISO 6400 pattern must improve in both metrics.
             assert!((new[1] - 1.).abs() <= (old[1] - 1.).abs() + 0.005);
@@ -1002,6 +1154,12 @@ fn v26_flat_noise_concentration() {
     check_flat_noise([25, 26]);
 }
 
+#[test]
+#[ignore = "full flat-field noise sweep"]
+fn v27_flat_noise_concentration() {
+    check_flat_noise([26, 27]);
+}
+
 fn check_flat_noise(versions: [u32; 2]) {
     let trial = versions[1];
     let mut dark_peaks_lower = 0;
@@ -1030,7 +1188,7 @@ fn check_flat_noise(versions: [u32; 2]) {
                     .map(|v| flat_noise_stats(&render(&net, &raw, w, gains, iso, v), level));
                 println!("flat{trial} {model} {iso} {level} {old:?} -> {new:?}");
                 assert!(new[0] < old[0]);
-                if trial == 26 {
+                if trial >= 26 {
                     // Removing fine noise can increase the relative share of a
                     // smaller peak. Cap the increase in percentage points.
                     assert!(new[2] < old[2] + 0.5);
@@ -1047,6 +1205,11 @@ fn check_flat_noise(versions: [u32; 2]) {
         }
     }
     assert!(peaks_lower > 16);
+    if trial == 27 {
+        assert!(lower_coarse >= 28);
+        assert!(peaks_lower >= 24);
+        assert!(lower_share >= 20);
+    }
     if trial == 26 {
         assert_eq!(dark_peaks_lower, 8);
         assert!(lower_share >= 16);

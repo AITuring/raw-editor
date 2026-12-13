@@ -36,8 +36,8 @@ test('fresh images start at V26 with no user exposure offset', () => {
 });
 
 test('saved edits retain their rendering version and exposure after reopening', () => {
-  const versions = Array.from({ length: 26 }, (_, index) => index + 1);
-  for (const version of [...versions, undefined, null, 0, 19.5, 27, '5', '17', '18', '19', '20']) {
+  const versions = Array.from({ length: 27 }, (_, index) => index + 1);
+  for (const version of [...versions, undefined, null, 0, 19.5, 28, '5', '17', '18', '19', '20']) {
     const input = { processVersion: version, exposure: -0.6 };
     const loaded = load(JSON.parse(JSON.stringify(input)));
     const expected = versions.includes(version) ? version : 2;
@@ -50,7 +50,7 @@ test('saved edits retain their rendering version and exposure after reopening', 
 test('DCP style remains separate from the input calibration and the editor look', () => {
   assert.equal(load({}).dcpStyle, 'calibration');
   assert.equal(load({ processVersion: 15, dcpStyle: 'false' }).dcpStyle, 'calibration');
-  for (const processVersion of [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26])
+  for (const processVersion of [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27])
     for (const dcpProfilePath of [null, '', '/profiles/Test.DCP']) {
       for (const dcpStyle of ['calibration', 'look', 'full']) {
         const value = load({ processVersion, dcpProfilePath, dcpStyle, cameraProfile: 'portrait' });
@@ -63,8 +63,8 @@ test('DCP style remains separate from the input calibration and the editor look'
     }
 });
 
-test('distinct RAW pipelines including V26 require a fresh decode with or without DCP', () => {
-  const versions = [16, 17, 18, 19, 20, 22, 23, 24, 25, 26];
+test('distinct RAW pipelines including V27 require a fresh decode with or without DCP', () => {
+  const versions = [16, 17, 18, 19, 20, 22, 23, 24, 25, 26, 27];
   for (const path of [null, '', '/profiles/Test.dcp']) {
     for (const version of versions) {
       const image = { loadedSensorProcessing: version, loadedDcpProfilePath: path, loadedDcpStyle: 'look' };

@@ -110,6 +110,7 @@
       "processVersionV24": "버전 24 (노이즈 뭉침 감소 및 희미한 윤곽선 보호, 실험용)",
       "processVersionV25": "버전 25 (암부 노이즈 뭉침 감소 및 윤곽선 보호, 실험용)",
       "processVersionV26": "버전 26 (다중 스케일 방향 적응형 노이즈 감소, 기본값)",
+      "processVersionV27": "버전 27 (암부 노이즈 뭉침 억제 및 넓은 질감 보호, 실험용)",
       "processVersionV3": "버전 3 (RAW 하이라이트 완만하게 압축)",
       "processVersionV4": "버전 4 (RAW 기본 노출 및 톤 곡선)",
       "processVersionV5": "버전 5 (RAW 하이라이트 복원, 기종별 노출 및 색상 노이즈 감소)",

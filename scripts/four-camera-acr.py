@@ -655,8 +655,8 @@ def process_versions(versions):
     # V21 shares the V19 RAW decoder. V20 -> V22 isolates RGB refinement.
     if (len(process) != 2 or not all(type(v) is int for v in process)
             or (process != [20, 22]
-                and (process[0] not in range(5, 26) or process[1] != process[0]+1))):
-        raise ValueError(f'Expected sequential versions from V5 to V26 or V20 vs V22, got {process}')
+                and (process[0] not in range(5, 27) or process[1] != process[0]+1))):
+        raise ValueError(f'Expected sequential versions from V5 to V27 or V20 vs V22, got {process}')
     return process
 
 

@@ -170,7 +170,7 @@ pub(super) fn convert_points_to_aligned(frontend_points: Vec<serde_json::Value>)
 
 pub(crate) const DEFAULT_PROCESS_VERSION: u32 = 26;
 // New sensor pipelines can be offered explicitly before becoming the default.
-pub(crate) const MAX_PROCESS_VERSION: u32 = 26;
+pub(crate) const MAX_PROCESS_VERSION: u32 = 27;
 
 // Keep in sync with normalizeLoadedAdjustments. A missing sidecar is a new
 // render, but unversioned edits predate the versioned RAW baseline.

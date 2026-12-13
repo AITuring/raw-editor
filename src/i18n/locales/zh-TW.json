@@ -110,6 +110,7 @@
       "processVersionV24": "版本 24（抑制雜訊聚集與弱邊緣保護，實驗）",
       "processVersionV25": "版本 25（暗部雜訊聚集與輪廓保護，實驗）",
       "processVersionV26": "版本 26（多尺度方向自適應降噪，預設）",
+      "processVersionV27": "版本 27（暗部噪點聚集抑制與寬紋理保護，實驗）",
       "processVersionV3": "版本 3（RAW 高光平滑過渡）",
       "processVersionV4": "版本 4（RAW 基準曝光與影調）",
       "processVersionV5": "版本 5（RAW 高光重建、機型曝光與色彩降噪）",

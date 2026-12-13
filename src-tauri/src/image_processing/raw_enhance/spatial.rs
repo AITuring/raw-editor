@@ -38,6 +38,62 @@ fn directional_support(near: [f32; 8], far: [f32; 8], variance: f32) -> Directio
     }
 }
 
+// Project the change of gradient onto the inner gradient. A flat
+// center, a steady ramp or an outward-growing gradient scores zero.
+fn gradient_turn([x, y]: [f32; 2], [u, v]: [f32; 2], variance: f32) -> f32 {
+    let dot = x * u + y * v;
+    let inner = x * x + y * y;
+    let outer = u * u + v * v;
+    (inner - dot).max(0.) / (inner + outer + variance)
+}
+
+// Compare cross-sections of a stroke on both sides of the current pixel.
+// Along the tangent, sample at one and two strides. Across it, subtract
+// the mean of the flanks so that even a sloping background cancels out.
+// No sample in this decision includes the center, even after the 3x3 blur.
+fn stroke_correction(
+    sample: impl Fn(isize) -> f32,
+    row: isize,
+    local: f32,
+    variance: f32,
+    gain: f32,
+) -> f32 {
+    let mut detail = 0.;
+    let mut along = 0.;
+    // Strides are in interleaved floats. The farthest axial tap is
+    // 6 pixels from the center, and the diagonal also stays within ±6.
+    for (tangent, normal) in [
+        (3 * row, 9),
+        (9, 3 * row),
+        (2 * row - 6, 2 * row + 6),
+        (2 * row + 6, 2 * row - 6),
+    ] {
+        let section = |t| {
+            let center = sample(t);
+            (
+                center,
+                center - 0.5 * (sample(t - normal) + sample(t + normal)),
+            )
+        };
+        let (left, a) = section(-tangent);
+        let (right, b) = section(tangent);
+        let (_, c) = section(-2 * tangent);
+        let (_, d) = section(2 * tangent);
+        let near = a + b;
+        let far = c + d;
+        // Reject one-sided strokes and contrast reversals across scales.
+        let paired = 2. * (a * b).max(0.) / (a * a + b * b + 0.3 * variance);
+        let power = near * near + far * far;
+        let repeated = 2. * (near * far).max(0.) / (power + 0.5 * variance);
+        // A visible stroke may already be over-sharpened. Concentrate the
+        // correction near the noise floor instead of reinforcing it again.
+        let weight = repeated * paired / (1. + 0.2 * power / variance);
+        detail += 0.5 * weight * (0.013 * near + 0.040 * far);
+        along += weight * (0.5 * (left + right) - local);
+    }
+    gain * detail + 0.028 * along
+}
+
 pub(super) fn refine(
     buffer: &mut Rgb32FImage,
     src: &mut [f32],
@@ -334,6 +390,71 @@ pub(super) fn refine(
                                         + 0.1 * mid * (isolated - gain * weak);
                                     change += gain * (line + weave - overshoot)
                                         - unsupported * (grain + clump);
+                                    if version >= 27 {
+                                        // A clump changes the mean across the two outer rings. Correct
+                                        // only its projection on the remaining deviation, and taper at
+                                        // coherent edges. All taps still fit inside the 7px halo.
+                                        let far = (low(i - 18)
+                                            + low(i + 18)
+                                            + low(i - 6 * row)
+                                            + low(i + 6 * row)
+                                            + low(i - 4 * row - 12)
+                                            + low(i - 4 * row + 12)
+                                            + low(i + 4 * row - 12)
+                                            + low(i + 4 * row + 12))
+                                            * 0.125;
+                                        let wide = mean - far;
+                                        let projection = (wide * (mid + fine + change)).max(0.);
+                                        let clump = wide
+                                            * (projection / (projection + 0.05 * variance))
+                                            * (1. - coherence);
+
+                                        // On a ramp the gradient grows with radius. A repeated stroke
+                                        // flattens or reverses it sooner. Require evidence beyond the
+                                        // center, and taper the recovery as surrounding power rises.
+                                        let repeat = gradient_turn(
+                                            [right - left, bottom - top],
+                                            [r - l, d - u],
+                                            variance,
+                                        );
+                                        let strokes = gain
+                                            * mid
+                                            * repeat
+                                            * support
+                                            * shadow
+                                            * (1. - coherence * 0.6);
+                                        let weave = gain
+                                            * shadow
+                                            * support
+                                            * (inner_band - 0.32 * mid)
+                                            * (1. - coherence);
+                                        let taper = 1. / (1. + 0.8 * power_ratio + 0.4 * relative);
+                                        let grain =
+                                            flat * fine * fine_gate * weak * (1. - dir.ridge);
+                                        let balance = flat * mid * (isolated - 0.7 * gain * weak);
+                                        let overshoot = gain * coherence * dir.edge * halo;
+                                        let across = stroke_correction(
+                                            |offset| low(i.wrapping_add_signed(offset)),
+                                            row as isize,
+                                            local,
+                                            variance,
+                                            gain,
+                                        );
+                                        // Protect textured areas with several directions,
+                                        // keeping the halo correction on coherent edges.
+                                        let energy = power_ratio * power_ratio;
+                                        let texture = energy / (energy + 0.75) * (1. - coherence);
+                                        let along = across * (1. - coherence)
+                                            / (1. + 0.03 * power_ratio + 0.08 * relative);
+                                        let correction = -0.11 * clump
+                                            - 0.06 * grain
+                                            - 0.06 * overshoot
+                                            - 0.03 * balance
+                                            + (0.17 * strokes + 0.15 * weave)
+                                                * taper
+                                                * (1. + 0.15 * faint_weight);
+                                        change += (1. - texture) * correction + along;
+                                    }
                                 }
                                 // Both bands can suppress the same peak
                                 // in deep shadows. If the signs agree, stay
@@ -420,6 +541,53 @@ mod tests {
     #[test]
     fn v26_preserves_low_iso_highlights_and_chroma() {
         check_low_iso_highlights_and_chroma(26);
+    }
+
+    #[test]
+    fn v27_preserves_low_iso_highlights_and_chroma() {
+        check_low_iso_highlights_and_chroma(27);
+    }
+
+    #[test]
+    fn v27_shadow_clumps_do_not_reverse_polarity() {
+        check_polarity(27);
+    }
+
+    #[test]
+    fn v27_strokes_require_both_sides_and_both_distances() {
+        let measure = |pattern: fn(isize, isize) -> f32, gain| {
+            stroke_correction(
+                |offset| {
+                    let index = 7 * 15 + 7 + offset / 3;
+                    let (x, y) = (index % 15 - 7, index / 15 - 7);
+                    assert!(x.abs() <= 6 && y.abs() <= 6);
+                    assert!(x.abs().max(y.abs()) >= 2);
+                    pattern(x, y)
+                },
+                15 * 3,
+                pattern(0, 0),
+                0.1,
+                gain,
+            )
+        };
+        let bright = measure(|x, _| f32::from(x == 0), 1.);
+        assert!(bright > 0.);
+        assert_eq!(measure(|_, y| -f32::from(y == 0), 1.), -bright);
+        assert_eq!(measure(|x, _| f32::from(x == 0), 0.), 0.);
+        assert_eq!(measure(|x, y| f32::from(x == 0 && y >= 0), 1.), 0.);
+        assert_eq!(measure(|x, y| f32::from(x == 0 && y.abs() <= 3), 1.), 0.);
+        assert_eq!(measure(|x, y| (2 * x - y) as f32, 1.), 0.);
+    }
+
+    #[test]
+    fn v27_repeated_gradients_require_a_change_across_scales() {
+        for (x, y) in [(1., 0.), (0., 1.), (-0.6, 0.8)] {
+            assert_eq!(gradient_turn([0., 0.], [x, y], 0.1), 0.);
+            assert_eq!(gradient_turn([x, y], [2. * x, 2. * y], 0.1), 0.);
+            let turn = gradient_turn([x, y], [-x, -y], 0.1);
+            assert!(turn > 0.9);
+            assert!(gradient_turn([x, y], [-x, -y], 4.) < turn);
+        }
     }
 
     fn check_low_iso_highlights_and_chroma(version: u32) {

@@ -110,6 +110,7 @@
       "processVersionV24": "Version 24 (noise clump reduction and faint edge protection, experimental)",
       "processVersionV25": "Version 25 (shadow noise clumps and contour protection, experimental)",
       "processVersionV26": "Version 26 (multiscale direction-adaptive denoising, default)",
+      "processVersionV27": "Version 27 (shadow clump reduction and broad texture protection, experimental)",
       "processVersionV3": "Version 3 (RAW highlight roll-off)",
       "processVersionV4": "Version 4 (RAW base exposure and tone curve)",
       "processVersionV5": "Version 5 (RAW highlight recovery, camera exposure and color NR)",

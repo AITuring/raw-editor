@@ -110,6 +110,7 @@
       "processVersionV24": "Version 24 (réduction des amas de bruit et protection des contours faibles, expérimentale)",
       "processVersionV25": "Version 25 (amas de bruit dans les ombres et protection des contours, expérimentale)",
       "processVersionV26": "Version 26 (réduction du bruit multiéchelle adaptée à la direction, par défaut)",
+      "processVersionV27": "Version 27 (réduction des amas de bruit et préservation des textures larges, expérimentale)",
       "processVersionV3": "Version 3 (transition douce des hautes lumières RAW)",
       "processVersionV4": "Version 4 (exposition de base et courbe des tons RAW)",
       "processVersionV5": "Version 5 (hautes lumières RAW, exposition par appareil et bruit de couleur)",
