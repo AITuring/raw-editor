@@ -1185,15 +1185,6 @@
       "estimatedTotalSize": "Tamaño total estimado: ~{{size}}",
       "estimatingSize": "Estimando tamaño...",
       "exporting": "Exportando…",
-      "timing": {
-        "last": "Último RAW",
-        "read": "Lectura y decodificación RAW",
-        "denoise": "Ruido y detalle",
-        "prepare": "Preparación GPU",
-        "render": "Renderizado GPU",
-        "output": "Salida",
-        "other": "Color y otros"
-      },
       "exportingProgress": "Exportando… ({{current}}/{{total}})",
       "exportMultiple": "Exportar {{count}} {{label}}",
       "exportMultiple_one": "Exportar {{count}} {{label}}",
@@ -1203,7 +1194,16 @@
       "failed": "Exportación fallida",
       "noImageSelected": "No se seleccionó ninguna imagen para exportar.",
       "noImagesSelected": "No se seleccionaron imágenes.",
-      "success": "¡Exportación exitosa!"
+      "success": "¡Exportación exitosa!",
+      "timing": {
+        "denoise": "Ruido y detalle",
+        "last": "Último RAW",
+        "other": "Color y otros",
+        "output": "Salida",
+        "prepare": "Preparación GPU",
+        "read": "Lectura y decodificación RAW",
+        "render": "Renderizado GPU"
+      }
     },
     "title": "Exportar",
     "watermark": {

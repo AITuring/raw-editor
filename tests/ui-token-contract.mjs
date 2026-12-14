@@ -243,11 +243,17 @@ if (
 
 const controlsPanelSource = read('src/components/panel/right/ControlsPanel.tsx');
 const adjustmentsSource = read('src/utils/adjustments.ts');
-if (!controlsPanelSource.includes('variant="primary"')) {
-  failures.push('Develop auto-adjust must remain a raised primary action.');
-}
-if (!controlsPanelSource.includes('variant="secondary"')) {
-  failures.push('Develop reset must remain a raised secondary action.');
+const controlsButtons = controlsPanelSource.match(/<Button\b[\s\S]*?<\/Button>/g) ?? [];
+const editHeaderActions = [
+  ['Auto', 'onClick={handleAutoAdjustments}'],
+  ['HDR', 'aria-pressed={!!adjustments.hdrMode}'],
+  ['Reset', 'onClick={handleResetAdjustments}'],
+];
+for (const [label, action] of editHeaderActions) {
+  const button = controlsButtons.find((source) => source.includes(action));
+  if (!button?.includes('variant="ghost"') || !button.includes('size="sm"')) {
+    failures.push(`Develop ${label} must remain a compact, flat header action.`);
+  }
 }
 if (!controlsPanelSource.includes('canToggleVisibility={false}')) {
   failures.push('Develop adjustment sections must not expose visibility toggles.');

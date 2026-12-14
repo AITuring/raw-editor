@@ -1172,15 +1172,6 @@
       "estimatedTotalSize": "预计总大小：约 {{size}}",
       "estimatingSize": "正在估算大小...",
       "exporting": "导出中…",
-      "timing": {
-        "last": "上一张 RAW",
-        "read": "RAW 读取与解码",
-        "denoise": "降噪与细节恢复",
-        "prepare": "GPU 准备",
-        "render": "GPU 渲染",
-        "output": "输出",
-        "other": "色彩与其他"
-      },
       "exportingProgress": "导出中…（{{current}}/{{total}}）",
       "exportMultiple": "导出 {{count}} {{label}}",
       "exportMultiple_one": "导出 {{count}} {{label}}",
@@ -1189,7 +1180,16 @@
       "failed": "导出失败",
       "noImageSelected": "未选择要导出的图像。",
       "noImagesSelected": "未选择图像。",
-      "success": "导出成功！"
+      "success": "导出成功！",
+      "timing": {
+        "denoise": "降噪与细节恢复",
+        "last": "上一张 RAW",
+        "other": "色彩与其他",
+        "output": "输出",
+        "prepare": "GPU 准备",
+        "read": "RAW 读取与解码",
+        "render": "GPU 渲染"
+      }
     },
     "title": "导出",
     "watermark": {

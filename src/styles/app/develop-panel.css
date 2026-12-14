@@ -110,17 +110,29 @@
   .develop-tool-rail {
     position: relative;
     display: flex;
-    width: calc(var(--develop-tool-rail-size) + var(--ui-space-4));
+    width: var(--develop-tool-rail-size);
     height: 100%;
     min-height: 0;
     flex-shrink: 0;
     flex-direction: column;
     align-items: center;
-    justify-content: flex-start;
-    gap: var(--ui-space-1-5);
-    overflow-y: auto;
+    gap: var(--ui-space-0-5);
+    overflow: hidden;
     border-left: var(--ui-border-width) solid var(--editor-structural-border);
     background: color-mix(in srgb, var(--app-bg-secondary) 80%, var(--develop-panel-surface));
+    padding: var(--ui-tool-rail-inset);
+  }
+
+  .develop-tool-list {
+    display: flex;
+    width: 100%;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--ui-space-1);
+    overflow: hidden auto;
+    padding: var(--ui-space-0-5);
+    scrollbar-width: none;
   }
 
   .develop-tool-group {
@@ -132,20 +144,20 @@
     gap: var(--ui-space-0-5);
   }
 
-  .develop-tool-group + .develop-tool-group {
-    padding-top: var(--ui-space-1-5);
-    box-shadow: inset 0 var(--ui-border-width) 0 var(--develop-divider);
+  .develop-tool-group-secondary {
+    border-block-start: var(--ui-border-width) solid var(--develop-divider);
+    margin-block-start: auto;
+    padding-block-start: var(--ui-space-1);
   }
 
   .develop-tool-button {
     position: relative;
     display: flex;
-    width: 100%;
-    min-height: var(--ui-panel-header-height);
-    flex-direction: column;
+    width: var(--ui-size-control);
+    height: var(--ui-size-control);
+    flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    gap: var(--ui-space-1);
     border: 0;
     border-radius: var(--ui-radius-control);
     background: var(--ui-surface-tool-rest);
@@ -164,9 +176,9 @@
   }
 
   .develop-tool-button.is-active {
-    background: color-mix(in srgb, var(--app-accent) 24%, var(--develop-panel-surface));
-    color: var(--app-text-primary);
-    box-shadow: inset 0 0 0 var(--ui-border-width) color-mix(in srgb, var(--app-accent) 46%, transparent);
+    background: var(--ui-surface-tool-selected);
+    color: var(--app-accent);
+    box-shadow: var(--ui-shadow-tool-selected);
   }
 
   .develop-tool-button.is-active svg {
@@ -176,19 +188,6 @@
   .develop-tool-button:disabled {
     opacity: 0.4;
     cursor: not-allowed;
-  }
-
-  .develop-tool-label {
-    display: -webkit-box;
-    max-width: 100%;
-    overflow: hidden;
-    font-size: var(--ui-font-size-label);
-    font-weight: 500;
-    line-height: 1.2;
-    overflow-wrap: anywhere;
-    text-align: center;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
   }
 
   .ui-panel-header,
@@ -296,10 +295,15 @@
     width: 100%;
     height: auto;
     flex-direction: row;
-    overflow-x: auto;
-    overflow-y: hidden;
     border-left: 0;
     border-top: var(--ui-border-width) solid var(--develop-divider);
+  }
+
+  .develop-panel-shell.is-stacked .develop-tool-list {
+    width: auto;
+    min-width: 0;
+    flex-direction: row;
+    overflow: auto hidden;
   }
 
   .develop-panel-shell.is-stacked .develop-tool-group {
@@ -307,18 +311,13 @@
     flex-direction: row;
   }
 
-  .develop-panel-shell.is-stacked .develop-tool-group + .develop-tool-group {
-    box-shadow: inset var(--ui-border-width) 0 0 var(--develop-divider);
-  }
-
-  .develop-panel-shell.is-stacked .develop-tool-button {
-    width: auto;
-    min-width: var(--ui-panel-header-height);
-    padding-inline: var(--ui-space-1);
-  }
-
-  .develop-tool-button.develop-tool-panel-toggle {
-    min-height: var(--ui-size-control);
+  .develop-panel-shell.is-stacked .develop-tool-group-secondary {
+    border-block-start: 0;
+    border-inline-start: var(--ui-border-width) solid var(--develop-divider);
+    margin-block-start: 0;
+    margin-inline-start: auto;
+    padding-block-start: 0;
+    padding-inline-start: var(--ui-space-1);
   }
 
   .develop-histogram {
@@ -768,25 +767,6 @@
   .develop-creation-button.is-dragging {
     opacity: 0.5;
   }
-}
-
-
-/* Match the panel's safe area even when Tailwind preflight resets margins or padding. */
-.develop-tool-rail {
-  padding: var(--ui-tool-rail-inset);
-}
-
-.develop-tool-group-secondary {
-  margin-block-start: auto;
-}
-
-.develop-panel-shell.is-stacked .develop-tool-rail {
-  padding-block: var(--ui-space-0-5);
-}
-
-.develop-panel-shell.is-stacked .develop-tool-group + .develop-tool-group {
-  margin-block: 0;
-  padding-inline-start: var(--ui-space-1-5);
 }
 
 .develop-histogram {

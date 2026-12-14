@@ -1207,15 +1207,6 @@
       "estimatedTotalSize": "Оценочный общий размер: ~{{size}}",
       "estimatingSize": "Оценка размера...",
       "exporting": "Экспорт…",
-      "timing": {
-        "last": "Последний RAW",
-        "read": "Чтение и декодирование RAW",
-        "denoise": "Шумоподавление и детали",
-        "prepare": "Подготовка GPU",
-        "render": "Рендеринг GPU",
-        "output": "Вывод",
-        "other": "Цвет и прочее"
-      },
       "exportingProgress": "Экспортировано… ({{current}}/{{total}})",
       "exportMultiple": "Экспорт {{count}} {{label}}",
       "exportMultiple_one": "Экспорт {{count}} {{label}}",
@@ -1226,7 +1217,16 @@
       "failed": "Экспорт не удался",
       "noImageSelected": "Не выбрано изображение для экспорта.",
       "noImagesSelected": "Изображения не выбраны.",
-      "success": "Экспорт успешно завершен!"
+      "success": "Экспорт успешно завершен!",
+      "timing": {
+        "denoise": "Шумоподавление и детали",
+        "last": "Последний RAW",
+        "other": "Цвет и прочее",
+        "output": "Вывод",
+        "prepare": "Подготовка GPU",
+        "read": "Чтение и декодирование RAW",
+        "render": "Рендеринг GPU"
+      }
     },
     "title": "Экспорт",
     "watermark": {

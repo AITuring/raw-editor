@@ -72,7 +72,7 @@
   --ui-library-toolbar-height: 48px;
   --ui-statusbar-height: 40px;
   --ui-tool-rail-width: 48px;
-  --ui-tool-rail-inset: var(--ui-space-2);
+  --ui-tool-rail-inset: var(--ui-space-1);
   --ui-component-gap: var(--ui-space-2);
   --ui-shell-gap: var(--ui-space-2);
   --ui-viewport-inset: var(--ui-space-3);
@@ -89,7 +89,7 @@
   --ui-editor-slider-track-height: 10px;
   --ui-editor-slider-row-gap: var(--ui-space-1);
   --ui-editor-action-min-height: 44px;
-  --ui-editor-header-action-min-width: 64px;
+  --ui-editor-header-action-min-width: var(--ui-size-control);
   --ui-editor-description-measure: 42ch;
   --ui-editor-scrollbar-reserve: 8px;
 

@@ -267,7 +267,8 @@ pub(super) async fn export_images_impl(
     let planner_app = app_handle.clone();
     let mode = adjustments_mode.clone();
     let planned = tokio::task::spawn_blocking(move || -> Result<_, String> {
-        if let Tracking::Resume(job, items, only, decode) = tracking {
+        if let Tracking::Resume(resumed) = tracking {
+            let (job, items, only, decode) = *resumed;
             decode.restore(&mut settings);
             let selected = job.remaining(items, only)?;
             return Ok((
@@ -789,14 +790,13 @@ pub(super) async fn export_images_impl(
                 format!("{} of {total_paths} exports failed. {first}", errors.len())
             }
         });
-        if let Some(job) = job {
-            if failure.is_none()
-                && !cancellation_token.load(Ordering::SeqCst)
-                && (!single_retry || job.all_done())
-                && let Err(e) = job.remove()
-            {
-                log::warn!("Cannot remove finished export plan: {e}");
-            }
+        if let Some(job) = job
+            && failure.is_none()
+            && !cancellation_token.load(Ordering::SeqCst)
+            && (!single_retry || job.all_done())
+            && let Err(e) = job.remove()
+        {
+            log::warn!("Cannot remove finished export plan: {e}");
         }
         let finalized = finish_export_task(
             &export_state.export_task_token,

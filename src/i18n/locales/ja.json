@@ -1161,15 +1161,6 @@
       "estimatedTotalSize": "推定合計サイズ: ~{{size}}",
       "estimatingSize": "サイズを推定中...",
       "exporting": "書き出し中…",
-      "timing": {
-        "last": "直近の RAW",
-        "read": "RAW 読み込みとデコード",
-        "denoise": "ノイズ低減とディテール",
-        "prepare": "GPU 準備",
-        "render": "GPU レンダリング",
-        "output": "出力",
-        "other": "カラーとその他"
-      },
       "exportingProgress": "書き出し中… ({{current}}/{{total}})",
       "exportMultiple": "{{count}} 件の {{label}} を書き出し",
       "exportMultiple_one": "{{count}} 件 of {{label}} を書き出し",
@@ -1178,7 +1169,16 @@
       "failed": "書き出しに失敗しました",
       "noImageSelected": "書き出す画像が選択されていません。",
       "noImagesSelected": "画像が選択されていません。",
-      "success": "書き出しが成功しました！"
+      "success": "書き出しが成功しました！",
+      "timing": {
+        "denoise": "ノイズ低減とディテール",
+        "last": "直近の RAW",
+        "other": "カラーとその他",
+        "output": "出力",
+        "prepare": "GPU 準備",
+        "read": "RAW 読み込みとデコード",
+        "render": "GPU レンダリング"
+      }
     },
     "title": "エクスポート",
     "watermark": {

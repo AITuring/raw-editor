@@ -20,7 +20,7 @@ The main density controls are:
 | Denoise dialog / grid  | `--ui-denoise-dialog-max-width` / `--ui-denoise-control-column` / `--ui-denoise-preview-height` | shared           |
 | Standard action button | `--ui-button-height`                                                                            | `28px`           |
 | Compact action button  | `--ui-button-height-sm`                                                                         | `24px`           |
-| Develop header action  | `--ui-editor-header-action-min-width`                                                           | `64px`           |
+| Develop header action  | `--ui-editor-header-action-min-width`                                                           | `32px`           |
 | Button rest elevation  | `--ui-shadow-button-rest`                                                                       | shared           |
 | Button hover elevation | `--ui-shadow-button-hover`                                                                      | shared           |
 | Button press elevation | `--ui-shadow-button-pressed`                                                                    | shared           |

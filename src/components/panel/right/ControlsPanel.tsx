@@ -36,14 +36,14 @@ import { Mask } from './Masks';
 const CAMERA_RAW_SECTIONS = [
   { name: 'basic', titleKey: 'adjustments.basic.light' },
   { name: 'color', titleKey: 'editor.adjustments.sections.color' },
+  { name: 'effects', titleKey: 'editor.adjustments.sections.effects' },
   { name: 'curves', titleKey: 'editor.adjustments.sections.curves' },
   { name: 'colorMixer', titleKey: 'editor.adjustments.sections.colorMixer' },
   { name: 'colorGrading', titleKey: 'editor.adjustments.sections.colorGrading' },
   { name: 'details', titleKey: 'editor.adjustments.sections.details' },
   { name: 'optics', titleKey: 'editor.adjustments.sections.optics' },
-  { name: 'geometry', titleKey: 'editor.adjustments.sections.geometry' },
-  { name: 'effects', titleKey: 'editor.adjustments.sections.effects' },
   { name: 'lensBlur', titleKey: 'adjustments.effects.lensBlur' },
+  { name: 'geometry', titleKey: 'editor.adjustments.sections.geometry' },
   { name: 'calibration', titleKey: 'editor.adjustments.sections.calibration' },
 ] as const;
 
@@ -374,25 +374,21 @@ export default function Controls() {
   return (
     <div className="ui-panel-root develop-controls-panel">
       <div className="ui-panel-header">
-        <div className="min-w-0">
-          <Text variant={TextVariants.heading}>{t('editor.adjustments.title')}</Text>
-        </div>
+        <h3>{t('editor.adjustments.title')}</h3>
         <div className="ui-panel-header-actions">
           <Button
             aria-label={t('editor.adjustments.tooltips.autoAdjust')}
-            className="develop-adjustment-action develop-adjustment-action--auto"
             disabled={!selectedImage?.isReady || selectedImage.isNativeReady === false}
             onClick={handleAutoAdjustments}
             size="sm"
             data-tooltip={t('editor.adjustments.tooltips.autoAdjust')}
             type="button"
-            variant="primary"
+            variant="ghost"
           >
             {t('settings.processing.backends.auto')}
           </Button>
           <Button
             aria-pressed={!!adjustments.hdrMode}
-            className="develop-adjustment-action"
             disabled={!selectedImage?.isReady}
             onClick={() =>
               setAdjustments((previous: Adjustments) => ({
@@ -405,19 +401,19 @@ export default function Controls() {
             size="sm"
             data-tooltip={t('adjustments.hdr.toggleTooltip')}
             type="button"
-            variant="secondary"
+            variant="ghost"
           >
             {t('adjustments.hdr.button')}
           </Button>
           <Button
             aria-label={t('editor.adjustments.tooltips.resetAdjustments')}
-            className="develop-adjustment-action develop-adjustment-action--reset"
+            className="develop-adjustment-action--reset"
             disabled={!selectedImage?.isReady}
             onClick={handleResetAdjustments}
             size="sm"
             data-tooltip={t('editor.adjustments.tooltips.resetAdjustments')}
             type="button"
-            variant="secondary"
+            variant="ghost"
           >
             <RotateCcw aria-hidden="true" size={15} />
           </Button>
@@ -468,7 +464,6 @@ export default function Controls() {
                     type="button"
                   >
                     <Ellipsis aria-hidden="true" size={16} />
-                    <span>{profileOptionsLabel}</span>
                   </button>
                 )}
               </div>
@@ -636,9 +631,9 @@ export default function Controls() {
             })}
             <details className="develop-workflow-section">
               <summary>
-                <ChevronDown aria-hidden="true" size={14} />
                 <span>{t('editor.adjustments.snapshots.title')}</span>
                 {snapshots.length > 0 && <span className="develop-snapshot-count">{snapshots.length}</span>}
+                <ChevronDown aria-hidden="true" size={14} />
               </summary>
               <div className="develop-workflow-body">
                 <div className="flex flex-wrap items-center gap-1.5">

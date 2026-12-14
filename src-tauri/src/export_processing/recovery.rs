@@ -454,7 +454,7 @@ impl Job {
 pub(super) enum Tracking {
     Off,
     New,
-    Resume(Job, Vec<Item>, Option<usize>, Decode),
+    Resume(Box<(Job, Vec<Item>, Option<usize>, Decode)>),
 }
 
 #[tauri::command]
@@ -548,7 +548,7 @@ pub async fn resume_export_job(
         app,
         Some(tx),
         ExportTaskEventScope::Standard,
-        Tracking::Resume(job, plan.items, index, plan.decode),
+        Tracking::Resume(Box::new((job, plan.items, index, plan.decode))),
     )
     .await?;
     rx.await.map_err(|e| e.to_string())?

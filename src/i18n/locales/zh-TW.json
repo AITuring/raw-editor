@@ -1172,15 +1172,6 @@
       "estimatedTotalSize": "預計總大小：約 {{size}}",
       "estimatingSize": "正在估算大小...",
       "exporting": "匯出中…",
-      "timing": {
-        "last": "上一張 RAW",
-        "read": "RAW 讀取與解碼",
-        "denoise": "降噪與細節還原",
-        "prepare": "GPU 準備",
-        "render": "GPU 算圖",
-        "output": "輸出",
-        "other": "色彩與其他"
-      },
       "exportingProgress": "匯出中…（{{current}}/{{total}}）",
       "exportMultiple": "匯出 {{count}} {{label}}",
       "exportMultiple_one": "匯出 {{count}} {{label}}",
@@ -1189,7 +1180,16 @@
       "failed": "匯出失敗",
       "noImageSelected": "未選擇要匯出的影像。",
       "noImagesSelected": "未選擇影像。",
-      "success": "匯出成功！"
+      "success": "匯出成功！",
+      "timing": {
+        "denoise": "降噪與細節還原",
+        "last": "上一張 RAW",
+        "other": "色彩與其他",
+        "output": "輸出",
+        "prepare": "GPU 準備",
+        "read": "RAW 讀取與解碼",
+        "render": "GPU 算圖"
+      }
     },
     "title": "匯出",
     "watermark": {

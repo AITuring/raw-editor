@@ -26,15 +26,12 @@ interface ToolDefinition {
   titleKey: string;
 }
 
-const PRIMARY_TOOLS: ToolDefinition[] = [
+const EDIT_TOOLS: ToolDefinition[] = [
   { panel: Panel.Adjustments, icon: SlidersHorizontal, titleKey: 'editor.switcher.tooltips.adjust' },
-  { panel: Panel.Presets, icon: SwatchBook, titleKey: 'editor.switcher.tooltips.presets' },
-];
-
-const CANVAS_TOOLS: ToolDefinition[] = [
   { panel: Panel.Crop, icon: Crop, titleKey: 'editor.switcher.tooltips.crop' },
   { panel: Panel.Ai, icon: Eraser, titleKey: 'editor.switcher.tooltips.inpaint' },
   { panel: Panel.Masks, icon: Layers, titleKey: 'editor.switcher.tooltips.masks' },
+  { panel: Panel.Presets, icon: SwatchBook, titleKey: 'editor.switcher.tooltips.presets' },
 ];
 
 const INFO_TOOL = { panel: Panel.Metadata, icon: Info, titleKey: 'editor.switcher.tooltips.info' };
@@ -62,8 +59,7 @@ function DevelopToolButton({
       onClick={() => onSelect(definition.panel)}
       type="button"
     >
-      <Icon aria-hidden="true" size={17} strokeWidth={1.7} />
-      <span className="develop-tool-label">{label}</span>
+      <Icon aria-hidden="true" size={18} strokeWidth={1.7} />
     </button>
   );
 }
@@ -86,7 +82,7 @@ export default function DevelopPanel({
   const prefersReducedMotion = useReducedMotion();
   const isCollapsed = width < 200;
   const renderedPanel =
-    activePanel === Panel.Metadata || [...PRIMARY_TOOLS, ...CANVAS_TOOLS].some((item) => item.panel === activePanel)
+    activePanel === Panel.Metadata || EDIT_TOOLS.some((item) => item.panel === activePanel)
       ? (activePanel ?? Panel.Adjustments)
       : Panel.Adjustments;
   const showsHistogram = renderedPanel !== Panel.Metadata;
@@ -130,9 +126,9 @@ export default function DevelopPanel({
       </div>
 
       <nav aria-label={t('editor.toolbar.tools')} className="develop-tool-rail">
-        {[PRIMARY_TOOLS, CANVAS_TOOLS].map((tools) => (
-          <div className="develop-tool-group" key={tools[0].panel}>
-            {tools.map((definition) => (
+        <div className="develop-tool-list">
+          <div className="develop-tool-group">
+            {EDIT_TOOLS.map((definition) => (
               <DevelopToolButton
                 activePanel={renderedPanel}
                 definition={definition}
@@ -141,36 +137,33 @@ export default function DevelopPanel({
               />
             ))}
           </div>
-        ))}
-        <div className="develop-tool-group develop-tool-group-secondary">
-          <DevelopToolButton activePanel={renderedPanel} definition={INFO_TOOL} onSelect={onPanelSelect} />
-        </div>
-        <div className="develop-tool-group develop-tool-group-utilities">
-          <button
-            aria-label={t('brightnessTool.open')}
-            className="develop-tool-button"
-            data-tooltip={t('brightnessTool.open')}
-            disabled={!isImageReady}
-            onClick={() => useUIStore.getState().setUI({ activeView: 'brightness-tool' })}
-            type="button"
-          >
-            <Sun aria-hidden="true" size={17} strokeWidth={1.7} />
-            <span className="develop-tool-label">{t('brightnessTool.railLabel')}</span>
-          </button>
-          {onTogglePanel && (
+          <div className="develop-tool-group develop-tool-group-secondary">
+            <DevelopToolButton activePanel={renderedPanel} definition={INFO_TOOL} onSelect={onPanelSelect} />
             <button
-              aria-controls={panelContentId}
-              aria-expanded={!isCollapsed}
-              aria-label={panelToggleLabel}
-              className="develop-tool-button develop-tool-panel-toggle"
-              data-tooltip={panelToggleLabel}
-              onClick={onTogglePanel}
+              aria-label={t('brightnessTool.open')}
+              className="develop-tool-button"
+              data-tooltip={t('brightnessTool.open')}
+              disabled={!isImageReady}
+              onClick={() => useUIStore.getState().setUI({ activeView: 'brightness-tool' })}
               type="button"
             >
-              <PanelToggleIcon aria-hidden="true" size={16} strokeWidth={1.7} />
+              <Sun aria-hidden="true" size={18} strokeWidth={1.7} />
             </button>
-          )}
+          </div>
         </div>
+        {onTogglePanel && (
+          <button
+            aria-controls={panelContentId}
+            aria-expanded={!isCollapsed}
+            aria-label={panelToggleLabel}
+            className="develop-tool-button develop-tool-panel-toggle"
+            data-tooltip={panelToggleLabel}
+            onClick={onTogglePanel}
+            type="button"
+          >
+            <PanelToggleIcon aria-hidden="true" size={16} strokeWidth={1.7} />
+          </button>
+        )}
       </nav>
     </aside>
   );
