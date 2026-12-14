@@ -129,6 +129,7 @@ pub(crate) use adjustment_parsing::MAX_PROCESS_VERSION;
 pub use adjustment_parsing::get_all_adjustments_from_json;
 pub(crate) use adjustment_parsing::{
     DEFAULT_PROCESS_VERSION, WARM_SCALE, pin_process_version, process_version, sensor_version,
+    white_balance_shift_from_edits,
 };
 
 mod raw_enhance;

@@ -76,6 +76,7 @@ pub(crate) struct RawDecode {
     profile: Option<String>,
     version: u32,
     style: DcpStyle,
+    white_balance: crate::dcp_profile::WhiteBalanceShift,
     defaults: Option<RawDefaults>,
     profile_revision: Option<(u64, Option<std::time::SystemTime>)>,
 }
@@ -86,14 +87,21 @@ impl RawDecode {
             return Self::default();
         }
         let version = crate::image_processing::sensor_version(edits);
+        let profile = raw_profile_choice(edits).map(str::to_owned);
+        let white_balance = if version >= 15 && profile.as_deref() != Some("") {
+            crate::image_processing::white_balance_shift_from_edits(edits)
+        } else {
+            crate::dcp_profile::WhiteBalanceShift::default()
+        };
         Self {
-            profile: raw_profile_choice(edits).map(str::to_owned),
+            profile,
             version,
             style: if version >= 15 {
                 DcpStyle::from_edit(&edits["dcpStyle"])
             } else {
                 DcpStyle::Calibration
             },
+            white_balance,
             ..Self::default()
         }
     }
@@ -108,12 +116,16 @@ impl RawDecode {
         } else {
             None
         };
-        decode.profile_revision = decode
+        let effective_dcp = decode
             .profile
             .as_deref()
             .or(global.as_deref())
             .map(str::trim)
-            .filter(|path| !path.is_empty())
+            .filter(|path| !path.is_empty());
+        if effective_dcp.is_none() {
+            decode.white_balance = crate::dcp_profile::WhiteBalanceShift::default();
+        }
+        decode.profile_revision = effective_dcp
             .and_then(|path| fs::metadata(path).ok())
             .map(|info| (info.len(), info.modified().ok()));
         decode.defaults = Some(RawDefaults {
@@ -126,6 +138,19 @@ impl RawDecode {
         decode
     }
 
+    /// Subtracts white-balance shifts already baked into the DCP sensor decode
+    /// so the post-decode GPU shader does not double-apply white balance.
+    pub(crate) fn adjust_shader_white_balance(
+        &self,
+        global: &mut crate::image_processing::GlobalAdjustments,
+    ) {
+        if self.white_balance.is_neutral() {
+            return;
+        }
+        global.temperature -= self.white_balance.temperature_shader;
+        global.tint -= self.white_balance.tint_shader;
+    }
+
     fn preview_decode(&self, settings: &AppSettings) -> (Self, Option<String>) {
         if self.defaults.is_some() {
             let selected =
@@ -135,6 +160,7 @@ impl RawDecode {
                 let mut fallback = self.clone();
                 fallback.profile = Some(String::new());
                 fallback.profile_revision = None;
+                fallback.white_balance = crate::dcp_profile::WhiteBalanceShift::default();
                 return (fallback, Some(err.to_string()));
             }
         }
@@ -153,6 +179,13 @@ impl RawDecode {
             DcpStyle::Calibration => (),
             DcpStyle::Look => key.push_str("\0look"),
             DcpStyle::Full => key.push_str("\0full"),
+        }
+        if !self.white_balance.is_neutral() {
+            key.push_str(&format!(
+                "\0wb:{:x}:{:x}",
+                self.white_balance.temperature_shader.to_bits(),
+                self.white_balance.tint_shader.to_bits(),
+            ));
         }
         key
     }
@@ -648,6 +681,52 @@ mod raw_profile_tests {
                 assert_eq!(RawDecode::from_edits(false, &edits), RawDecode::default());
             }
         }
+    }
+
+    #[test]
+    fn raw_decode_unifies_dcp_white_balance_without_double_applying_shader() {
+        let settings = AppSettings::default();
+        let edits_with_dcp = json!({
+            "processVersion": 26,
+            "dcpProfilePath": "camera.dcp",
+            "temperature": 40,
+            "tint": 15
+        });
+        let decode_dcp = RawDecode::for_cache(true, &edits_with_dcp, &settings);
+        let decode_neutral = RawDecode::for_cache(
+            true,
+            &json!({"processVersion": 26, "dcpProfilePath": "camera.dcp"}),
+            &settings,
+        );
+        assert_ne!(decode_dcp, decode_neutral);
+        assert_ne!(
+            decode_dcp.cache_key("a.DNG"),
+            decode_neutral.cache_key("a.DNG")
+        );
+
+        let mut global =
+            crate::image_processing::get_all_adjustments_from_json(&edits_with_dcp, true, None)
+                .global;
+        assert!(global.temperature > 0.0 && global.tint > 0.0);
+        decode_dcp.adjust_shader_white_balance(&mut global);
+        assert!(global.temperature.abs() < 1e-6);
+        assert!(global.tint.abs() < 1e-6);
+
+        // Built-in RAW (no DCP) must keep white balance in the GPU shader.
+        let edits_builtin = json!({"processVersion": 26, "temperature": 40, "tint": 15});
+        let decode_builtin = RawDecode::for_cache(true, &edits_builtin, &settings);
+        assert_eq!(
+            decode_builtin,
+            RawDecode::for_cache(true, &json!({"processVersion": 26}), &settings)
+        );
+        let mut global_builtin =
+            crate::image_processing::get_all_adjustments_from_json(&edits_builtin, true, None)
+                .global;
+        let expected_temp = global_builtin.temperature;
+        let expected_tint = global_builtin.tint;
+        decode_builtin.adjust_shader_white_balance(&mut global_builtin);
+        assert_eq!(global_builtin.temperature, expected_temp);
+        assert_eq!(global_builtin.tint, expected_tint);
     }
 
     #[test]

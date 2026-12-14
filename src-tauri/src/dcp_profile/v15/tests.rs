@@ -218,3 +218,233 @@ fn v15_invalid_tables_do_not_disable_valid_components() {
     field(&mut bytes, TAG_LOOK_TABLE_DATA)[..2].copy_from_slice(&TAG_LOOK_TABLE_DIMS.to_le_bytes());
     assert!(parse_dcp_bytes(&bytes).is_err());
 }
+
+fn build_synthetic_dng_ifd(little_endian: bool, sig: &[u8]) -> Vec<u8> {
+    let mut buf = Vec::new();
+    let push16 = |b: &mut Vec<u8>, v: u16| {
+        b.extend_from_slice(&if little_endian {
+            v.to_le_bytes()
+        } else {
+            v.to_be_bytes()
+        });
+    };
+    let push32 = |b: &mut Vec<u8>, v: u32| {
+        b.extend_from_slice(&if little_endian {
+            v.to_le_bytes()
+        } else {
+            v.to_be_bytes()
+        });
+    };
+    let push_i32 = |b: &mut Vec<u8>, v: i32| {
+        b.extend_from_slice(&if little_endian {
+            v.to_le_bytes()
+        } else {
+            v.to_be_bytes()
+        });
+    };
+    let mat_bytes = |vals: [i32; 9]| -> Vec<u8> {
+        let mut out = Vec::with_capacity(72);
+        for v in vals {
+            push_i32(&mut out, v);
+            push_i32(&mut out, 10000);
+        }
+        out
+    };
+    let mut ab_bytes = Vec::with_capacity(24);
+    for (num, den) in [(12000_u32, 10000_u32), (10000, 10000), (8500, 10000)] {
+        push32(&mut ab_bytes, num);
+        push32(&mut ab_bytes, den);
+    }
+
+    buf.extend_from_slice(if little_endian { b"II" } else { b"MM" });
+    push16(&mut buf, 42);
+    push32(&mut buf, 8);
+
+    let entries: Vec<(u16, u16, u32, Vec<u8>)> = vec![
+        (
+            crate::dcp_profile::TAG_CAMERA_CALIBRATION_1,
+            10,
+            9,
+            mat_bytes([10400, 200, 0, -100, 10000, 100, 0, -150, 9600]),
+        ),
+        (
+            crate::dcp_profile::TAG_CAMERA_CALIBRATION_2,
+            10,
+            9,
+            mat_bytes([9800, -150, 50, 100, 10000, -100, 0, 200, 10500]),
+        ),
+        (crate::dcp_profile::TAG_ANALOG_BALANCE, 5, 3, ab_bytes),
+        (
+            crate::dcp_profile::TAG_CAMERA_CALIBRATION_SIGNATURE,
+            2,
+            sig.len() as u32,
+            sig.to_vec(),
+        ),
+    ];
+
+    push16(&mut buf, entries.len() as u16);
+    let mut data_offset = 8 + 2 + entries.len() * 12 + 4;
+    let mut payload = Vec::new();
+    for (tag, ftype, count, data) in &entries {
+        push16(&mut buf, *tag);
+        push16(&mut buf, *ftype);
+        push32(&mut buf, *count);
+        if data.len() <= 4 {
+            let mut inline = [0_u8; 4];
+            inline[..data.len()].copy_from_slice(data);
+            buf.extend_from_slice(&inline);
+        } else {
+            push32(&mut buf, data_offset as u32);
+            data_offset += data.len();
+            payload.extend_from_slice(data);
+        }
+    }
+    push32(&mut buf, 0);
+    buf.extend_from_slice(&payload);
+    buf
+}
+
+#[test]
+fn v15_dng_calibration_context_parses_both_endians_and_obeys_signature_rule() {
+    for le in [true, false] {
+        let dng = build_synthetic_dng_ifd(le, b"com.vendor.body1\0");
+        let ctx = crate::dcp_profile::read_dng_calibration_context(&dng);
+        assert_eq!(ctx.camera_calibration_signature, "com.vendor.body1");
+        let ab = ctx.analog_balance.unwrap();
+        close(ab, [1.2, 1.0, 0.85]);
+        assert!((ctx.camera_calibration_1.unwrap()[0] - 1.04).abs() < 1e-5);
+        assert!((ctx.camera_calibration_2.unwrap()[8] - 1.05).abs() < 1e-5);
+    }
+    assert_eq!(
+        crate::dcp_profile::read_dng_calibration_context(b"NOT_TIFF"),
+        CameraCalibrationContext::default()
+    );
+
+    let mut profile = fixture();
+    profile.hue_sat_map_dims = None;
+    profile.forward_matrix_1 = Some([
+        0.7976749, 0.1351917, 0.0313534, 0.2880402, 0.7118741, 0.0000857, 0., 0., 0.82521,
+    ]);
+    let dng = build_synthetic_dng_ifd(true, b"com.vendor.body1\0");
+    let ctx = crate::dcp_profile::read_dng_calibration_context(&dng);
+    let wb = [2.0, 1.0, 1.4];
+    let sample = [0.35, 0.20, 0.12];
+
+    // Signature mismatch must ignore DNG CameraCalibration1/2 (per DNG Spec ch. 6).
+    profile.profile_calibration_signature = "com.other.sig".to_string();
+    let (mismatched, _) = profile
+        .prepare_v15_calibrated(wb, 5200., &ctx, WhiteBalanceShift::default())
+        .unwrap();
+    let out_base = profile.prepare_v15(wb, 5200.).unwrap().calibrate(sample);
+    close(mismatched.calibrate(sample), out_base);
+
+    // Signature match applies per-body CameraCalibration1/2 + AnalogBalance while preserving neutrals.
+    profile.profile_calibration_signature = "com.vendor.body1".to_string();
+    let (matched, _) = profile
+        .prepare_v15_calibrated(wb, 5200., &ctx, WhiteBalanceShift::default())
+        .unwrap();
+    for level in [0., 0.18, 0.5, 1.0] {
+        close(matched.calibrate([level; 3]), [level; 3]);
+    }
+    let out_matched = matched.calibrate(sample);
+    assert!(
+        (out_matched[0] - out_base[0]).abs() > 1e-3 || (out_matched[2] - out_base[2]).abs() > 1e-3,
+        "matched={out_matched:?} vs base={out_base:?}"
+    );
+}
+
+#[test]
+fn v15_analog_balance_affects_color_matrix_and_illuminant_while_preserving_neutral() {
+    let mut profile = fixture();
+    profile.hue_sat_map_dims = None;
+    profile.color_matrix_2 = Some([1.3, 0., 0., 0., 1.25, 0., 0., 0., 0.9]);
+    let wb = [1.8, 1.0, 1.5];
+    let base = profile.prepare_v15(wb, 5000.).unwrap();
+
+    let ctx = CameraCalibrationContext {
+        analog_balance: Some([1.25, 1.0, 0.8]),
+        ..Default::default()
+    };
+    let (with_ab, resolved_wb) = profile
+        .prepare_v15_calibrated(wb, 5000., &ctx, WhiteBalanceShift::default())
+        .unwrap();
+    assert_eq!(resolved_wb, wb);
+    for level in [0., 0.18, 1.0] {
+        close(with_ab.calibrate([level; 3]), [level; 3]);
+    }
+    let sample = [0.4, 0.25, 0.15];
+    let a = with_ab.calibrate(sample);
+    let b = base.calibrate(sample);
+    assert!(
+        (a[0] - b[0]).abs() > 1e-3 || (a[2] - b[2]).abs() > 1e-3,
+        "with_ab={a:?} vs base={b:?}"
+    );
+
+    // Invalid AnalogBalance safely falls back to identity.
+    let bad = CameraCalibrationContext {
+        analog_balance: Some([0.0, 1.0, f32::NAN]),
+        ..Default::default()
+    };
+    let (fallback, _) = profile
+        .prepare_v15_calibrated(wb, 5000., &bad, WhiteBalanceShift::default())
+        .unwrap();
+    close(fallback.calibrate(sample), b);
+}
+
+#[test]
+fn v15_user_white_balance_unifies_with_dcp_illuminant_and_gains() {
+    let mut profile = fixture();
+    profile.hue_sat_map_dims = None;
+    profile.color_matrix_2 = Some([1.3, 0., 0., 0., 1.25, 0., 0., 0., 0.9]);
+    let cm_mid = profile
+        .interpolate_matrix(profile.color_matrix_1, profile.color_matrix_2, 5003.)
+        .unwrap();
+    let neutral = cm_mid * D50;
+    let as_shot_wb = [neutral.y / neutral.x, 1.0, neutral.y / neutral.z];
+    let ctx = CameraCalibrationContext::default();
+
+    // Neutral shift is bit-for-bit identical to as-shot prepare_v15.
+    let (t_zero, wb_zero) = profile
+        .prepare_v15_calibrated(as_shot_wb, 5000., &ctx, WhiteBalanceShift::default())
+        .unwrap();
+    assert_eq!(wb_zero, as_shot_wb);
+    close(
+        t_zero.calibrate([0.3, 0.2, 0.1]),
+        profile
+            .prepare_v15(as_shot_wb, 5000.)
+            .unwrap()
+            .calibrate([0.3, 0.2, 0.1]),
+    );
+
+    // Warming shifts red gain up, blue gain down, and moves solved CCT higher.
+    let (_, wb_warm) = profile
+        .prepare_v15_calibrated(as_shot_wb, 5000., &ctx, WhiteBalanceShift::new(1.0, 0.0))
+        .unwrap();
+    assert!(
+        wb_warm[0] > as_shot_wb[0] && wb_warm[2] < as_shot_wb[2],
+        "{wb_warm:?} vs {as_shot_wb:?}"
+    );
+    let k_shot = profile.shot_temperature(as_shot_wb, 5000.);
+    let k_warm = profile.shot_temperature(wb_warm, 5000.);
+    assert!(k_warm > k_shot + 200., "k_warm={k_warm} vs k_shot={k_shot}");
+
+    // Cooling shifts red gain down, blue gain up, and moves solved CCT lower.
+    let (_, wb_cool) = profile
+        .prepare_v15_calibrated(as_shot_wb, 5000., &ctx, WhiteBalanceShift::new(-1.0, 0.0))
+        .unwrap();
+    assert!(
+        wb_cool[0] < as_shot_wb[0] && wb_cool[2] > as_shot_wb[2],
+        "{wb_cool:?} vs {as_shot_wb:?}"
+    );
+    let k_cool = profile.shot_temperature(wb_cool, 5000.);
+    assert!(k_cool < k_shot - 200., "k_cool={k_cool} vs k_shot={k_shot}");
+
+    // Positive tint shifts toward magenta (both R and B gains rise relative to G).
+    let (_, wb_magenta) = profile
+        .prepare_v15_calibrated(as_shot_wb, 5000., &ctx, WhiteBalanceShift::new(0.0, 0.4))
+        .unwrap();
+    assert!(
+        wb_magenta[0] > as_shot_wb[0] && wb_magenta[2] > as_shot_wb[2],
+        "{wb_magenta:?} vs {as_shot_wb:?}"
+    );
+}

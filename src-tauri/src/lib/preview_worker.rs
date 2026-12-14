@@ -284,7 +284,11 @@ pub(super) fn process_preview_job(
 
     let is_raw = loaded_image.is_raw;
     let tm_override = resolve_tonemapper_override_from_handle(app_handle, is_raw);
-    let final_adjustments = get_all_adjustments_from_json(&adjustments_clone, is_raw, tm_override);
+    let mut final_adjustments =
+        get_all_adjustments_from_json(&adjustments_clone, is_raw, tm_override);
+    loaded_image
+        .decode
+        .adjust_shader_white_balance(&mut final_adjustments.global);
     let lut = lut_processing::resolve_lut_for_adjustments(&state, &adjustments_clone);
 
     // A viewport patch is not representative of the whole image. Keep the

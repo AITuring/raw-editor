@@ -689,6 +689,9 @@ pub async fn estimate_export_sizes(
         let tm_override = resolve_tonemapper_override_from_handle(&app_handle, is_raw);
         let mut all_adjustments =
             get_all_adjustments_from_json(&adjustments_clone, is_raw, tm_override);
+        loaded_image
+            .decode
+            .adjust_shader_white_balance(&mut all_adjustments.global);
         all_adjustments.global.show_clipping = 0;
 
         let lut = resolve_lut_for_adjustments(&state, &adjustments_clone);
@@ -759,6 +762,8 @@ pub async fn estimate_export_sizes(
             }
         };
 
+        let export_decode =
+            crate::image_loader::RawDecode::for_cache(is_raw, &js_adjustments, &settings);
         let original_image = load_base_image_from_bytes_with_exif_persistence(
             file_data,
             &source_path_str,
@@ -766,7 +771,7 @@ pub async fn estimate_export_sizes(
             &settings,
             None,
             true,
-            &crate::image_loader::RawDecode::from_edits(is_raw, &js_adjustments),
+            &export_decode,
         )
         .map_err(|e| e.to_string())?;
 
@@ -837,6 +842,7 @@ pub async fn estimate_export_sizes(
         let tm_override = resolve_tonemapper_override_from_handle(&app_handle, is_raw);
         let mut all_adjustments =
             get_all_adjustments_from_json(&js_adjustments, is_raw, tm_override);
+        export_decode.adjust_shader_white_balance(&mut all_adjustments.global);
         all_adjustments.global.show_clipping = 0;
 
         let lut = resolve_lut_for_adjustments(&state, &js_adjustments);

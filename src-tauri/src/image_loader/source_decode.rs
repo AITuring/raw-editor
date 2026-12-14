@@ -147,13 +147,14 @@ pub(crate) fn load_base_image_from_bytes_with_exif_persistence(
         let sensor_version = decode.version;
         let settings = settings_with_raw_profile(settings, decode.profile.as_deref());
         let dcp_profile = selected_dcp(&settings)?;
+        let wb_shift = decode.white_balance;
         match panic::catch_unwind(|| {
-            crate::raw_processing::develop_for_render(
+            crate::raw_processing::develop_for_render_with_wb(
                 bytes,
                 use_fast_raw_dev,
                 highlight_compression,
                 linear_mode,
-                dcp_profile.as_ref(),
+                dcp_profile.as_ref().map(|p| (p, wb_shift)),
                 cancel_token,
                 sensor_version,
             )

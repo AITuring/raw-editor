@@ -235,8 +235,11 @@ fn prepare_export_render<'a>(
         );
     }
 
+    let settings = crate::app_settings::get_cached_settings(app_handle);
     let tm_override = resolve_tonemapper_override_from_handle(app_handle, is_raw);
     let mut all_adjustments = get_all_adjustments_from_json(js_adjustments, is_raw, tm_override);
+    crate::image_loader::RawDecode::for_cache(is_raw, js_adjustments, &settings)
+        .adjust_shader_white_balance(&mut all_adjustments.global);
     all_adjustments.global.show_clipping = 0;
     all_adjustments.global.point_color_preview_index = -1;
     all_adjustments.global.hdr_visualize_ranges = 0;

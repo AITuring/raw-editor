@@ -74,6 +74,8 @@ impl<'a> CameraTransform<'a> {
         iso: u32,
         profile: Option<&'a crate::dcp_profile::DcpProfile>,
         fallback_kelvin: f32,
+        calibration: &crate::dcp_profile::CameraCalibrationContext,
+        wb_shift: crate::dcp_profile::WhiteBalanceShift,
     ) -> Result<Option<Self>> {
         if version < 5
             || (version < 15 && profile.is_some())
@@ -88,12 +90,12 @@ impl<'a> CameraTransform<'a> {
         }
         if let Some(profile) = profile {
             let wb = wb.map(|v| v / wb[1]);
-            let transform = profile
-                .prepare_v15(wb, fallback_kelvin)
+            let (transform, effective_wb) = profile
+                .prepare_v15_calibrated(wb, fallback_kelvin, calibration, wb_shift)
                 .ok_or_else(|| anyhow!("DCP has no usable RGB calibration matrix"))?;
             return Ok(Some(Self::Profile {
                 version,
-                wb,
+                wb: effective_wb,
                 transform,
             }));
         }

@@ -227,6 +227,26 @@ fn temperature_for_shader(value: f32, version: u32) -> f32 {
     }
 }
 
+pub(crate) fn white_balance_shift_from_edits(
+    js_adjustments: &serde_json::Value,
+) -> crate::dcp_profile::WhiteBalanceShift {
+    let color_visible = js_adjustments
+        .get("sectionVisibility")
+        .and_then(|v| v.get("color"))
+        .and_then(|s| s.as_bool())
+        .unwrap_or(true);
+    if !color_visible {
+        return crate::dcp_profile::WhiteBalanceShift::default();
+    }
+    let version = process_version(js_adjustments);
+    let temp = js_adjustments["temperature"].as_f64().unwrap_or(0.0) as f32;
+    let tint = js_adjustments["tint"].as_f64().unwrap_or(0.0) as f32;
+    crate::dcp_profile::WhiteBalanceShift::new(
+        temperature_for_shader(temp, version),
+        tint / SCALES.tint,
+    )
+}
+
 pub(super) fn get_global_adjustments_from_json(
     js_adjustments: &serde_json::Value,
     is_raw: bool,

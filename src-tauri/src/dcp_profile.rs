@@ -22,8 +22,13 @@ const MAX_HUE_SAT_MAP_ENTRIES: usize = 2_000_000;
 const TAG_UNIQUE_CAMERA_MODEL: u16 = 50708;
 const TAG_COLOR_MATRIX_1: u16 = 50721;
 const TAG_COLOR_MATRIX_2: u16 = 50722;
+const TAG_CAMERA_CALIBRATION_1: u16 = 50723;
+const TAG_CAMERA_CALIBRATION_2: u16 = 50724;
+const TAG_ANALOG_BALANCE: u16 = 50727;
 const TAG_CALIBRATION_ILLUMINANT_1: u16 = 50778;
 const TAG_CALIBRATION_ILLUMINANT_2: u16 = 50779;
+const TAG_CAMERA_CALIBRATION_SIGNATURE: u16 = 50931;
+const TAG_PROFILE_CALIBRATION_SIGNATURE: u16 = 50932;
 const TAG_PROFILE_NAME: u16 = 50936;
 const TAG_HUE_SAT_MAP_DIMS: u16 = 50937;
 const TAG_HUE_SAT_MAP_DATA_1: u16 = 50938;
@@ -68,11 +73,64 @@ pub struct DcpProfileSummary {
     pub illuminant_1_kelvin: Option<f32>,
     pub illuminant_2_kelvin: Option<f32>,
     pub has_forward_matrix: bool,
+    pub has_camera_calibration: bool,
+    pub has_analog_balance: bool,
     pub has_hue_sat_map: bool,
     pub has_look_table: bool,
     pub has_tone_curve: bool,
     pub baseline_exposure_offset: f32,
 }
+
+/// Per-body calibration metadata read from a DNG/TIFF RAW container (IFD0).
+/// Applied alongside a `.dcp` profile according to DNG Specification chapter 6.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CameraCalibrationContext {
+    pub camera_calibration_1: Option<[f32; 9]>,
+    pub camera_calibration_2: Option<[f32; 9]>,
+    pub analog_balance: Option<[f32; 3]>,
+    pub camera_calibration_signature: String,
+}
+
+/// User white-balance adjustment in shader coordinates (`temperature`, `tint`),
+/// unified into the DCP camera-space pipeline when a DCP input profile is active.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WhiteBalanceShift {
+    pub temperature_shader: f32,
+    pub tint_shader: f32,
+}
+
+impl WhiteBalanceShift {
+    pub fn new(temperature_shader: f32, tint_shader: f32) -> Self {
+        let temperature_shader =
+            if temperature_shader.is_finite() && temperature_shader.abs() >= 1.0e-6 {
+                temperature_shader
+            } else {
+                0.0
+            };
+        let tint_shader = if tint_shader.is_finite() && tint_shader.abs() >= 1.0e-6 {
+            tint_shader
+        } else {
+            0.0
+        };
+        Self {
+            temperature_shader,
+            tint_shader,
+        }
+    }
+
+    pub fn is_neutral(self) -> bool {
+        self.temperature_shader == 0.0 && self.tint_shader == 0.0
+    }
+}
+
+impl PartialEq for WhiteBalanceShift {
+    fn eq(&self, other: &Self) -> bool {
+        self.temperature_shader.to_bits() == other.temperature_shader.to_bits()
+            && self.tint_shader.to_bits() == other.tint_shader.to_bits()
+    }
+}
+
+impl Eq for WhiteBalanceShift {}
 
 #[derive(Debug, Clone)]
 pub struct DcpProfile {
@@ -82,6 +140,11 @@ pub struct DcpProfile {
     pub illuminant_2_kelvin: Option<f32>,
     pub color_matrix_1: Option<[f32; 9]>,
     pub color_matrix_2: Option<[f32; 9]>,
+    pub camera_calibration_1: Option<[f32; 9]>,
+    pub camera_calibration_2: Option<[f32; 9]>,
+    pub analog_balance: Option<[f32; 3]>,
+    pub camera_calibration_signature: String,
+    pub profile_calibration_signature: String,
     pub forward_matrix_1: Option<[f32; 9]>,
     pub forward_matrix_2: Option<[f32; 9]>,
     pub hue_sat_map_dims: Option<[usize; 3]>,
@@ -105,6 +168,9 @@ impl DcpProfile {
             illuminant_1_kelvin: self.illuminant_1_kelvin,
             illuminant_2_kelvin: self.illuminant_2_kelvin,
             has_forward_matrix: self.forward_matrix_1.is_some(),
+            has_camera_calibration: self.camera_calibration_1.is_some()
+                || self.camera_calibration_2.is_some(),
+            has_analog_balance: self.analog_balance.is_some(),
             has_hue_sat_map: self.has_hue_sat_v15(),
             has_look_table: self.has_look_table_v15(),
             has_tone_curve: self.tone_curve.len() >= 2,
@@ -379,6 +445,11 @@ pub fn parse_dcp_bytes(bytes: &[u8]) -> Result<DcpProfile, String> {
         illuminant_2_kelvin: None,
         color_matrix_1: None,
         color_matrix_2: None,
+        camera_calibration_1: None,
+        camera_calibration_2: None,
+        analog_balance: None,
+        camera_calibration_signature: String::new(),
+        profile_calibration_signature: String::new(),
         forward_matrix_1: None,
         forward_matrix_2: None,
         hue_sat_map_dims: None,
@@ -448,6 +519,26 @@ pub fn parse_dcp_bytes(bytes: &[u8]) -> Result<DcpProfile, String> {
             }
             TAG_COLOR_MATRIX_2 if field_type == 10 && count_usize == 9 => {
                 profile.color_matrix_2 = read_srational_mat3(data_off, &rdi32);
+            }
+            TAG_CAMERA_CALIBRATION_1 if field_type == 10 && count_usize == 9 => {
+                profile.camera_calibration_1 = read_srational_mat3(data_off, &rdi32);
+            }
+            TAG_CAMERA_CALIBRATION_2 if field_type == 10 && count_usize == 9 => {
+                profile.camera_calibration_2 = read_srational_mat3(data_off, &rdi32);
+            }
+            TAG_ANALOG_BALANCE if (field_type == 5 || field_type == 10) && count_usize == 3 => {
+                profile.analog_balance =
+                    read_positive_rational_vec3(data_off, field_type, &rd32, &rdi32);
+            }
+            TAG_CAMERA_CALIBRATION_SIGNATURE if field_type == 2 => {
+                if let Some(raw) = bytes.get(data_off..data_off.saturating_add(count_usize)) {
+                    profile.camera_calibration_signature = decode_ascii_tag(raw);
+                }
+            }
+            TAG_PROFILE_CALIBRATION_SIGNATURE if field_type == 2 => {
+                if let Some(raw) = bytes.get(data_off..data_off.saturating_add(count_usize)) {
+                    profile.profile_calibration_signature = decode_ascii_tag(raw);
+                }
             }
             TAG_FORWARD_MATRIX_1 if field_type == 10 && count_usize == 9 => {
                 profile.forward_matrix_1 = read_srational_mat3(data_off, &rdi32);
@@ -534,6 +625,103 @@ pub fn parse_dcp_bytes(bytes: &[u8]) -> Result<DcpProfile, String> {
     Ok(profile)
 }
 
+/// Extracts per-body `CameraCalibration1/2`, `AnalogBalance`, and
+/// `CameraCalibrationSignature` from a TIFF/DNG container's IFD0.
+/// Non-TIFF/non-DNG or truncated inputs safely return default (identity).
+pub fn read_dng_calibration_context(bytes: &[u8]) -> CameraCalibrationContext {
+    let mut ctx = CameraCalibrationContext::default();
+    if bytes.len() < 8 {
+        return ctx;
+    }
+    let little_endian = match &bytes[0..2] {
+        b"II" => true,
+        b"MM" => false,
+        _ => return ctx,
+    };
+    let rd16 = |off: usize| -> Option<u16> {
+        let slice: [u8; 2] = bytes.get(off..off + 2)?.try_into().ok()?;
+        Some(if little_endian {
+            u16::from_le_bytes(slice)
+        } else {
+            u16::from_be_bytes(slice)
+        })
+    };
+    let rd32 = |off: usize| -> Option<u32> {
+        let slice: [u8; 4] = bytes.get(off..off + 4)?.try_into().ok()?;
+        Some(if little_endian {
+            u32::from_le_bytes(slice)
+        } else {
+            u32::from_be_bytes(slice)
+        })
+    };
+    let rdi32 = |off: usize| -> Option<i32> { rd32(off).map(|v| v as i32) };
+
+    if rd16(2) != Some(42) {
+        return ctx;
+    }
+    let Some(ifd_offset) = rd32(4).map(|v| v as usize) else {
+        return ctx;
+    };
+    let Some(entry_count) = rd16(ifd_offset).map(|v| v as usize) else {
+        return ctx;
+    };
+    let ifd_end = entry_count.saturating_mul(12).saturating_add(2);
+    if ifd_offset.saturating_add(ifd_end) > bytes.len() {
+        return ctx;
+    }
+
+    for idx in 0..entry_count {
+        let entry_off = ifd_offset + 2 + idx * 12;
+        let (Some(tag), Some(field_type), Some(count)) =
+            (rd16(entry_off), rd16(entry_off + 2), rd32(entry_off + 4))
+        else {
+            break;
+        };
+        if !matches!(
+            tag,
+            TAG_CAMERA_CALIBRATION_1
+                | TAG_CAMERA_CALIBRATION_2
+                | TAG_ANALOG_BALANCE
+                | TAG_CAMERA_CALIBRATION_SIGNATURE
+        ) {
+            continue;
+        }
+        let count_usize = count as usize;
+        let total_bytes = count_usize.saturating_mul(tiff_type_size(field_type));
+        let data_off = if total_bytes <= 4 {
+            entry_off + 8
+        } else {
+            match rd32(entry_off + 8) {
+                Some(off) => off as usize,
+                None => continue,
+            }
+        };
+        if data_off.saturating_add(total_bytes) > bytes.len() {
+            continue;
+        }
+        match tag {
+            TAG_CAMERA_CALIBRATION_1 if field_type == 10 && count_usize == 9 => {
+                ctx.camera_calibration_1 = read_srational_mat3(data_off, &rdi32);
+            }
+            TAG_CAMERA_CALIBRATION_2 if field_type == 10 && count_usize == 9 => {
+                ctx.camera_calibration_2 = read_srational_mat3(data_off, &rdi32);
+            }
+            TAG_ANALOG_BALANCE if (field_type == 5 || field_type == 10) && count_usize == 3 => {
+                ctx.analog_balance =
+                    read_positive_rational_vec3(data_off, field_type, &rd32, &rdi32);
+            }
+            TAG_CAMERA_CALIBRATION_SIGNATURE if field_type == 2 => {
+                if let Some(raw) = bytes.get(data_off..data_off.saturating_add(count_usize)) {
+                    ctx.camera_calibration_signature = decode_ascii_tag(raw);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    ctx
+}
+
 #[tauri::command]
 pub fn inspect_dcp_profile(path: String) -> Result<DcpProfileSummary, String> {
     let profile = load_dcp_file(Path::new(&path))?;
@@ -585,6 +773,37 @@ fn read_srational_mat3(off: usize, rdi32: &dyn Fn(usize) -> Option<i32>) -> Opti
             return None;
         }
         *slot = (num / den) as f32;
+    }
+    Some(out)
+}
+
+fn read_positive_rational_vec3(
+    off: usize,
+    field_type: u16,
+    rd32: &dyn Fn(usize) -> Option<u32>,
+    rdi32: &dyn Fn(usize) -> Option<i32>,
+) -> Option<[f32; 3]> {
+    let mut out = [0.0_f32; 3];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let val = if field_type == 5 {
+            let num = rd32(off + i * 8)? as f64;
+            let den = rd32(off + i * 8 + 4)? as f64;
+            if den.abs() < 1.0e-12 {
+                return None;
+            }
+            (num / den) as f32
+        } else {
+            let num = rdi32(off + i * 8)? as f64;
+            let den = rdi32(off + i * 8 + 4)? as f64;
+            if den.abs() < 1.0e-12 {
+                return None;
+            }
+            (num / den) as f32
+        };
+        if !val.is_finite() || val <= 1.0e-6 {
+            return None;
+        }
+        *slot = val;
     }
     Some(out)
 }

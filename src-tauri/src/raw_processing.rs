@@ -459,6 +459,31 @@ pub(crate) fn develop_for_render(
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
     sensor_version: u32,
 ) -> Result<(DynamicImage, Option<SensorOutput>)> {
+    develop_for_render_with_wb(
+        file_bytes,
+        fast_demosaic,
+        highlight_compression,
+        linear_mode,
+        dcp_profile.map(|p| (p, crate::dcp_profile::WhiteBalanceShift::default())),
+        cancel_token,
+        sensor_version,
+    )
+}
+
+pub(crate) fn develop_for_render_with_wb(
+    file_bytes: &[u8],
+    fast_demosaic: bool,
+    highlight_compression: f32,
+    linear_mode: String,
+    dcp_input: Option<(
+        &crate::dcp_profile::DcpProfile,
+        crate::dcp_profile::WhiteBalanceShift,
+    )>,
+    cancel_token: Option<(Arc<AtomicUsize>, usize)>,
+    sensor_version: u32,
+) -> Result<(DynamicImage, Option<SensorOutput>)> {
+    let dcp_profile = dcp_input.map(|(p, _)| p);
+    let wb_shift = dcp_input.map(|(_, wb)| wb).unwrap_or_default();
     let check_cancel = || -> Result<()> {
         if let Some((tracker, generation)) = &cancel_token
             && tracker.load(Ordering::SeqCst) != *generation
@@ -530,6 +555,9 @@ pub(crate) fn develop_for_render(
 
     // Select a single calibration before overriding the native white
     // levels. Both calibration modes share interpolation and recovery.
+    let calibration = dcp_profile
+        .map(|_| crate::dcp_profile::read_dng_calibration_context(file_bytes))
+        .unwrap_or_default();
     let sensor = if is_linear_format {
         None
     } else {
@@ -539,6 +567,8 @@ pub(crate) fn develop_for_render(
             iso,
             dcp_profile,
             estimated_temp_k,
+            &calibration,
+            wb_shift,
         )?
     };
     let mut sensor_output = sensor
