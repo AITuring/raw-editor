@@ -10,6 +10,8 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicU64, Ordering};
 use tempfile::NamedTempFile;
 
 #[derive(Debug)]
@@ -76,9 +78,86 @@ impl SidecarWrites {
         file.sync_all()
     }
 
+    fn sync_parent_dir(&self, parent: &Path) -> std::io::Result<()> {
+        // Batch mode finishes with a full volume flush covering all directory
+        // entries created under storage_root(). Skip per-file directory barriers.
+        #[cfg(target_os = "macos")]
+        if self.volume.is_some() {
+            return Ok(());
+        }
+        #[cfg(unix)]
+        self.sync(&fs::File::open(parent)?)?;
+        #[cfg(not(unix))]
+        let _ = parent;
+        Ok(())
+    }
+
     pub(crate) fn save(&self, path: &Path, metadata: &ImageMetadata) -> Result<(), String> {
         let _guard = lock_sidecar(path);
         save_sidecar_locked(path, metadata.clone(), WriteKind::Edit, self)
+    }
+
+    /// Single-lock read-modify-write for batch edits: avoids redundant disk
+    /// reads, intermediate schema-migration flushes, and duplicate backup copies.
+    pub(crate) fn update_edit<F>(&self, path: &Path, edit: F) -> Result<ImageMetadata, String>
+    where
+        F: FnOnce(&mut ImageMetadata) -> Result<(), String>,
+    {
+        let _guard = lock_sidecar(path);
+        let had_primary = path.is_file();
+        let mut metadata = if had_primary {
+            if fs::metadata(path)
+                .map_err(|e| e.to_string())?
+                .permissions()
+                .readonly()
+            {
+                return Err(format!("Read-only sidecar: {}", path.display()));
+            }
+            match read_sidecar_document(path) {
+                Ok((current, _)) => current,
+                Err(SidecarReadError::FutureVersion(version)) => {
+                    return Err(format!(
+                        "refusing to overwrite newer sidecar schema version {version}"
+                    ));
+                }
+                Err(primary_error) => read_sidecar_document(&sidecar_backup_path(path))
+                    .map(|(backup, _)| backup)
+                    .map_err(|backup_error| {
+                        format!(
+                            "failed to read sidecar {} ({primary_error}); recovery backup is unavailable ({backup_error})",
+                            path.display()
+                        )
+                    })?,
+            }
+        } else {
+            ImageMetadata::default()
+        };
+
+        edit(&mut metadata)?;
+        validate_metadata(&metadata)?;
+
+        let json = serde_json::to_vec_pretty(&metadata).map_err(|error| error.to_string())?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| "Sidecar path has no parent directory".to_string())?;
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+
+        // Stage and barrier-sync the new primary before rotating .bak so a
+        // write failure leaves both primary and existing .bak untouched.
+        let mut temporary = NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+        temporary.write_all(&json).map_err(|e| e.to_string())?;
+        temporary.flush().map_err(|e| e.to_string())?;
+        self.sync(temporary.as_file()).map_err(|e| e.to_string())?;
+
+        if had_primary {
+            backup_existing_sidecar(path, self)?;
+        }
+
+        temporary
+            .persist(path)
+            .map_err(|error| error.error.to_string())?;
+        self.sync_parent_dir(parent).map_err(|e| e.to_string())?;
+        Ok(metadata)
     }
 
     pub(crate) fn finish(self) -> Result<(), String> {
@@ -87,6 +166,47 @@ impl SidecarWrites {
         }
         Ok(())
     }
+}
+
+fn validate_metadata(metadata: &ImageMetadata) -> Result<(), String> {
+    if metadata.version != SIDECAR_SCHEMA_VERSION {
+        return Err(format!(
+            "cannot save sidecar schema version {}; expected {SIDECAR_SCHEMA_VERSION}",
+            metadata.version
+        ));
+    }
+    if metadata.rating > 5 {
+        return Err(format!(
+            "cannot save sidecar rating {}; expected 0-5",
+            metadata.rating
+        ));
+    }
+    Ok(())
+}
+
+fn backup_existing_sidecar(sidecar_path: &Path, writes: &SidecarWrites) -> Result<(), String> {
+    let backup = sidecar_backup_path(sidecar_path);
+    // Primary sidecars are always replaced via NamedTempFile::persist (new
+    // inode), never mutated in place. Hard-linking the old inode to a unique
+    // temp name and renaming over .bak avoids re-reading, re-writing, and
+    // extra barrier syncs while keeping .bak on an independent inode once the
+    // new primary is persisted.
+    #[cfg(unix)]
+    if let Some(parent) = sidecar_path.parent() {
+        static LINK_SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = LINK_SEQ.fetch_add(1, Ordering::Relaxed);
+        let temp_link = parent.join(format!(".bak-link-{}-{seq}", std::process::id()));
+        if fs::hard_link(sidecar_path, &temp_link).is_ok() {
+            match fs::rename(&temp_link, &backup) {
+                Ok(()) => return Ok(()),
+                Err(_) => {
+                    let _ = fs::remove_file(&temp_link);
+                }
+            }
+        }
+    }
+    let current = fs::read(sidecar_path).map_err(|error| error.to_string())?;
+    atomic_write_bytes(&backup, &current, writes).map_err(|error| error.to_string())
 }
 
 fn atomic_write_bytes(path: &Path, bytes: &[u8], writes: &SidecarWrites) -> std::io::Result<()> {
@@ -101,8 +221,7 @@ fn atomic_write_bytes(path: &Path, bytes: &[u8], writes: &SidecarWrites) -> std:
     writes.sync(temporary.as_file())?;
     temporary.persist(path).map_err(|error| error.error)?;
 
-    #[cfg(unix)]
-    writes.sync(&fs::File::open(parent)?)?;
+    writes.sync_parent_dir(parent)?;
     Ok(())
 }
 
@@ -284,18 +403,7 @@ fn save_sidecar_locked(
     kind: WriteKind,
     writes: &SidecarWrites,
 ) -> Result<(), String> {
-    if metadata.version != SIDECAR_SCHEMA_VERSION {
-        return Err(format!(
-            "cannot save sidecar schema version {}; expected {SIDECAR_SCHEMA_VERSION}",
-            metadata.version
-        ));
-    }
-    if metadata.rating > 5 {
-        return Err(format!(
-            "cannot save sidecar rating {}; expected 0-5",
-            metadata.rating
-        ));
-    }
+    validate_metadata(&metadata)?;
 
     if sidecar_path.is_file() {
         // On Unix, atomic replacement can succeed even when the file itself is read-only.
@@ -333,9 +441,7 @@ fn save_sidecar_locked(
                 // Cache fills must not rotate away the last user edit.
                 let backup = sidecar_backup_path(sidecar_path);
                 if kind != WriteKind::ExifCache || !backup.is_file() {
-                    let current = fs::read(sidecar_path).map_err(|error| error.to_string())?;
-                    atomic_write_bytes(&backup, &current, writes)
-                        .map_err(|error| error.to_string())?;
+                    backup_existing_sidecar(sidecar_path, writes)?;
                 }
             }
             Err(SidecarReadError::FutureVersion(version)) => {

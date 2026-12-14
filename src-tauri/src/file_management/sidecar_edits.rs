@@ -378,43 +378,41 @@ pub async fn apply_adjustments_to_paths(
                 .transpose()
                 .map_err(|error| format!("{path}: {error}"))?;
 
-            let mut existing_metadata = crate::exif_processing::load_sidecar_checked(&sidecar_path)
-                .map_err(|e| format!("{path}: {e}"))?;
+            let existing_metadata = writes
+                .update_edit(&sidecar_path, |metadata| {
+                    let mut new_adjustments = std::mem::take(&mut metadata.adjustments);
+                    crate::image_processing::pin_process_version(&mut new_adjustments);
 
-            let mut new_adjustments = existing_metadata.adjustments;
-            crate::image_processing::pin_process_version(&mut new_adjustments);
+                    let target = crate::image_processing::process_version(&new_adjustments);
+                    let mut patch = adjustments.clone();
+                    let final_version = patch["processVersion"]
+                        .as_u64()
+                        .map_or(target, |n| n as u32);
+                    convert_units(&mut new_adjustments, target, final_version);
+                    if let Some(from) = source_process_version {
+                        convert_units(&mut patch, from, final_version);
+                    }
+                    if let (Some(new_map), Some(pasted_map)) =
+                        (new_adjustments.as_object_mut(), patch.as_object())
+                    {
+                        for (k, v) in pasted_map {
+                            new_map.insert(k.clone(), v.clone());
+                        }
+                    }
 
-            let target = crate::image_processing::process_version(&new_adjustments);
-            let mut patch = adjustments.clone();
-            let final_version = patch["processVersion"]
-                .as_u64()
-                .map_or(target, |n| n as u32);
-            convert_units(&mut new_adjustments, target, final_version);
-            if let Some(from) = source_process_version {
-                convert_units(&mut patch, from, final_version);
-            }
-            if let (Some(new_map), Some(pasted_map)) =
-                (new_adjustments.as_object_mut(), patch.as_object())
-            {
-                for (k, v) in pasted_map {
-                    new_map.insert(k.clone(), v.clone());
-                }
-            }
+                    if let Some([width, height]) = crop_dimensions {
+                        fit_transferred_crop(&mut new_adjustments, width, height)?;
+                    }
 
-            if let Some([width, height]) = crop_dimensions {
-                fit_transferred_crop(&mut new_adjustments, width, height)
-                    .map_err(|error| format!("{path}: {error}"))?;
-            }
+                    resolve_lens_params_in_adjustments(
+                        &mut new_adjustments,
+                        &metadata.exif,
+                        lens_db.as_deref(),
+                    );
 
-            resolve_lens_params_in_adjustments(
-                &mut new_adjustments,
-                &existing_metadata.exif,
-                lens_db.as_deref(),
-            );
-
-            existing_metadata.adjustments = new_adjustments;
-            writes
-                .save(&sidecar_path, &existing_metadata)
+                    metadata.adjustments = new_adjustments;
+                    Ok(())
+                })
                 .map_err(|error| format!("{path}: {error}"))?;
 
             if enable_xmp_sync {
