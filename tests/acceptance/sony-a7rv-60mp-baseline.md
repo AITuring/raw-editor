@@ -91,6 +91,14 @@ Measured on 32 GiB Apple Silicon macOS with the isolated desktop binary (`raw-ed
 | 60MP full-resolution JPEG export (cache hit) | **869 ms** | `9504×6336` with sRGB ICC |
 | Process peak RSS (`ru_maxrss`) | **2.395 GiB** (`2,571,501,568 B`) | Single desktop process across all stages above |
 
+### Preview / 100% ROI / Full-Resolution Export / Cold-Reopen Consistency (`desktop-ux.py --consistency`)
+
+Verified on `DSC00046.ARW` (`9504×6336`) for both **V21** and **V26** with exposure `+0.45`, contrast `+10`, shadows `+15`, temperature `+18`, tint `-6`, auto-resolved lens distortion, and a center radial local mask (`+0.55 EV`, `+12` temperature):
+
+- **Cold reopen parity (process restart)**: Preview (`1920×1280`), 100% ROI (`1901×1268`), and full-resolution TIFF export (`9504×6336`) are **100% byte-identical (SHA-256)** across edit and cold-reopen sessions for both V21 and V26.
+- **100% ROI vs full-resolution export crop**: RGB channel mean difference is **`[0.000, 0.022, 0.038]` / 255** (≤ 0.04 LSB) for both V21 and V26.
+- **Edit preview vs downscaled full-resolution export**: RGB channel mean difference is **`[0.431, 0.357, 0.324]` / 255** (< 0.5 LSB) for both V21 and V26.
+
 ## Remaining α7R V coverage
 
 The following scenarios remain deferred: daylight, tungsten, high ISO, underexposure, saturated
