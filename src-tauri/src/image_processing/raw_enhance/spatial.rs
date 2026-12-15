@@ -665,9 +665,9 @@ fn refine_band(
                                             dir.ridge * (1. - coherence) * (1. - dir.edge);
                                         let short = 0.024 * structure * (mid - inner_band)
                                             + 0.04 * previous.fine;
-                                        let broad = 0.024
+                                        let broad = 0.036
                                             * structure
-                                            * (1. - shadow).powi(3)
+                                            * (1. - 0.5 * dark)
                                             * previous.excess(mid, variance);
                                         change += gain * (crossing * dark * short - broad);
                                     }

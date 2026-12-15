@@ -11,7 +11,6 @@ inline float agreement(float x, float y, float u, float v, float floorPower) {
     return quotient(2*max(x*u+y*v,0.0f), x*x+y*y+u*u+v*v+floorPower);
 }
 inline float fourth(float x) { return sq(sq(x)); }
-inline float pow3(float x) { return x * (x * x); }
 inline float pow7(float x) { float x2 = x * x; return (x * x2) * (x2 * x2); }
 inline float gradientTurn(float x, float y, float u, float v, float variance) {
     float dot = x * u + y * v;
@@ -259,7 +258,7 @@ kernel void detail_pass(Guide g [[buffer(0)]], device packed_float3* out [[buffe
                         float structure=1.0f-noiseWeight;
                         float crossing=ridge*(1.0f-coherence)*(1.0f-step);
                         float shortCorr=0.024f*structure*(mid-inner)+0.04f*prev.fine;
-                        float broadCorr=0.024f*structure*pow3(1.0f-shadow)*contrastExcess(prev.coarse,mid,variance);
+                        float broadCorr=0.036f*structure*(1.0f-0.5f*dark)*contrastExcess(prev.coarse,mid,variance);
                         change+=gain*(crossing*dark*shortCorr-broadCorr);
                     }
                 }

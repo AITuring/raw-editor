@@ -646,6 +646,12 @@ fn v27_half_turn_noisy_remosaic() {
     remosaic_sweep(27, Orientation::HalfTurn);
 }
 
+#[test]
+#[ignore = "requires RAW_EDITOR_ACR_PAIRS"]
+fn v27_three_quarter_turn_noisy_remosaic() {
+    remosaic_sweep(27, Orientation::ThreeQuarterTurn);
+}
+
 fn normal(seed: &mut u32) -> f32 {
     (0..12)
         .map(|_| {
@@ -715,6 +721,7 @@ enum Orientation {
     Original,
     QuarterTurn,
     HalfTurn,
+    ThreeQuarterTurn,
 }
 
 fn remosaic_sweep(trial: u32, orientation: Orientation) {
@@ -739,6 +746,7 @@ fn remosaic_sweep(trial: u32, orientation: Orientation) {
         Orientation::Original => (712381, 180712, [1.9, 1., 1.55], [2500, 6400]),
         Orientation::QuarterTurn => (783711, 801978, [2.15, 1., 1.35], [3200, 8000]),
         Orientation::HalfTurn => (918403, 726541, [2.05, 1., 1.45], [4000, 10000]),
+        Orientation::ThreeQuarterTurn => (317412, 263703, [1.8, 1., 1.65], [5000, 12500]),
     };
     let mut total = 0;
     let mut wins = 0;
@@ -766,6 +774,7 @@ fn remosaic_sweep(trial: u32, orientation: Orientation) {
                 Orientation::Original => image,
                 Orientation::QuarterTurn => image::imageops::rotate90(&image),
                 Orientation::HalfTurn => image::imageops::rotate180(&image),
+                Orientation::ThreeQuarterTurn => image::imageops::rotate270(&image),
             };
             let truth: Vec<_> = image
                 .pixels()
