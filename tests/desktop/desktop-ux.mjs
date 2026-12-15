@@ -11,9 +11,139 @@ async function uploadBlob(name, data) {
 }
 
 export async function testDesktopUx(
-  { paths, exportDir, consistency, wideGamut, phase, processVersion },
+  { paths, exportDir, libraryRoot, consistency, wideGamut, trackA, phase, processVersion },
   { report, sleep },
 ) {
+  if (trackA) {
+    if (phase === 'setup') {
+      const settings = await invoke('load_settings');
+      await invoke('save_settings', {
+        settings: { ...settings, enableXmpSync: true, createXmpIfMissing: true },
+      });
+
+      const listed = await invoke('list_images_recursive', { path: libraryRoot });
+      if (listed.length !== 5) {
+        throw new Error(`Expected 5 images in multi-level library, got ${listed.length}`);
+      }
+      const listedPaths = listed.map((i) => i.path).sort();
+      const exif = await invoke('read_exif_for_paths', { paths: listedPaths });
+      await invoke('update_thumbnail_queue', { paths: listedPaths });
+      await sleep(600);
+
+      // Assign ratings (5, 4, 3, 2, 1) and color labels
+      const ratings = [5, 4, 3, 2, 1];
+      const colors = ['red', 'red', 'blue', 'green', null];
+      for (let i = 0; i < listedPaths.length; i++) {
+        await invoke('set_rating_for_paths', { paths: [listedPaths[i]], rating: ratings[i] });
+        await invoke('set_color_label_for_paths', { paths: [listedPaths[i]], color: colors[i] });
+      }
+
+      // Virtual Copy isolation: edit primary and virtual copy independently
+      const primary = listedPaths.find((p) => p.endsWith('.ARW')) ?? listedPaths[0];
+      const vcPath = await invoke('create_virtual_copy', {
+        sourceVirtualPath: primary,
+        targetAlbumId: null,
+      });
+      const primaryAdj = { processVersion: 26, exposure: 0.4, temperature: 10, contrast: 5 };
+      const vcAdj = { processVersion: 26, exposure: -0.8, temperature: -20, contrast: 30 };
+      await invoke('save_metadata_and_update_thumbnail', { path: primary, adjustments: primaryAdj });
+      await invoke('save_metadata_and_update_thumbnail', { path: vcPath, adjustments: vcAdj });
+      await sleep(400);
+
+      const pMeta = await invoke('load_metadata', { path: primary });
+      const vMeta = await invoke('load_metadata', { path: vcPath });
+      if (pMeta.adjustments.exposure !== 0.4 || vMeta.adjustments.exposure !== -0.8) {
+        throw new Error(`Virtual copy isolation failed: ${JSON.stringify({ pMeta, vMeta })}`);
+      }
+
+      // SQLite WAL catalog: record branched revisions on main & bw-alt
+      const r1 = await invoke('catalog_record_revision', {
+        assetPath: primary,
+        branchName: 'main',
+        label: 'Initial develop',
+        adjustmentsJson: JSON.stringify(primaryAdj),
+      });
+      const r2 = await invoke('catalog_record_revision', {
+        assetPath: primary,
+        branchName: 'bw-alt',
+        label: 'Monochrome look',
+        adjustmentsJson: JSON.stringify({ ...primaryAdj, saturation: -100 }),
+      });
+      const stats = await invoke('catalog_stats');
+      if (String(stats.journalMode).toLowerCase() !== 'wal') {
+        throw new Error(`Expected WAL mode, got ${JSON.stringify(stats)}`);
+      }
+      await report('done', {
+        phase,
+        listedCount: listed.length,
+        exifCount: Object.keys(exif).length,
+        primary,
+        vcPath,
+        revIds: [r1, r2],
+        journalMode: stats.journalMode,
+      });
+      return;
+    }
+
+    // phase === 'verify' (after cold restart of the desktop binary)
+    const listed = await invoke('list_images_recursive', { path: libraryRoot });
+    // 5 originals + 1 virtual copy = 6 entries
+    if (listed.length !== 6) {
+      throw new Error(`Expected 6 entries after restart (5 + 1 VC), got ${listed.length}`);
+    }
+    const fiveStarRed = listed.filter((i) => i.rating >= 4 && i.tags?.includes('color:red'));
+    if (fiveStarRed.length !== 2) {
+      throw new Error(`Rating+color filter mismatch after restart: ${JSON.stringify(listed)}`);
+    }
+    const primaryItem = listed.find((i) => !i.is_virtual_copy && i.is_edited);
+    const vcItem = listed.find((i) => i.is_virtual_copy);
+    if (!primaryItem || !vcItem) {
+      throw new Error('Missing primary or virtual copy after restart');
+    }
+    const pMeta = await invoke('load_metadata', { path: primaryItem.path });
+    const vMeta = await invoke('load_metadata', { path: vcItem.path });
+    if (
+      pMeta.adjustments.exposure !== 0.4 ||
+      pMeta.adjustments.temperature !== 10 ||
+      vMeta.adjustments.exposure !== -0.8 ||
+      vMeta.adjustments.temperature !== -20 ||
+      vMeta.adjustments.contrast !== 30
+    ) {
+      throw new Error(`Sidecar/VC persistence mismatch after restart: ${JSON.stringify({ pMeta, vMeta })}`);
+    }
+    const stats = await invoke('catalog_stats');
+    const mainRevs = await invoke('catalog_list_revisions', {
+      assetPath: primaryItem.path,
+      branchName: 'main',
+      limit: 10,
+    });
+    const bwRevs = await invoke('catalog_list_revisions', {
+      assetPath: primaryItem.path,
+      branchName: 'bw-alt',
+      limit: 10,
+    });
+    const hasMainRev = mainRevs.some((r) => r.label === 'Initial develop');
+    const hasBwRev = bwRevs.some((r) => r.label === 'Monochrome look');
+    if (
+      String(stats.journalMode).toLowerCase() !== 'wal' ||
+      !hasMainRev ||
+      !hasBwRev
+    ) {
+      throw new Error(`Catalog WAL persistence mismatch: ${JSON.stringify({ stats, mainRevs, bwRevs })}`);
+    }
+    await report('done', {
+      phase,
+      listedAfterRestart: listed.length,
+      fiveStarRedCount: fiveStarRed.length,
+      primaryExposure: pMeta.adjustments.exposure,
+      vcExposure: vMeta.adjustments.exposure,
+      catalogJournalMode: stats.journalMode,
+      catalogRevisionCount: stats.revisionCount,
+      mainRevisionCount: mainRevs.length,
+      bwRevisionCount: bwRevs.length,
+    });
+    return;
+  }
   if (wideGamut) {
     const path = paths[0];
     const adj = {

@@ -336,6 +336,63 @@ def run_wide_gamut(root, ui, exe):
     print('WIDE_GAMUT_SUMMARY', json.dumps(results, indent=2), flush=True)
 
 
+def run_track_a(root, ui, exe):
+    from PIL import Image
+    home = root / 'profile'
+    home.mkdir()
+    lib = root / 'library'
+    src_root = Path(os.environ['RAW_EDITOR_FOUR_CAMERA_DIR'])
+    layout = [
+        (lib / 'Sony/A7RV', sorted((src_root / 'Sony_A7RV').glob('*.ARW'))[0]),
+        (lib / 'Sony/A7IV', sorted((src_root / 'Sony_A7IV').glob('*.ARW'))[0]),
+        (lib / 'Nikon/Z7II', sorted((src_root / 'Nikon_Z7II').glob('*.NEF'))[0]),
+        (lib / 'Nikon/Z6', sorted((src_root / 'Nikon_Z6').glob('*.NEF'))[0]),
+    ]
+    for folder, src in layout:
+        folder.mkdir(parents=True, exist_ok=True)
+        subprocess.run(['/bin/cp', '-c', src, folder / src.name], check=True)
+    jpg_dir = lib / 'JPEG'
+    jpg_dir.mkdir(parents=True, exist_ok=True)
+    Image.new('RGB', (640, 480), (120, 140, 160)).save(jpg_dir / 'sample.jpg', quality=92)
+
+    env = dict(os.environ)
+    for key in ('HOME', 'CFFIXED_USER_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
+                'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):
+        env[key] = str(home)
+
+    out = {}
+    for phase in ('setup', 'verify'):
+        case = dict(paths=[], libraryRoot=str(lib), desktopUx=True, trackA=True, phase=phase)
+        events = queue.Queue()
+        handler = support['make_handler'](ui.resolve(), case, events)
+        with ThreadingHTTPServer(('127.0.0.1', support['PORT']), handler) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            with subprocess.Popen([exe], env=env, cwd=support['ROOT'] / 'src-tauri') as app:
+                try:
+                    while app.poll() is None:
+                        data = events.get(timeout=180)
+                        if data['event'] == 'error':
+                            raise RuntimeError(data)
+                        if data['event'] == 'done':
+                            out[phase] = data
+                            break
+                    else:
+                        raise RuntimeError(f'App exited early: {app.returncode}')
+                finally:
+                    if app.poll() is None:
+                        app.terminate()
+                        app.wait(timeout=20)
+
+    # Verify XMP sidecar was written next to primary RAW and catalog.sqlite3 exists
+    xmp_files = list(lib.rglob('*.xmp'))
+    assert len(xmp_files) >= 1, f'Expected XMP sidecar in {lib}'
+    catalog_files = list(home.rglob('catalog.sqlite3'))
+    assert len(catalog_files) == 1, f'Expected catalog.sqlite3 in {home}, got {catalog_files}'
+    out['xmpCount'] = len(xmp_files)
+    out['catalogDbExists'] = True
+    print('TRACK_A_SUMMARY', json.dumps(out, indent=2), flush=True)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ui', type=Path)
@@ -344,11 +401,15 @@ if __name__ == '__main__':
                         help='Verify Preview / 100% ROI / Export / Reopen consistency for V21 and V26')
     parser.add_argument('--wide-gamut', action='store_true',
                         help='Verify sRGB / Display P3 / Rec.2020 ICC embedding and color fidelity across formats')
+    parser.add_argument('--track-a', action='store_true',
+                        help='Verify Track A: multi-level library import, ratings/labels, Virtual Copy, XMP, and SQLite WAL across restart')
     args = parser.parse_args()
     with TemporaryDirectory(prefix='desktop-ux-60mp-') as tmp:
         if args.consistency:
             run_consistency(Path(tmp), args.ui, args.exe.resolve(), [21, 26])
         elif args.wide_gamut:
             run_wide_gamut(Path(tmp), args.ui, args.exe.resolve())
+        elif args.track_a:
+            run_track_a(Path(tmp), args.ui, args.exe.resolve())
         else:
             run(Path(tmp), args.ui, args.exe.resolve())

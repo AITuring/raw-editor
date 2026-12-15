@@ -2,7 +2,7 @@
 
 > 返回通用 RAW 任务清单：`docs/tasks/general-raw-ux.md` · 工程与发布门禁：`docs/tasks/engineering.md` · 总进度：`docs/project-progress.md`
 
-更新日期为 2026-12-14。
+更新日期为 2026-12-16。
 
 目的：将原 `ENG.3` 中打包的通用模块拆解为 **4 条独立可勾选的端到端实机验收轨**，并附 **真实 RAW 画质与交互自测清单（IQ.1–IQ.7 / UX.1–UX.7 / ARCH.1–ARCH.2）**。所有条目仅在留存实机测试记录后勾选 `[x]`。
 
@@ -11,11 +11,11 @@
 ## 1. ENG.3 拆解：4 条独立端到端验收轨
 
 ### 轨 A：图库、资产与持久化（Library & Persistence）
-- [ ] 导入包含 Sony/Nikon/Canon/Fuji RAW + JPEG 的多级文件夹，缩略图正常生成、无卡死
-- [ ] 星级评分（`0`–`5`）、色标（`Shift+0..5`）、搜索与多条件筛选结果准确
-- [ ] 创建虚拟副本（Virtual Copy）并独立修图，不污染主图参数
-- [ ] `sidecar-v1` JSON / XMP 读写及重启应用后恢复完全一致
-- [ ] SQLite WAL 目录（`catalog.sqlite3`）查询、多分支历史记录与异常退出恢复正常
+- [ ] 导入包含 Sony/Nikon/Canon/Fuji RAW + JPEG 的多级文件夹，缩略图正常生成、无卡死（2026-12-16 已通过 `tests/desktop/desktop-ux.py --track-a` 完成 Sony/Nikon 四机型 RAW + JPEG 多级目录递归导入、EXIF 读取与缩略图队列验证，无卡死；Canon/Fuji 样片待补）
+- [x] 星级评分（`0`–`5`）、色标（`Shift+0..5`）、搜索与多条件筛选结果准确（2026-12-16 通过 `tests/desktop/desktop-ux.py --track-a` 实测冷重启后星级+色标多条件筛选，以及 `catalog_db::tests::ten_thousand_photo_wal_catalog_startup_filter_and_recovery` 10k 照片搜索与多条件筛选 < 1 ms）
+- [x] 创建虚拟副本（Virtual Copy）并独立修图，不污染主图参数（2026-12-16 通过 `tests/desktop/desktop-ux.py --track-a` 实测主图 `exposure=0.4 / temp=10` 与虚拟副本 `exposure=-0.8 / temp=-20 / contrast=30` 冷重启后完全隔离）
+- [x] `sidecar-v1` JSON / XMP 读写及重启应用后恢复完全一致（2026-12-16 通过 `tests/desktop/desktop-ux.py --track-a` 实测 5 份 `.xmp` 落盘与 `sidecar-v1` 主图/虚拟副本冷重启一致恢复）
+- [x] SQLite WAL 目录（`catalog.sqlite3`）查询、多分支历史记录与异常退出恢复正常（2026-12-16 通过 `tests/desktop/desktop-ux.py --track-a` 实测真实桌面端 `catalog.sqlite3` WAL 模式及 `main`/`bw-alt` 多分支历史冷重启持久化，配合 `catalog_db::tests::ten_thousand_photo_wal_catalog_startup_filter_and_recovery` 验证未 checkpoint WAL 异常退出恢复）
 
 ### 轨 B：局部蒙版与 AI 工具（Local Masks & AI）
 - [ ] 画笔、线性渐变、径向渐变、亮度/色彩范围蒙版叠加与反选无伪影
