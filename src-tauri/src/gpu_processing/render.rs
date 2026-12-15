@@ -8,7 +8,10 @@ use crate::AppState;
 use crate::GpuImageCache;
 use crate::color_management::srgb_to_linear_channel;
 use crate::image_processing::GpuContext;
+use crate::render_strategy::GPU_TILE_OVERLAP;
+use crate::render_strategy::GPU_TILE_SIZE;
 use crate::render_strategy::GpuProcessorTexturePlan;
+use crate::render_strategy::StreamingExportBufferPlan;
 use crate::render_strategy::should_reclaim_gpu_resources;
 use half::f16;
 use image::DynamicImage;
@@ -352,6 +355,250 @@ fn validate_render_dimensions(width: u32, height: u32, max_dim: u32) -> Result<(
     Ok(())
 }
 
+/// Borrowed subregion adapter allowing inputs larger than `max_texture_dimension_2d`
+/// to upload one halo-padded tile at a time without copying the full frame.
+struct SubRegionGpuInput<'a> {
+    source: &'a dyn GpuInputSource,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+impl GpuInputSource for SubRegionGpuInput<'_> {
+    fn dimensions(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    fn write_rgba_f32_row(&self, y: u32, output: &mut [f32]) -> Result<(), String> {
+        let (full_w, _) = self.source.dimensions();
+        let mut full_row = vec![0.0f32; (full_w as usize) * 4];
+        self.source.write_rgba_f32_row(self.y + y, &mut full_row)?;
+        let start = (self.x as usize) * 4;
+        let len = (self.width as usize) * 4;
+        output[..len].copy_from_slice(&full_row[start..start + len]);
+        Ok(())
+    }
+
+    fn write_rgba_f16_row(&self, y: u32, output: &mut [f16]) -> Result<(), String> {
+        let (full_w, _) = self.source.dimensions();
+        let mut full_row = vec![f16::ZERO; (full_w as usize) * 4];
+        self.source.write_rgba_f16_row(self.y + y, &mut full_row)?;
+        let start = (self.x as usize) * 4;
+        let len = (self.width as usize) * 4;
+        output[..len].copy_from_slice(&full_row[start..start + len]);
+        Ok(())
+    }
+}
+
+/// Streams an input whose width or height exceeds `max_texture_dimension_2d` by
+/// uploading halo-padded subregions into a tile-sized GPU texture and stitching
+/// each output band row-by-row.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn process_oversized_to_streamed_rows(
+    context: &GpuContext,
+    state: &AppState,
+    base_image: &dyn GpuInputSource,
+    mut request: RenderRequest,
+    float_export: bool,
+    caller_id: &str,
+    row_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(u32, u32), String> {
+    let start_time = Instant::now();
+    let (width, height) = base_image.dimensions();
+    if width == 0 || height == 0 {
+        return Err("GPU render dimensions must be non-zero".to_string());
+    }
+    if request.mask_layers.len() > 0 && request.adjustments.mask_count > 0 {
+        return Err(format!(
+            "Local masks are not yet supported for oversized {}x{} inputs exceeding the {}px GPU limit",
+            width, height, context.limits.max_texture_dimension_2d
+        ));
+    }
+
+    let max_dim = context.limits.max_texture_dimension_2d;
+    let overlap = GPU_TILE_OVERLAP.min(max_dim / 4);
+    let max_tile_dim = max_dim
+        .saturating_sub(overlap.saturating_mul(2))
+        .clamp(1, GPU_TILE_SIZE);
+    let pixel_bytes: usize = if float_export { 16 } else { 4 };
+    let input_format = if float_export {
+        wgpu::TextureFormat::Rgba32Float
+    } else {
+        wgpu::TextureFormat::Rgba16Float
+    };
+    let band_plan = StreamingExportBufferPlan::for_pixels(width, height, pixel_bytes);
+    let band_tile_h = band_plan.band_rows.clamp(1, max_tile_dim);
+
+    // Compute global dehaze airlight once over the entire input so adjacent tiles
+    // share identical atmospheric light with zero seams.
+    populate_dehaze_airlight(&mut request.adjustments, base_image);
+
+    let max_padded_w = max_tile_dim
+        .saturating_add(overlap.saturating_mul(2))
+        .min(width)
+        .min(max_dim);
+    let max_padded_h = band_tile_h
+        .saturating_add(overlap.saturating_mul(2))
+        .min(height)
+        .min(max_dim);
+
+    let mut processor_lock = state.gpu_processor.lock().unwrap();
+    let needs_new_processor = match processor_lock.as_ref() {
+        Some(processor) => {
+            (processor.processor.tile_output_texture.format() == wgpu::TextureFormat::Rgba32Float)
+                != float_export
+                || processor
+                    .texture_plan()
+                    .should_rebuild_for(max_padded_w, max_padded_h, false)
+        }
+        None => true,
+    };
+    if needs_new_processor {
+        drop(processor_lock.take());
+        let _ = context.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(std::time::Duration::from_millis(500)),
+        });
+        let requested_plan = GpuProcessorTexturePlan::new(max_padded_w, max_padded_h, false);
+        let new_processor = GpuProcessor::with_precision(
+            context.clone(),
+            max_padded_w,
+            max_padded_h,
+            false,
+            float_export,
+        )?;
+        *processor_lock = Some(crate::GpuProcessorState {
+            processor: new_processor,
+            width: requested_plan.processing_width,
+            height: requested_plan.processing_height,
+            display_width: requested_plan.display_width,
+            display_height: requested_plan.display_height,
+        });
+    }
+    let processor = &processor_lock.as_ref().unwrap().processor;
+
+    let row_bytes = (width as usize)
+        .checked_mul(pixel_bytes)
+        .ok_or_else(|| "Oversized export row exceeds addressable memory".to_string())?;
+    let mut band_buf = vec![
+        0u8;
+        row_bytes.checked_mul(band_tile_h as usize).ok_or_else(|| {
+            "Oversized export band exceeds addressable memory".to_string()
+        })?
+    ];
+
+    log::info!(
+        "[{}] Tiled GPU upload for oversized {}x{} input (limit={}px, tile={}x{}, overlap={}px)",
+        caller_id,
+        width,
+        height,
+        max_dim,
+        max_tile_dim,
+        band_tile_h,
+        overlap
+    );
+
+    let mut tile_y = 0u32;
+    while tile_y < height {
+        let tile_h = (height - tile_y).min(band_tile_h);
+        let src_y = tile_y.saturating_sub(overlap);
+        let src_bottom = tile_y
+            .saturating_add(tile_h)
+            .saturating_add(overlap)
+            .min(height);
+        let src_h = src_bottom - src_y;
+
+        let mut tile_x = 0u32;
+        while tile_x < width {
+            let tile_w = (width - tile_x).min(max_tile_dim);
+            let src_x = tile_x.saturating_sub(overlap);
+            let src_right = tile_x
+                .saturating_add(tile_w)
+                .saturating_add(overlap)
+                .min(width);
+            let src_w = src_right - src_x;
+
+            let sub = SubRegionGpuInput {
+                source: base_image,
+                x: src_x,
+                y: src_y,
+                width: src_w,
+                height: src_h,
+            };
+            let tile_texture = context.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("Oversized Tiled Input Texture"),
+                size: wgpu::Extent3d {
+                    width: src_w,
+                    height: src_h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: input_format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            upload_source_to_texture_bounded(
+                Some(&context.device),
+                &context.queue,
+                &tile_texture,
+                &sub,
+            )?;
+            let tile_view = tile_texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+            let (tile_pixels, out_w, out_h, _, _) = processor.run(
+                &tile_view,
+                src_w,
+                src_h,
+                RenderRequest {
+                    adjustments: request.adjustments,
+                    mask_layers: crate::gpu_processing::MaskLayerProvider::empty(),
+                    lut: request.lut.clone(),
+                    roi: Some(Roi {
+                        x: tile_x - src_x,
+                        y: tile_y - src_y,
+                        width: tile_w,
+                        height: tile_h,
+                    }),
+                },
+                GpuRenderOutput::CpuImage,
+            )?;
+            if (out_w, out_h) != (tile_w, tile_h) {
+                return Err(format!(
+                    "Oversized GPU tile returned {}x{}, expected {}x{}",
+                    out_w, out_h, tile_w, tile_h
+                ));
+            }
+            let tile_row_bytes = (tile_w as usize) * pixel_bytes;
+            let dst_x_bytes = (tile_x as usize) * pixel_bytes;
+            for r in 0..tile_h as usize {
+                let src_off = r * tile_row_bytes;
+                let dst_off = r * row_bytes + dst_x_bytes;
+                band_buf[dst_off..dst_off + tile_row_bytes]
+                    .copy_from_slice(&tile_pixels[src_off..src_off + tile_row_bytes]);
+            }
+            tile_x += tile_w;
+        }
+
+        for r in 0..tile_h as usize {
+            let start = r * row_bytes;
+            row_sink(&band_buf[start..start + row_bytes])?;
+        }
+        tile_y += tile_h;
+    }
+
+    log::info!(
+        "[{}] Oversized {}x{} streamed via tiled GPU upload in {:?}",
+        caller_id,
+        width,
+        height,
+        start_time.elapsed()
+    );
+    Ok((width, height))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn process_and_stream_rgba_rows(
     context: &GpuContext,
@@ -363,6 +610,20 @@ pub fn process_and_stream_rgba_rows(
     release_input: bool,
     row_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(u32, u32), String> {
+    let (width, height) = base_image.dimensions();
+    if width > context.limits.max_texture_dimension_2d
+        || height > context.limits.max_texture_dimension_2d
+    {
+        return process_oversized_to_streamed_rows(
+            context,
+            state.inner(),
+            base_image,
+            request,
+            float_export,
+            caller_id,
+            row_sink,
+        );
+    }
     let stream = prepare_stream(
         context,
         state.inner(),
@@ -564,7 +825,31 @@ pub(super) fn process_and_get_dynamic_image_inner(
     let device = &context.device;
     let queue = &context.queue;
 
-    validate_render_dimensions(width, height, context.limits.max_texture_dimension_2d)?;
+    let max_dim = context.limits.max_texture_dimension_2d;
+    if !output_to_display && request.roi.is_none() && (width > max_dim || height > max_dim) {
+        let total_bytes = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| "Oversized output image exceeds addressable memory".to_string())?;
+        let mut pixels = Vec::with_capacity(total_bytes);
+        process_oversized_to_streamed_rows(
+            context,
+            state.inner(),
+            base_image,
+            request,
+            false,
+            caller_id,
+            &mut |row| {
+                pixels.extend_from_slice(row);
+                Ok(())
+            },
+        )?;
+        let rgba_buffer = ImageBuffer::<Rgba<u8>, Vec<u8>>::from_raw(width, height, pixels)
+            .ok_or_else(|| "Failed to assemble oversized RGBA8 output image".to_string())?;
+        return Ok(Arc::new(DynamicImage::ImageRgba8(rgba_buffer)));
+    }
+
+    validate_render_dimensions(width, height, max_dim)?;
 
     populate_dehaze_airlight(&mut request.adjustments, base_image);
     let prepare = crate::export_timing::Stage::GpuPrepare.enter();

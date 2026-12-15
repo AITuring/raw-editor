@@ -33,6 +33,7 @@ mod dcp_tests;
 mod source_decode;
 
 use source_decode::extract_fast_embedded_preview;
+use source_decode::extract_fast_embedded_preview_jpeg;
 pub(crate) use source_decode::load_base_image_from_bytes_with_exif_persistence;
 pub(crate) use source_decode::raw_profile_choice;
 #[cfg(test)]
@@ -435,14 +436,23 @@ pub async fn load_fast_embedded_preview(
     }
 
     let bytes_result = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
-        let preview = match read_file_mapped(Path::new(&source_path_str)) {
-            Ok(mmap) => extract_fast_embedded_preview(&mmap, &source_path_str),
-            Err(_) => fs::read(&source_path_str)
-                .ok()
-                .and_then(|bytes| extract_fast_embedded_preview(&bytes, &source_path_str)),
+        let mapped = read_file_mapped(Path::new(&source_path_str)).ok();
+        let owned;
+        let raw_bytes: &[u8] = if let Some(ref mmap) = mapped {
+            mmap
+        } else {
+            owned = match fs::read(&source_path_str) {
+                Ok(bytes) => bytes,
+                Err(_) => return Ok(Vec::new()),
+            };
+            &owned
         };
 
-        let Some(img) = preview else {
+        if let Some(jpeg) = extract_fast_embedded_preview_jpeg(raw_bytes, &source_path_str) {
+            return Ok(jpeg);
+        }
+
+        let Some(img) = extract_fast_embedded_preview(raw_bytes, &source_path_str) else {
             return Ok(Vec::new());
         };
 

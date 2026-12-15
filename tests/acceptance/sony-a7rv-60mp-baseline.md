@@ -76,6 +76,21 @@ color-transform, preview and encoder regressions and to anchor local 60 MP timin
 to claim absolute color accuracy, Adobe Camera Raw parity, highlight-rendering parity, noise quality
 across ISO values or universal α7R V detail performance.
 
+## 2026-12-15 60MP Desktop Experience Benchmark (`tests/desktop/desktop-ux.py`)
+
+Measured on 32 GiB Apple Silicon macOS with the isolated desktop binary (`raw-editor-batch-test`) against 4 real Sony α7R V 60MP ARW files (`9504×6336`: `DSC00046.ARW`, `DSC00387.ARW`, `DSC02213.ARW`, `DSC02226.ARW`):
+
+| Operation | Measured Result | Target / Notes |
+| :--- | ---: | :--- |
+| Embedded preview first-display (`load_fast_embedded_preview`) | **P50 2 ms / P95 3 ms** (`1–3 ms`) | ≤ 50 ms (`UX.2`). Improved from `589 ms` P50 / `637 ms` P95 by reading IFD0 orientation directly and passing through screen-sized embedded JPEGs (`32 KiB–1.5 MiB`) without CPU decode/re-encode. |
+| Cold full 60MP RAW load (`load_image`) | **1,656 ms** | Full `9504×6336` decode |
+| Prefetched neighbor switch (`load_image` cache hit) | **2 ms** | ≤ 150 ms (`UX.2`) |
+| Rapid interactive slider (`1280px`, WebView JPEG path) | **P50 17 ms / P95 19 ms** | Backend GPU P50 **7.74 ms** + JPEG encode P50 **9.05 ms** (explains gap vs 16.6 ms native-surface target) |
+| Settled half-resolution edit (`1920px`) | **P50 38 ms / P95 78 ms** | Includes first-frame 1920px processor build |
+| 100% ROI zoom & pan (`9504×6336` native) | **P50 77 ms / P95 187 ms** | 5 pan tiles at 1:1 source resolution |
+| 60MP full-resolution JPEG export (cache hit) | **869 ms** | `9504×6336` with sRGB ICC |
+| Process peak RSS (`ru_maxrss`) | **2.395 GiB** (`2,571,501,568 B`) | Single desktop process across all stages above |
+
 ## Remaining α7R V coverage
 
 The following scenarios remain deferred: daylight, tungsten, high ISO, underexposure, saturated

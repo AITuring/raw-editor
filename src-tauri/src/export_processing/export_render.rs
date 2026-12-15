@@ -496,114 +496,155 @@ pub(super) fn process_and_save_streaming_export(
     let float_export =
         is_dng_output || depth == 16 || target_space != OutputColorSpace::Srgb || sigma > 0.0;
     ensure_export_not_cancelled(cancellation_token)?;
-    let stream = crate::gpu_processing::prepare_stream(
-        context,
-        state.inner(),
-        (prepared.source.gpu_input(), prepared.unique_hash),
-        &mut adjustments,
-        float_export,
-    )?;
-    // Geometry is baked into the uploaded texture. Keep the frame for mask
-    // sampling or separate mask output, and never evict an editor-owned image.
-    let on_demand_masks = if prepared.mask_definitions.is_empty() && !export_settings.export_masks {
-        drop(prepared);
-        if let Cow::Owned(image) = base_image {
-            let bytes = image.as_bytes().len() as u64;
-            *image = DynamicImage::default();
-            #[cfg(target_os = "macos")]
-            reclaim_large_frame(bytes);
-            crate::export_timing::annotate(|p| p.released_input_bytes = bytes);
-        }
-        Vec::new()
-    } else {
-        prepared.prepare_on_demand_mask_layers()
-    };
-    let stream_gpu_rows = |encoder_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
-        let render = |transform_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
-            let mut checked_sink = |row: &[u8]| -> Result<(), String> {
-                ensure_export_not_cancelled(cancellation_token)?;
-                transform_sink(row)
+    let max_dim = context.limits.max_texture_dimension_2d;
+    let is_oversized = source_width > max_dim || source_height > max_dim;
+    type RowStreamRenderer<'r> = Box<
+        dyn FnOnce(&mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(u32, u32), String> + 'r,
+    >;
+    let encode_with_renderer = |render_rows: RowStreamRenderer<'_>,
+                                temporary: &mut tempfile::NamedTempFile|
+     -> Result<(), String> {
+        let stream_gpu_rows = |encoder_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
+            let render = |transform_sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
+                let mut checked_sink = |row: &[u8]| -> Result<(), String> {
+                    ensure_export_not_cancelled(cancellation_token)?;
+                    transform_sink(row)
+                };
+                let rendered_dimensions = render_rows(&mut checked_sink)?;
+                if rendered_dimensions != (source_width, source_height) {
+                    return Err(format!(
+                        "Streamed GPU dimensions {:?} do not match source dimensions {}x{}",
+                        rendered_dimensions, source_width, source_height
+                    ));
+                }
+                Ok(())
             };
-            let rendered_dimensions = stream.run(
-                RenderRequest {
-                    adjustments,
-                    mask_layers: MaskLayerProvider::OnDemandTiled(&on_demand_masks),
-                    lut,
-                    roi: None,
-                },
-                "process_and_save_streaming_export",
-                ticket.is_some(),
-                &mut checked_sink,
-            )?;
-            if rendered_dimensions != (source_width, source_height) {
-                return Err(format!(
-                    "Streamed GPU dimensions {:?} do not match source dimensions {}x{}",
-                    rendered_dimensions, source_width, source_height
-                ));
+            let mut checked_sink = |row: &[u8]| {
+                ensure_export_not_cancelled(cancellation_token)?;
+                encoder_sink(row)
+            };
+            if float_export {
+                super::float_output::transform_float_rows(
+                    (source_width, source_height),
+                    (target_width, target_height),
+                    export_settings.watermark.as_ref(),
+                    sigma,
+                    if is_dng_output {
+                        FloatRowFormat::LinearDng
+                    } else {
+                        FloatRowFormat::EncodedRgba(target_space, depth)
+                    },
+                    &mut checked_sink,
+                    render,
+                )
+            } else {
+                transform_streaming_rgba_rows(
+                    source_width,
+                    source_height,
+                    target_width,
+                    target_height,
+                    export_settings.watermark.as_ref(),
+                    &mut checked_sink,
+                    render,
+                )
             }
-            Ok(())
         };
-        let mut checked_sink = |row: &[u8]| {
-            ensure_export_not_cancelled(cancellation_token)?;
-            encoder_sink(row)
-        };
-        if float_export {
-            super::float_output::transform_float_rows(
-                (source_width, source_height),
-                (target_width, target_height),
-                export_settings.watermark.as_ref(),
-                sigma,
-                if is_dng_output {
-                    FloatRowFormat::LinearDng
-                } else {
-                    FloatRowFormat::EncodedRgba(target_space, depth)
-                },
-                &mut checked_sink,
-                render,
-            )
-        } else {
-            transform_streaming_rgba_rows(
-                source_width,
-                source_height,
+        if is_dng_output {
+            super::dng_writer::encode_streaming_linear_dng(
+                temporary.as_file_mut(),
                 target_width,
                 target_height,
-                export_settings.watermark.as_ref(),
-                &mut checked_sink,
-                render,
+                stream_gpu_rows,
+            )
+        } else if is_webp_output {
+            encode_streaming_webp(
+                temporary.as_file_mut(),
+                output_path,
+                target_width,
+                target_height,
+                export_settings.jpeg_quality,
+                icc_profile,
+                output_may_have_alpha,
+                cancellation_token,
+                stream_gpu_rows,
+            )
+        } else {
+            encode_streaming_rgba_rows(
+                temporary.as_file_mut(),
+                target_width,
+                target_height,
+                output_format,
+                export_settings.jpeg_quality,
+                export_settings.bit_depth,
+                output_may_have_alpha,
+                icc_profile,
+                streaming_metadata,
+                stream_gpu_rows,
             )
         }
     };
-    if is_dng_output {
-        super::dng_writer::encode_streaming_linear_dng(
-            temporary.as_file_mut(),
-            target_width,
-            target_height,
-            stream_gpu_rows,
-        )?;
-    } else if is_webp_output {
-        encode_streaming_webp(
-            temporary.as_file_mut(),
-            output_path,
-            target_width,
-            target_height,
-            export_settings.jpeg_quality,
-            icc_profile,
-            output_may_have_alpha,
-            cancellation_token,
-            stream_gpu_rows,
+
+    if is_oversized {
+        let on_demand_masks = prepared.prepare_on_demand_mask_layers();
+        let source = prepared.source.gpu_input();
+        encode_with_renderer(
+            Box::new(move |checked_sink| {
+                crate::gpu_processing::process_oversized_to_streamed_rows(
+                    context,
+                    state.inner(),
+                    source,
+                    RenderRequest {
+                        adjustments,
+                        mask_layers: MaskLayerProvider::OnDemandTiled(&on_demand_masks),
+                        lut,
+                        roi: None,
+                    },
+                    float_export,
+                    "process_and_save_streaming_export",
+                    checked_sink,
+                )
+            }),
+            &mut temporary,
         )?;
     } else {
-        encode_streaming_rgba_rows(
-            temporary.as_file_mut(),
-            target_width,
-            target_height,
-            output_format,
-            export_settings.jpeg_quality,
-            export_settings.bit_depth,
-            output_may_have_alpha,
-            icc_profile,
-            streaming_metadata,
-            stream_gpu_rows,
+        let stream = crate::gpu_processing::prepare_stream(
+            context,
+            state.inner(),
+            (prepared.source.gpu_input(), prepared.unique_hash),
+            &mut adjustments,
+            float_export,
+        )?;
+        // Geometry is baked into the uploaded texture. Keep the frame for mask
+        // sampling or separate mask output, and never evict an editor-owned image.
+        let on_demand_masks =
+            if prepared.mask_definitions.is_empty() && !export_settings.export_masks {
+                drop(prepared);
+                if let Cow::Owned(image) = base_image {
+                    let bytes = image.as_bytes().len() as u64;
+                    *image = DynamicImage::default();
+                    #[cfg(target_os = "macos")]
+                    reclaim_large_frame(bytes);
+                    crate::export_timing::annotate(|p| p.released_input_bytes = bytes);
+                }
+                Vec::new()
+            } else {
+                prepared.prepare_on_demand_mask_layers()
+            };
+        encode_with_renderer(
+            Box::new(move |checked_sink| {
+                stream.run(
+                    RenderRequest {
+                        adjustments,
+                        mask_layers: MaskLayerProvider::OnDemandTiled(&on_demand_masks),
+                        lut,
+                        roi: None,
+                    },
+                    "process_and_save_streaming_export",
+                    ticket.is_some(),
+                    checked_sink,
+                )
+            }),
+            &mut temporary,
         )?;
     }
     temporary

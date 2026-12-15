@@ -140,30 +140,72 @@ fn export_in_space(
 
 #[test]
 #[ignore = "requires a desktop GPU and Tauri event loop"]
-fn oversized_exports_fail_without_replacing_existing_files() {
+fn oversized_exports_process_via_tiled_upload_and_guard_format_limits() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();
     let input = home.join("oversized.png");
-    // A narrow strip exceeds today's per-axis texture limits without a large allocation.
+    // 65,537x8 exceeds per-axis GPU texture limits (e.g., 32,768 on Metal) and JPEG's 65,535 limit.
     RgbImage::from_pixel(65_537, 8, Rgb([70, 90, 110]))
         .save(&input)
         .unwrap();
     let original = fs::read(&input).unwrap();
-    // TIFF and DNG stream rows, while JPEG XL uses full-image readback.
-    for format in ["dng", "tiff", "jxl"] {
-        let output = home.join(format!("previous.{format}"));
-        fs::write(&output, b"preserve previous export").unwrap();
-        let result = desktop_export(home, &input, &output, json!({"exposure": 1.0}));
-        assert_eq!(result.status.code(), Some(1), "{result:?}");
-        let stdout = String::from_utf8_lossy(&result.stdout);
-        let stderr = String::from_utf8_lossy(&result.stderr);
+
+    // Streaming (TIFF/DNG) and full-image (JXL) paths must process oversized inputs via tiled GPU upload.
+    let tiff_base = home.join("base.tiff");
+    let tiff_bright = home.join("bright.tiff");
+    let res0 = desktop_export(home, &input, &tiff_base, json!({"exposure": 0.0}));
+    assert!(res0.status.success(), "{res0:?}");
+    let res1 = desktop_export(home, &input, &tiff_bright, json!({"exposure": 1.0}));
+    assert!(res1.status.success(), "{res1:?}");
+
+    let img0 = image::open(&tiff_base).unwrap().into_rgb16();
+    let img1 = image::open(&tiff_bright).unwrap().into_rgb16();
+    assert_eq!(img0.dimensions(), (65_537, 8));
+    assert_eq!(img1.dimensions(), (65_537, 8));
+    for x in [16u32, 32_768, 65_520] {
+        let p0 = img0.get_pixel(x, 4).0;
+        let p1 = img1.get_pixel(x, 4).0;
         assert!(
-            stdout.contains("GPU limit") || stderr.contains("GPU limit"),
-            "{result:?}"
+            p1[0] > p0[0] && p1[1] > p0[1] && p1[2] > p0[2],
+            "exposure +1 must brighten oversized pixel at x={x}: {p0:?} -> {p1:?}"
         );
-        assert_eq!(fs::read(output).unwrap(), b"preserve previous export");
-        assert_eq!(fs::read(&input).unwrap(), original);
     }
+    // Uniform input must stay seam-free across tile boundaries.
+    assert_eq!(img1.get_pixel(16, 4).0, img1.get_pixel(32_768, 4).0);
+    assert_eq!(img1.get_pixel(16, 4).0, img1.get_pixel(65_520, 4).0);
+
+    let dng0 = home.join("base.dng");
+    let dng1 = home.join("bright.dng");
+    assert!(
+        desktop_export(home, &input, &dng0, json!({"exposure": 0.0}))
+            .status
+            .success()
+    );
+    assert!(
+        desktop_export(home, &input, &dng1, json!({"exposure": 1.0}))
+            .status
+            .success()
+    );
+    assert_ne!(fs::read(&dng0).unwrap(), fs::read(&dng1).unwrap());
+
+    let jxl1 = home.join("bright.jxl");
+    assert!(
+        desktop_export(home, &input, &jxl1, json!({"exposure": 1.0}))
+            .status
+            .success()
+    );
+    assert!(fs::metadata(&jxl1).unwrap().len() > 0);
+
+    // JPEG's 16-bit header cannot encode 65,537px; it must still fail cleanly without clobbering.
+    let existing_jpg = home.join("previous.jpg");
+    fs::write(&existing_jpg, b"preserve previous export").unwrap();
+    let jpg_res = desktop_export(home, &input, &existing_jpg, json!({"exposure": 1.0}));
+    assert_eq!(jpg_res.status.code(), Some(1), "{jpg_res:?}");
+    assert_eq!(
+        fs::read(&existing_jpg).unwrap(),
+        b"preserve previous export"
+    );
+    assert_eq!(fs::read(&input).unwrap(), original);
 }
 
 #[test]

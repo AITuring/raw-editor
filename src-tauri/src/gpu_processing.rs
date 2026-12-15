@@ -126,6 +126,7 @@ pub use processor::GpuProcessor;
 
 mod render;
 pub(crate) use render::prepare_stream;
+pub(crate) use render::process_oversized_to_streamed_rows;
 
 pub use render::{
     process_and_get_dynamic_image, process_and_get_dynamic_image_with_analytics,

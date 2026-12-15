@@ -29,6 +29,10 @@ async function test() {
   await report('boot', { phase, origin: location.origin });
   await waitFor(() => useSettingsStore.getState().appSettings);
   await sleep(700);
+  if (fixture.desktopUx) {
+    const { testDesktopUx } = await import('./desktop-ux.mjs');
+    return testDesktopUx(fixture, { report, waitFor, sleep });
+  }
   if (fixture.fullSize) {
     const { testFullSize } = await import('./full-size.mjs');
     return testFullSize(fixture, { report, waitFor, sleep });

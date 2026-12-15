@@ -244,7 +244,7 @@ pub(super) fn classify_raw_develop_error(path: &str, err: anyhow::Error) -> anyh
     err
 }
 
-pub(super) fn largest_tiff_jpeg_preview(buf: &[u8]) -> Option<DynamicImage> {
+fn tiff_jpeg_preview_candidates(buf: &[u8]) -> Option<(Vec<(u64, u64)>, u16)> {
     let le = match buf.get(..4)? {
         [0x49, 0x49, 0x2A, 0x00] => true,
         [0x4D, 0x4D, 0x00, 0x2A] => false,
@@ -267,8 +267,10 @@ pub(super) fn largest_tiff_jpeg_preview(buf: &[u8]) -> Option<DynamicImage> {
         } as u64)
     };
 
+    let ifd0 = rd32(4)?;
+    let mut orientation: u16 = 1;
     let mut candidates: Vec<(u64, u64)> = Vec::new();
-    let mut queue: Vec<u64> = vec![rd32(4)?];
+    let mut queue: Vec<u64> = vec![ifd0];
     let mut seen = HashMap::new();
 
     while let Some(ifd) = queue.pop() {
@@ -290,6 +292,11 @@ pub(super) fn largest_tiff_jpeg_preview(buf: &[u8]) -> Option<DynamicImage> {
             };
             match tag {
                 259 => compression = val,
+                274 if ifd == ifd0 => {
+                    if let Some(orient) = rd16(e + 8) {
+                        orientation = orient as u16;
+                    }
+                }
                 273 if count == 1 => strip = Some((val, strip.map_or(0, |s| s.1))),
                 279 if count == 1 => strip = strip.map(|s| (s.0, val)).or(Some((0, val))),
                 513 => old_jpeg = Some((val, old_jpeg.map_or(0, |s| s.1))),
@@ -325,16 +332,34 @@ pub(super) fn largest_tiff_jpeg_preview(buf: &[u8]) -> Option<DynamicImage> {
     }
 
     candidates.sort_by_key(|&(_, len)| std::cmp::Reverse(len));
+    Some((candidates, orientation))
+}
 
-    for (off, len) in candidates {
-        if let Some(bytes) = buf.get(off as usize..(off + len) as usize)
-            && let Ok(img) = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
-        {
-            return Some(img);
+fn select_tiff_jpeg_slice(buf: &[u8], prefer_screen_sized: bool) -> Option<(&[u8], u16)> {
+    const MIN_PREVIEW_BYTES: u64 = 32 * 1024;
+    const MAX_SCREEN_PREVIEW_BYTES: u64 = 1536 * 1024;
+    let (candidates, orientation) = tiff_jpeg_preview_candidates(buf)?;
+    let valid = |&(off, len): &(u64, u64)| -> Option<&[u8]> {
+        if len < 4 {
+            return None;
         }
+        let bytes = buf.get(off as usize..(off + len) as usize)?;
+        bytes.starts_with(&[0xFF, 0xD8]).then_some(bytes)
+    };
+    if prefer_screen_sized
+        && let Some(slice) = candidates
+            .iter()
+            .filter(|&&(_, len)| (MIN_PREVIEW_BYTES..=MAX_SCREEN_PREVIEW_BYTES).contains(&len))
+            .find_map(valid)
+    {
+        return Some((slice, orientation));
     }
+    candidates.iter().find_map(valid).map(|s| (s, orientation))
+}
 
-    None
+pub(super) fn largest_tiff_jpeg_preview(buf: &[u8]) -> Option<DynamicImage> {
+    let (bytes, _) = select_tiff_jpeg_slice(buf, false)?;
+    image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).ok()
 }
 
 pub(super) fn embedded_preview_fallback(bytes: &[u8], path: &str) -> Option<DynamicImage> {
@@ -362,12 +387,40 @@ pub(super) fn embedded_preview_fallback(bytes: &[u8], path: &str) -> Option<Dyna
     })
 }
 
+/// Zero-decode fast path for instant RAW switching (`UX.2`): when the RAW
+/// embeds a TIFF JPEG preview that needs no orientation transform and fits
+/// within a bounded transfer size, return its raw JPEG bytes directly without
+/// decoding, resizing, or re-encoding on the CPU.
+pub(super) fn extract_fast_embedded_preview_jpeg(
+    bytes: &[u8],
+    path_for_ext_check: &str,
+) -> Option<Vec<u8>> {
+    const MAX_PASSTHROUGH_BYTES: usize = 4 * 1024 * 1024;
+    if !is_raw_file(path_for_ext_check) {
+        return None;
+    }
+    let (slice, orientation) = select_tiff_jpeg_slice(bytes, true)?;
+    if slice.len() > MAX_PASSTHROUGH_BYTES || orientation > 1 {
+        return None;
+    }
+    Some(slice.to_vec())
+}
+
 pub(super) fn extract_fast_embedded_preview(
     bytes: &[u8],
     path_for_ext_check: &str,
 ) -> Option<DynamicImage> {
     if !is_raw_file(path_for_ext_check) {
         return None;
+    }
+    if let Some((slice, orientation)) = select_tiff_jpeg_slice(bytes, true)
+        && let Ok(img) = image::load_from_memory_with_format(slice, image::ImageFormat::Jpeg)
+    {
+        return Some(if orientation > 1 {
+            apply_orientation(img, Orientation::from_u16(orientation))
+        } else {
+            img
+        });
     }
     safe_embedded_preview_fallback(bytes, path_for_ext_check)
 }
