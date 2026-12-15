@@ -195,7 +195,7 @@ pub fn save_metadata_and_update_thumbnail(
     let loaded_image_lock = state.original_image.lock().unwrap();
     let preloaded_image_option = if let Some(loaded_image) = loaded_image_lock.as_ref() {
         if loaded_image.path == path {
-            Some(loaded_image.image.clone())
+            Some((loaded_image.image.clone(), loaded_image.decode.clone()))
         } else {
             None
         }
@@ -232,7 +232,9 @@ pub fn save_metadata_and_update_thumbnail(
             &path_clone,
             &thumb_cache_dir,
             gpu_context.as_ref(),
-            preloaded_image_option.as_deref(),
+            preloaded_image_option
+                .as_ref()
+                .map(|(image, decode)| (image.as_ref(), Some(decode))),
             true,
             &app_handle_clone,
             &settings,
@@ -579,7 +581,13 @@ fn analyze_and_commit(
     sidecar: &Path,
     settings: &crate::app_settings::AppSettings,
     batch_id: Option<uuid::Uuid>,
-) -> Result<(Option<DynamicImage>, ImageMetadata), String> {
+) -> Result<
+    (
+        Option<(DynamicImage, image_loader::RawDecode)>,
+        ImageMetadata,
+    ),
+    String,
+> {
     let current = crate::exif_processing::load_sidecar_checked(sidecar)?;
     // Bind a receipt to the individual file, including virtual copies. A copied
     // sidecar cannot accidentally suppress work on a different target.
@@ -597,7 +605,7 @@ fn analyze_and_commit(
     }
     let expected = current.adjustments;
     let raw = is_raw_file(source);
-    let decode = image_loader::RawDecode::from_edits(raw, &expected);
+    let decode = image_loader::RawDecode::for_cache(raw, &expected, settings);
     let data = fs::read(source).map_err(|e| e.to_string())?;
     // Use the same decoded source as the editor, including the saved profile and
     // version. Don't create an EXIF sidecar for a failed or cancelled analysis.
@@ -619,7 +627,7 @@ fn analyze_and_commit(
     );
     let metadata =
         crate::exif_processing::commit_auto_tone(sidecar, &expected, tone, receipt.as_deref())?;
-    Ok((Some(image), metadata))
+    Ok((Some((image, decode)), metadata))
 }
 
 #[derive(serde::Serialize, Default)]
@@ -655,7 +663,7 @@ pub async fn apply_auto_adjustments_to_paths(
                 // A lost acknowledgement must not trigger any secondary writes.
                 // A missing thumbnail is rebuilt on demand by the normal library queue.
                 Ok((None, _)) => result.saved.push(path),
-                Ok((Some(image), metadata)) => {
+                Ok((Some((image, decode)), metadata)) => {
                     if settings.enable_xmp_sync.unwrap_or(false) {
                         sync_metadata_to_xmp(
                             &source,
@@ -670,7 +678,7 @@ pub async fn apply_auto_adjustments_to_paths(
                                     &path,
                                     dir,
                                     gpu.as_ref(),
-                                    Some(&image),
+                                    Some((&image, Some(&decode))),
                                     true,
                                     &app_handle,
                                     &settings,

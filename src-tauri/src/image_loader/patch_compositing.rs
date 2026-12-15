@@ -84,7 +84,7 @@ pub(super) fn load_and_composite_with_exif_persistence(
         settings,
         cancel_token,
         persist_exif,
-        &RawDecode::from_edits(is_raw_file(path), adjustments),
+        &RawDecode::for_cache(is_raw_file(path), adjustments, settings),
     )?;
     match composite_patches_on_image_cow(&base_image, adjustments)? {
         Cow::Borrowed(_) => Ok(base_image),

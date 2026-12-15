@@ -19,7 +19,7 @@ use tauri::Manager;
 
 use super::{
     encode_thumbnail, enqueue_metadata, generate_thumbnail_data, is_cloud_placeholder,
-    parse_virtual_path,
+    parse_virtual_path, thumbnail_render::generate_thumbnail_data_with_decode,
 };
 
 pub(super) fn resolve_thumbnail_cache_dir(
@@ -68,7 +68,7 @@ pub(super) fn generate_single_thumbnail_and_cache(
     path_str: &str,
     thumb_cache_dir: &Path,
     gpu_context: Option<&GpuContext>,
-    preloaded_image: Option<&DynamicImage>,
+    preloaded_image: Option<(&DynamicImage, Option<&crate::image_loader::RawDecode>)>,
     force_regenerate: bool,
     app_handle: &AppHandle,
     settings: &AppSettings,
@@ -112,7 +112,7 @@ pub(super) fn generate_single_thumbnail_and_cache(
     let target_width = settings.thumbnail_resolution.unwrap_or(720);
 
     if let Ok(thumb_image) =
-        generate_thumbnail_data(path_str, gpu_context, preloaded_image, app_handle)
+        generate_thumbnail_data_with_decode(path_str, gpu_context, preloaded_image, app_handle)
         && let Ok(thumb_data) = encode_thumbnail(&thumb_image, target_width)
     {
         let _ = fs::write(&cache_path, &thumb_data);

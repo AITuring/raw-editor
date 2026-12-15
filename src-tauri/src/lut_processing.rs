@@ -792,7 +792,10 @@ pub fn generate_lut_previews(
         "lutIntensity": 100,
         "sectionVisibility": { "effects": true }
     });
-    let adjustments = get_all_adjustments_from_json(&lut_json, is_raw, tm_override);
+    let mut adjustments = get_all_adjustments_from_json(&lut_json, is_raw, tm_override);
+    loaded_image
+        .decode
+        .adjust_shader_white_balance(&mut adjustments.global);
     let transform_hash = calculate_transform_hash(&base_json);
 
     let previews = lut_paths

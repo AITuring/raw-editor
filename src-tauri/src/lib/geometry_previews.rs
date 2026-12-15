@@ -155,8 +155,11 @@ pub(super) async fn generate_uncropped_preview(
             .collect();
 
         let tm_override = resolve_tonemapper_override_from_handle(&app_handle, is_raw);
-        let uncropped_adjustments =
+        let mut uncropped_adjustments =
             get_all_adjustments_from_json(&adjustments_clone, is_raw, tm_override);
+        loaded_image
+            .decode
+            .adjust_shader_white_balance(&mut uncropped_adjustments.global);
         let lut = lut_processing::resolve_lut_for_adjustments(&state, &adjustments_clone);
 
         let processed_image = process_and_get_dynamic_image(
@@ -472,8 +475,11 @@ pub(super) async fn generate_original_transformed_preview(
             Cow::Borrowed(source.as_ref())
         };
         let tm_override = resolve_tonemapper_override_from_handle(&app_handle, loaded_image.is_raw);
-        let adjustments =
+        let mut adjustments =
             get_all_adjustments_from_json(&geometry, loaded_image.is_raw, tm_override);
+        loaded_image
+            .decode
+            .adjust_shader_white_balance(&mut adjustments.global);
         let image = process_and_get_dynamic_image(
             &context,
             &state,
@@ -529,10 +535,10 @@ pub(super) async fn preview_geometry_transform(
         } else {
             let context = get_or_init_gpu_context(&state, &app_handle)?;
 
-            let original_image = {
+            let (original_image, loaded_decode) = {
                 let guard = state.original_image.lock().unwrap();
                 let loaded = guard.as_ref().ok_or("No image loaded")?;
-                loaded.image.clone()
+                (loaded.image.clone(), loaded.decode.clone())
             };
 
             let settings = load_settings(app_handle.clone()).unwrap_or_default();
@@ -578,8 +584,9 @@ pub(super) async fn preview_geometry_transform(
             }
 
             let tm_override = resolve_tonemapper_override_from_handle(&app_handle, is_raw);
-            let all_adjustments =
+            let mut all_adjustments =
                 get_all_adjustments_from_json(&temp_adjustments, is_raw, tm_override);
+            loaded_decode.adjust_shader_white_balance(&mut all_adjustments.global);
             let lut = lut_processing::resolve_lut_for_adjustments(&state, &temp_adjustments);
             let processed_base = process_and_get_dynamic_image(
                 &context,

@@ -56,6 +56,7 @@ fn build_single_mask_adjustments(all: &AllAdjustments, mask_index: usize) -> All
 pub(super) fn export_masks_for_image(
     base_image: &DynamicImage,
     js_adjustments: &Value,
+    decode: &crate::image_loader::RawDecode,
     export_settings: &ExportSettings,
     output_path_obj: &std::path::Path,
     source_path_str: &str,
@@ -101,7 +102,9 @@ pub(super) fn export_masks_for_image(
 
     if !mask_bitmaps.is_empty() {
         let tm_override = resolve_tonemapper_override_from_handle(app_handle, is_raw);
-        let all_adjustments = get_all_adjustments_from_json(js_adjustments, is_raw, tm_override);
+        let mut all_adjustments =
+            get_all_adjustments_from_json(js_adjustments, is_raw, tm_override);
+        decode.adjust_shader_white_balance(&mut all_adjustments.global);
         let lut = resolve_lut_for_adjustments(state, js_adjustments);
         let unique_hash = calculate_full_job_hash(source_path_str, js_adjustments);
         let output_dir = output_path_obj.parent().unwrap_or(output_path_obj);

@@ -137,6 +137,7 @@ fn prepare_export_render<'a>(
     path: &str,
     base_image: &'a DynamicImage,
     js_adjustments: &Value,
+    decode: &crate::image_loader::RawDecode,
     state: &tauri::State<AppState>,
     is_raw: bool,
     debug_tag: &str,
@@ -235,11 +236,9 @@ fn prepare_export_render<'a>(
         );
     }
 
-    let settings = crate::app_settings::get_cached_settings(app_handle);
     let tm_override = resolve_tonemapper_override_from_handle(app_handle, is_raw);
     let mut all_adjustments = get_all_adjustments_from_json(js_adjustments, is_raw, tm_override);
-    crate::image_loader::RawDecode::for_cache(is_raw, js_adjustments, &settings)
-        .adjust_shader_white_balance(&mut all_adjustments.global);
+    decode.adjust_shader_white_balance(&mut all_adjustments.global);
     all_adjustments.global.show_clipping = 0;
     all_adjustments.global.point_color_preview_index = -1;
     all_adjustments.global.hdr_visualize_ranges = 0;
@@ -414,6 +413,7 @@ pub(super) fn process_and_save_streaming_export(
     path: &str,
     base_image: &mut Cow<'_, DynamicImage>,
     js_adjustments: &Value,
+    decode: &crate::image_loader::RawDecode,
     output_path: &Path,
     output_format: &str,
     export_settings: &ExportSettings,
@@ -430,6 +430,7 @@ pub(super) fn process_and_save_streaming_export(
         path,
         base_image,
         js_adjustments,
+        decode,
         state,
         is_raw,
         "process_and_save_streaming_export",
@@ -648,6 +649,7 @@ pub(super) fn process_image_for_export(
     path: &str,
     base_image: &DynamicImage,
     js_adjustments: &Value,
+    decode: &crate::image_loader::RawDecode,
     export_settings: &ExportSettings,
     context: &GpuContext,
     state: &tauri::State<AppState>,
@@ -660,6 +662,7 @@ pub(super) fn process_image_for_export(
         path,
         base_image,
         js_adjustments,
+        decode,
         state,
         is_raw,
         CALLER,

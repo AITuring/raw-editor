@@ -100,6 +100,20 @@ pub fn generate_thumbnail_data(
     preloaded_image: Option<&DynamicImage>,
     app_handle: &AppHandle,
 ) -> anyhow::Result<DynamicImage> {
+    generate_thumbnail_data_with_decode(
+        path_str,
+        gpu_context,
+        preloaded_image.map(|image| (image, None)),
+        app_handle,
+    )
+}
+
+pub(super) fn generate_thumbnail_data_with_decode(
+    path_str: &str,
+    gpu_context: Option<&GpuContext>,
+    preloaded: Option<(&DynamicImage, Option<&image_loader::RawDecode>)>,
+    app_handle: &AppHandle,
+) -> anyhow::Result<DynamicImage> {
     let (source_path, sidecar_path) = parse_virtual_path(path_str);
     let source_path_str = source_path.to_string_lossy().to_string();
     let is_raw = is_raw_file(&source_path_str);
@@ -121,6 +135,14 @@ pub fn generate_thumbnail_data(
         .map_or(serde_json::Value::Null, |m| m.adjustments.clone());
 
     let settings = load_settings(app_handle.clone()).unwrap_or_default();
+    let requested_decode = image_loader::RawDecode::for_cache(is_raw, &adjustments, &settings);
+    let (preloaded_image, active_decode) = match preloaded {
+        Some((img, Some(decode))) if decode.matches_base(&requested_decode) => {
+            (Some(img), decode.clone())
+        }
+        Some((img, None)) => (Some(img), requested_decode),
+        _ => (None, requested_decode),
+    };
     let always_decode_raw = settings.always_decode_raw_thumbnails.unwrap_or(false);
 
     if is_raw && adjustments.is_null() && preloaded_image.is_none() && !always_decode_raw {
@@ -136,7 +158,12 @@ pub fn generate_thumbnail_data(
         let state = app_handle.state::<AppState>();
         let target_res = settings.thumbnail_resolution.unwrap_or(720);
 
-        let base_cache_hash = crate::cache_utils::calculate_thumbnail_base_hash(&meta.adjustments);
+        let mut base_hasher = DefaultHasher::new();
+        crate::cache_utils::calculate_thumbnail_base_hash(&meta.adjustments).hash(&mut base_hasher);
+        active_decode
+            .cache_key(&source_path_str)
+            .hash(&mut base_hasher);
+        let base_cache_hash = base_hasher.finish();
 
         let crop_data: Option<Crop> = serde_json::from_value(meta.adjustments["crop"].clone()).ok();
 
@@ -320,7 +347,9 @@ pub fn generate_thumbnail_data(
             .collect();
 
         let tm_override = crate::image_processing::resolve_tonemapper_override(&settings, is_raw);
-        let gpu_adjustments = get_all_adjustments_from_json(&meta.adjustments, is_raw, tm_override);
+        let mut gpu_adjustments =
+            get_all_adjustments_from_json(&meta.adjustments, is_raw, tm_override);
+        active_decode.adjust_shader_white_balance(&mut gpu_adjustments.global);
         let lut_path = meta.adjustments["lutPath"].as_str();
         let lut = lut_path.and_then(|p| {
             let mut cache = state.lut_cache.lock().unwrap();

@@ -167,7 +167,17 @@ impl RawDecode {
         (self.clone(), None)
     }
 
-    fn cache_key(&self, source: &str) -> String {
+    /// Returns true when two decodes share the same sensor profile, process
+    /// version, style and decode defaults, differing at most in white balance.
+    pub(crate) fn matches_base(&self, other: &Self) -> bool {
+        self.profile == other.profile
+            && self.version == other.version
+            && self.style == other.style
+            && self.defaults == other.defaults
+            && self.profile_revision == other.profile_revision
+    }
+
+    pub(crate) fn cache_key(&self, source: &str) -> String {
         let mut key = decoded_cache_key(source, self.profile.as_deref());
         if self.version != 0 {
             key.push_str(&format!("\0\0v{}", self.version));
@@ -727,6 +737,77 @@ mod raw_profile_tests {
         decode_builtin.adjust_shader_white_balance(&mut global_builtin);
         assert_eq!(global_builtin.temperature, expected_temp);
         assert_eq!(global_builtin.tint, expected_tint);
+    }
+
+    #[test]
+    fn raw_decode_matches_base_and_cancels_baked_wb_for_original_preview() {
+        let settings = AppSettings::default();
+        let warm = RawDecode::for_cache(
+            true,
+            &json!({
+                "processVersion": 26,
+                "dcpProfilePath": "camera.dcp",
+                "dcpStyle": "calibration",
+                "temperature": 40,
+                "tint": -12
+            }),
+            &settings,
+        );
+        let cool = RawDecode::for_cache(
+            true,
+            &json!({
+                "processVersion": 26,
+                "dcpProfilePath": "camera.dcp",
+                "dcpStyle": "calibration",
+                "temperature": -20,
+                "tint": 8
+            }),
+            &settings,
+        );
+        let different_style = RawDecode::for_cache(
+            true,
+            &json!({
+                "processVersion": 26,
+                "dcpProfilePath": "camera.dcp",
+                "dcpStyle": "look",
+                "temperature": 40,
+                "tint": -12
+            }),
+            &settings,
+        );
+        let different_version = RawDecode::for_cache(
+            true,
+            &json!({
+                "processVersion": 21,
+                "dcpProfilePath": "camera.dcp",
+                "dcpStyle": "calibration",
+                "temperature": 40,
+                "tint": -12
+            }),
+            &settings,
+        );
+
+        assert!(warm.matches_base(&cool));
+        assert!(!warm.matches_base(&different_style));
+        assert!(!warm.matches_base(&different_version));
+
+        // Original preview (`\`) strips WB to neutral; subtracting the baked DCP WB
+        // cancels out what was applied during sensor decode.
+        let mut original_global = crate::image_processing::get_all_adjustments_from_json(
+            &json!({"processVersion": 26}),
+            true,
+            None,
+        )
+        .global;
+        let baked = crate::image_processing::get_all_adjustments_from_json(
+            &json!({"processVersion": 26, "temperature": 40, "tint": -12}),
+            true,
+            None,
+        )
+        .global;
+        warm.adjust_shader_white_balance(&mut original_global);
+        assert!((original_global.temperature + baked.temperature).abs() < 1e-6);
+        assert!((original_global.tint + baked.tint).abs() < 1e-6);
     }
 
     #[test]

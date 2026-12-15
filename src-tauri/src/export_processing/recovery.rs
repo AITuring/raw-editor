@@ -685,4 +685,49 @@ mod tests {
         assert!(storage_exhausted("flush failed: Disk quota exceeded"));
         assert!(!storage_exhausted("Destination changed: file.jpg"));
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn unwritable_checkpoint_dir_preserves_published_outputs_and_resumes_missing() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_dir, job, items) = fixture();
+        // Publish item 0 while checkpoint storage is healthy.
+        let t0 = job.ticket(0, &items[0]);
+        let mut temp0 = t0.temporary(&items[0].output).unwrap();
+        temp0.write_all(b"published-0").unwrap();
+        t0.publish(temp0, &items[0].output).unwrap();
+        assert_eq!(t0.status(&items[0]), Status::Done);
+
+        // Prepare temp for item 1, then lock down the checkpoint directory to simulate
+        // checkpoint storage failure (e.g., full or read-only app data disk) before publish.
+        let t1 = job.ticket(1, &items[1]);
+        let mut temp1 = t1.temporary(&items[1].output).unwrap();
+        temp1.write_all(b"unpublished-1").unwrap();
+
+        let original_mode = fs::metadata(&job.root).unwrap().permissions().mode();
+        fs::set_permissions(&job.root, fs::Permissions::from_mode(0o555)).unwrap();
+
+        // Publish for item 1 must fail before touching the target path, and new temps
+        // for item 2 must also fail cleanly.
+        let publish_err = t1.publish(temp1, &items[1].output).unwrap_err();
+        assert!(publish_err.contains("Cannot save export checkpoint"));
+        assert!(!items[1].output.exists());
+        assert!(
+            job.ticket(2, &items[2])
+                .temporary(&items[2].output)
+                .is_err()
+        );
+        assert!(t1.failed(&publish_err).is_err());
+
+        // Restore write permissions and verify recovery resumes only missing items (1..=3)
+        // while keeping item 0 intact.
+        fs::set_permissions(&job.root, fs::Permissions::from_mode(original_mode)).unwrap();
+        assert_eq!(fs::read(&items[0].output).unwrap(), b"published-0");
+        assert_eq!(t0.status(&items[0]), Status::Done);
+        assert_eq!(t1.status(&items[1]), Status::Pending);
+        let remaining = job.remaining(items, None).unwrap();
+        let indices: Vec<usize> = remaining.iter().map(|(i, _)| *i).collect();
+        assert_eq!(indices, vec![1, 2, 3]);
+    }
 }

@@ -555,16 +555,16 @@ pub(super) async fn export_images_impl(
                             return Ok(());
                         }
 
+                        let export_decode =
+                            RawDecode::for_cache(is_raw, &js_adjustments, &settings);
                         let active_original_arc = if is_current_edit {
-                            let requested =
-                                RawDecode::for_cache(is_raw, &js_adjustments, &settings);
                             state
                                 .original_image
                                 .lock()
                                 .unwrap()
                                 .as_ref()
                                 .filter(|loaded| {
-                                    loaded.path == image_path_str && loaded.decode == requested
+                                    loaded.path == image_path_str && loaded.decode == export_decode
                                 })
                                 .map(|loaded| Arc::clone(&loaded.image))
                         } else {
@@ -648,6 +648,7 @@ pub(super) async fn export_images_impl(
                                 &source_path_str,
                                 &mut base_image,
                                 &main_export_adjustments,
+                                &export_decode,
                                 &output_path,
                                 &extension,
                                 &export_settings,
@@ -663,6 +664,7 @@ pub(super) async fn export_images_impl(
                                 &source_path_str,
                                 &base_image,
                                 &main_export_adjustments,
+                                &export_decode,
                                 &export_settings,
                                 &context_clone,
                                 &state,
@@ -692,6 +694,7 @@ pub(super) async fn export_images_impl(
                             export_masks_for_image(
                                 &base_image,
                                 &js_adjustments,
+                                &export_decode,
                                 &export_settings,
                                 &output_path,
                                 &source_path_str,
