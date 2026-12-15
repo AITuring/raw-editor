@@ -11,9 +11,305 @@ async function uploadBlob(name, data) {
 }
 
 export async function testDesktopUx(
-  { paths, exportDir, libraryRoot, consistency, wideGamut, trackA, phase, processVersion },
+  { paths, exportDir, libraryRoot, consistency, wideGamut, trackA, arch2, trackB, phase, processVersion },
   { report, sleep },
 ) {
+  if (arch2) {
+    const path = paths[0];
+    const adj = {
+      processVersion: 26,
+      exposure: 0.35,
+      contrast: 12,
+      highlights: -20,
+      shadows: 18,
+      temperature: 8,
+      tint: -4,
+      vibrance: 15,
+      saturation: 10,
+      masks: [
+        {
+          id: 'arch2-radial',
+          name: 'Center Lift',
+          visible: true,
+          invert: false,
+          opacity: 85,
+          adjustments: { exposure: 0.3, contrast: 8 },
+          subMasks: [
+            {
+              id: 'arch2-sub-radial',
+              type: 'radial',
+              visible: true,
+              mode: 'additive',
+              parameters: {
+                centerX: 3000,
+                centerY: 2000,
+                radiusX: 1600,
+                radiusY: 1100,
+                rotation: 10,
+                feather: 0.5,
+              },
+            },
+          ],
+        },
+        {
+          id: 'arch2-lum',
+          name: 'Shadow Warmth',
+          visible: true,
+          invert: false,
+          opacity: 90,
+          adjustments: { shadows: 20, temperature: 12 },
+          subMasks: [
+            {
+              id: 'arch2-sub-lum',
+              type: 'luminance',
+              visible: true,
+              mode: 'additive',
+              parameters: {
+                targetX: -10000,
+                targetY: -10000,
+                targetLum: 30,
+                tolerance: 30,
+                feather: 40,
+              },
+            },
+          ],
+        },
+      ],
+    };
+    await invoke('save_metadata_and_update_thumbnail', { path, adjustments: adj });
+    await invoke('export_images', {
+      paths: [path],
+      outputFolderOrFile: `${exportDir}/gui-export.tiff`,
+      outputFormat: 'tiff',
+      baseOriginFolders: [],
+      currentEditPath: null,
+      currentEditAdjustments: null,
+      isExplicitFilePath: true,
+      waitForCompletion: true,
+      exportSettings: {
+        bitDepth: 16,
+        jpegQuality: 95,
+        resize: null,
+        keepMetadata: false,
+        stripGps: false,
+        embedColorProfile: true,
+        colorSpace: 'display-p3',
+        filenameTemplate: null,
+      },
+    });
+    await invoke('export_images', {
+      paths: [path],
+      outputFolderOrFile: `${exportDir}/gui-export.jpg`,
+      outputFormat: 'jpg',
+      baseOriginFolders: [],
+      currentEditPath: null,
+      currentEditAdjustments: null,
+      isExplicitFilePath: true,
+      waitForCompletion: true,
+      exportSettings: {
+        bitDepth: 8,
+        jpegQuality: 95,
+        resize: null,
+        keepMetadata: false,
+        stripGps: false,
+        embedColorProfile: true,
+        colorSpace: 'srgb',
+        filenameTemplate: null,
+      },
+    });
+    await report('done', { phase: 'arch2-gui' });
+    return;
+  }
+  if (trackB) {
+    const path = paths[0];
+    const baseAdj = { processVersion: 26, exposure: 0.15, contrast: 6 };
+    const makeMasks = (invertFlags) => [
+      {
+        id: 'tb-brush',
+        name: 'Brush Stroke',
+        visible: true,
+        invert: false,
+        opacity: 90,
+        adjustments: { exposure: 0.5, temperature: 14 },
+        subMasks: [
+          {
+            id: 'tb-sub-brush',
+            type: 'brush',
+            visible: true,
+            mode: 'additive',
+            parameters: {
+              lines: [
+                {
+                  tool: 'brush',
+                  brushSize: 420,
+                  feather: 0.45,
+                  flow: 80,
+                  points: [
+                    { x: 1200, y: 1200 },
+                    { x: 2600, y: 1800 },
+                    { x: 3600, y: 1400 },
+                  ],
+                },
+                {
+                  tool: 'eraser',
+                  brushSize: 180,
+                  feather: 0.5,
+                  flow: 100,
+                  points: [
+                    { x: 2200, y: 1500 },
+                    { x: 2500, y: 1700 },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        id: 'tb-linear',
+        name: 'Top Sky Linear',
+        visible: true,
+        invert: false,
+        opacity: 85,
+        adjustments: { exposure: -0.45, highlights: -25 },
+        subMasks: [
+          {
+            id: 'tb-sub-linear',
+            type: 'linear',
+            visible: true,
+            mode: 'additive',
+            parameters: {
+              startX: 3500,
+              startY: 200,
+              endX: 3500,
+              endY: 2200,
+              range: 800,
+            },
+          },
+        ],
+      },
+      {
+        id: 'tb-radial',
+        name: 'Subject Radial',
+        visible: true,
+        invert: invertFlags.radial,
+        opacity: 85,
+        adjustments: { exposure: 0.35, contrast: 12 },
+        subMasks: [
+          {
+            id: 'tb-sub-radial',
+            type: 'radial',
+            visible: true,
+            mode: 'additive',
+            parameters: {
+              centerX: 3500,
+              centerY: 2300,
+              radiusX: 1600,
+              radiusY: 1200,
+              rotation: 15,
+              feather: 0.5,
+            },
+          },
+        ],
+      },
+      {
+        id: 'tb-lum',
+        name: 'Luminance Range',
+        visible: true,
+        invert: invertFlags.lum,
+        opacity: 80,
+        adjustments: { shadows: 24, saturation: 12 },
+        subMasks: [
+          {
+            id: 'tb-sub-lum',
+            type: 'luminance',
+            visible: true,
+            mode: 'additive',
+            parameters: {
+              targetX: -10000,
+              targetY: -10000,
+              targetLum: 35,
+              tolerance: 30,
+              feather: 40,
+            },
+          },
+        ],
+      },
+      {
+        id: 'tb-color',
+        name: 'Color Range',
+        visible: true,
+        invert: invertFlags.color,
+        opacity: 75,
+        adjustments: { saturation: 22, tint: -10 },
+        subMasks: [
+          {
+            id: 'tb-sub-color',
+            type: 'color',
+            visible: true,
+            mode: 'additive',
+            parameters: {
+              targetX: 2400,
+              targetY: 2000,
+              tolerance: 35,
+              feather: 30,
+            },
+          },
+        ],
+      },
+    ];
+    const normalAdj = { ...baseAdj, masks: makeMasks({ radial: false, lum: false, color: false }) };
+    const invertedAdj = { ...baseAdj, masks: makeMasks({ radial: true, lum: true, color: true }) };
+
+    // Verify interactive preview renders cleanly with all 5 mask types
+    await invoke('load_image', { path, rawProfileOverride: { processVersion: 26 } });
+    const renderPreview = (jsAdjustments) =>
+      invoke('apply_adjustments', {
+        jsAdjustments,
+        isInteractive: false,
+        targetResolution: 1280,
+        renderTier: 'halfResolutionEdit',
+        roi: null,
+        computeWaveform: false,
+        activeWaveformChannel: null,
+        preferNativeDisplay: false,
+      });
+    const prevBase = await renderPreview(baseAdj);
+    const prevNormal = await renderPreview(normalAdj);
+    const prevInverted = await renderPreview(invertedAdj);
+    await uploadBlob('tb-preview-base.jpg', prevBase);
+    await uploadBlob('tb-preview-normal.jpg', prevNormal);
+    await uploadBlob('tb-preview-inverted.jpg', prevInverted);
+
+    for (const [name, adj] of [
+      ['tb-base.tiff', baseAdj],
+      ['tb-normal.tiff', normalAdj],
+      ['tb-inverted.tiff', invertedAdj],
+    ]) {
+      await invoke('export_images', {
+        paths: [path],
+        outputFolderOrFile: `${exportDir}/${name}`,
+        outputFormat: 'tiff',
+        baseOriginFolders: [],
+        currentEditPath: path,
+        currentEditAdjustments: adj,
+        isExplicitFilePath: true,
+        waitForCompletion: true,
+        exportSettings: {
+          bitDepth: 8,
+          jpegQuality: 95,
+          resize: null,
+          keepMetadata: false,
+          stripGps: false,
+          embedColorProfile: true,
+          colorSpace: 'srgb',
+          filenameTemplate: null,
+        },
+      });
+    }
+    await report('done', { phase: 'track-b' });
+    return;
+  }
   if (trackA) {
     if (phase === 'setup') {
       const settings = await invoke('load_settings');

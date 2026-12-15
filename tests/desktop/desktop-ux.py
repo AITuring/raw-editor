@@ -393,6 +393,199 @@ def run_track_a(root, ui, exe):
     print('TRACK_A_SUMMARY', json.dumps(out, indent=2), flush=True)
 
 
+def run_arch2(root, ui, exe):
+    from PIL import Image, ImageChops
+    home = root / 'profile'
+    home.mkdir()
+    export_dir = root / 'export'
+    export_dir.mkdir()
+
+    src = Path(os.environ['RAW_EDITOR_FOUR_CAMERA_DIR']) / 'Nikon_Z6/DSC_7576.NEF'
+    assert src.is_file(), f'Missing sample {src}'
+    raw_copy = root / 'ARCH2-DSC_7576.NEF'
+    subprocess.run(['/bin/cp', '-c', src, raw_copy], check=True)
+
+    env = dict(os.environ)
+    for key in ('HOME', 'CFFIXED_USER_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
+                'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):
+        env[key] = str(home)
+
+    # 1. Run GUI: save sidecar-v1 and export TIFF (16-bit Display P3) + JPEG (q=95 sRGB)
+    case = dict(paths=[str(raw_copy)], exportDir=str(export_dir), desktopUx=True, arch2=True, phase='arch2-gui')
+    events = queue.Queue()
+    handler = support['make_handler'](ui.resolve(), case, events)
+    with ThreadingHTTPServer(('127.0.0.1', support['PORT']), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with subprocess.Popen([exe], env=env, cwd=support['ROOT'] / 'src-tauri') as app:
+            try:
+                while app.poll() is None:
+                    data = events.get(timeout=180)
+                    if data['event'] == 'error':
+                        raise RuntimeError(data)
+                    if data['event'] == 'done':
+                        break
+                else:
+                    raise RuntimeError(f'App exited early: {app.returncode}')
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+                    app.wait(timeout=20)
+
+    # 2. Run headless CLI (`export`) consuming the exact same sidecar-v1 from `home` (no --adjustments)
+    cli_tiff = export_dir / 'cli-export.tiff'
+    cli_jpg = export_dir / 'cli-export.jpg'
+    for out_path, fmt, cs, extra in [
+        (cli_tiff, 'tiff', 'display-p3', []),
+        (cli_jpg, 'jpeg', 'srgb', ['--quality', '95']),
+    ]:
+        cmd = [str(exe), 'export', str(raw_copy), '--output', str(out_path), '--format', fmt, '--color-space', cs] + extra
+        res = subprocess.run(cmd, env=env, cwd=support['ROOT'] / 'src-tauri', capture_output=True, text=True, timeout=180)
+        assert res.returncode == 0, f'CLI export {fmt} failed: {res.stdout}\n{res.stderr}'
+        assert out_path.is_file(), f'Missing CLI export {out_path}'
+
+    def compare_pair(gui_path, cli_path):
+        gui_sha = hashlib.sha256(gui_path.read_bytes()).hexdigest()
+        cli_sha = hashlib.sha256(cli_path.read_bytes()).hexdigest()
+        with Image.open(gui_path) as im_g, Image.open(cli_path) as im_c:
+            assert im_g.size == im_c.size, f'Size mismatch: {im_g.size} vs {im_c.size}'
+            assert im_g.info.get('icc_profile') and im_c.info.get('icc_profile'), 'Missing ICC'
+            diff = ImageChops.difference(im_g.convert('RGB'), im_c.convert('RGB'))
+            extrema = diff.getextrema()
+            max_lsb = max(hi for _, hi in extrema)
+            assert max_lsb <= 1, f'Pixel diff > 1 LSB for {gui_path.name}: extrema={extrema}'
+            return {
+                'size': list(im_g.size),
+                'sha256Identical': gui_sha == cli_sha,
+                'maxAbsDiffLsb': max_lsb,
+            }
+
+    tiff_cmp = compare_pair(export_dir / 'gui-export.tiff', cli_tiff)
+    jpg_cmp = compare_pair(export_dir / 'gui-export.jpg', cli_jpg)
+
+    # 3. Also verify standalone `raw_editor_cli` inspect + MCP JSON-RPC 2.0 stdio
+    cli_bin = support['ROOT'] / 'src-tauri/target/debug/raw_editor_cli'
+    mcp_summary = None
+    if cli_bin.is_file():
+        ins = subprocess.run([str(cli_bin), 'inspect', str(raw_copy)], capture_output=True, text=True, check=True, timeout=30)
+        ins_json = json.loads(ins.stdout)
+        assert ins_json['isRaw'] is True and ins_json['estimatedAsShotKelvin'] > 0
+        mcp_reqs = '\n'.join([
+            json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}}),
+            json.dumps({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list', 'params': {}}),
+            json.dumps({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'inspect_image', 'arguments': {'path': str(raw_copy)}}}),
+        ]) + '\n'
+        mcp = subprocess.run([str(cli_bin), 'mcp'], input=mcp_reqs, capture_output=True, text=True, check=True, timeout=30)
+        mcp_lines = [json.loads(line) for line in mcp.stdout.strip().splitlines() if line.strip()]
+        assert len(mcp_lines) == 3
+        tools = [t['name'] for t in mcp_lines[1]['result']['tools']]
+        assert 'inspect_image' in tools and 'develop_raw' in tools
+        mcp_summary = {
+            'inspectKelvin': ins_json['estimatedAsShotKelvin'],
+            'mcpTools': tools,
+            'mcpInspectOk': not mcp_lines[2]['result'].get('isError', False),
+        }
+
+    print('ARCH2_SUMMARY', json.dumps({
+        'tiff_16bit_p3': tiff_cmp,
+        'jpeg_8bit_srgb': jpg_cmp,
+        'standalone_cli_mcp': mcp_summary,
+    }, indent=2), flush=True)
+
+
+def run_track_b(root, ui, exe):
+    import io
+    from PIL import Image, ImageChops
+    home = root / 'profile'
+    home.mkdir()
+    export_dir = root / 'export'
+    export_dir.mkdir()
+    upload_dir = root / 'uploads'
+    upload_dir.mkdir()
+
+    src = Path(os.environ['RAW_EDITOR_FOUR_CAMERA_DIR']) / 'Sony_A7IV/DSC00704.ARW'
+    assert src.is_file(), f'Missing sample {src}'
+    raw_copy = root / 'TRACKB-DSC00704.ARW'
+    subprocess.run(['/bin/cp', '-c', src, raw_copy], check=True)
+
+    env = dict(os.environ)
+    for key in ('HOME', 'CFFIXED_USER_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
+                'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):
+        env[key] = str(home)
+
+    case = dict(paths=[str(raw_copy)], exportDir=str(export_dir), desktopUx=True, trackB=True, phase='track-b')
+    events = queue.Queue()
+    handler = make_upload_handler(ui.resolve(), case, events, upload_dir)
+    with ThreadingHTTPServer(('127.0.0.1', support['PORT']), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with subprocess.Popen([exe], env=env, cwd=support['ROOT'] / 'src-tauri') as app:
+            try:
+                while app.poll() is None:
+                    data = events.get(timeout=180)
+                    if data['event'] == 'error':
+                        raise RuntimeError(data)
+                    if data['event'] == 'done':
+                        break
+                else:
+                    raise RuntimeError(f'App exited early: {app.returncode}')
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+                    app.wait(timeout=20)
+
+    def mean_abs_diff(im1, im2):
+        diff = ImageChops.difference(im1.convert('RGB'), im2.convert('RGB'))
+        w, h = diff.size
+        hist = diff.histogram()
+        n = w * h
+        return [round(sum(i * hist[c * 256 + i] for i in range(256)) / n, 3) for c in range(3)]
+
+    def open_preview_jpeg(p):
+        raw = p.read_bytes()
+        soi = raw.find(b'\xff\xd8')
+        assert soi >= 0, f'No JPEG SOI in {p.name}'
+        return Image.open(io.BytesIO(raw[soi:]))
+
+    with Image.open(export_dir / 'tb-base.tiff') as im_b, \
+         Image.open(export_dir / 'tb-normal.tiff') as im_n, \
+         Image.open(export_dir / 'tb-inverted.tiff') as im_i, \
+         open_preview_jpeg(upload_dir / 'tb-preview-base.jpg') as pv_b, \
+         open_preview_jpeg(upload_dir / 'tb-preview-normal.jpg') as pv_n, \
+         open_preview_jpeg(upload_dir / 'tb-preview-inverted.jpg') as pv_i:
+        assert im_b.size == im_n.size == im_i.size
+        exp_norm_diff = mean_abs_diff(im_b, im_n)
+        exp_inv_diff = mean_abs_diff(im_n, im_i)
+        pv_norm_diff = mean_abs_diff(pv_b, pv_n)
+        pv_inv_diff = mean_abs_diff(pv_n, pv_i)
+        assert max(exp_norm_diff) > 1.0, f'Masks had no visible effect on export: {exp_norm_diff}'
+        assert max(exp_inv_diff) > 1.0, f'Invert had no visible effect on export: {exp_inv_diff}'
+        assert max(pv_norm_diff) > 1.0, f'Masks had no visible effect on preview: {pv_norm_diff}'
+        assert max(pv_inv_diff) > 1.0, f'Invert had no visible effect on preview: {pv_inv_diff}'
+
+        # Check preview vs downscaled export parity under all 5 stacked masks
+        def channel_means(im):
+            rgb = im.convert('RGB')
+            w, h = rgb.size
+            n = w * h
+            hist = rgb.histogram()
+            return [sum(i * hist[c * 256 + i] for i in range(256)) / n for c in range(3)]
+
+        exp_n_down = im_n.resize(pv_n.size, Image.Resampling.BILINEAR)
+        exp_i_down = im_i.resize(pv_i.size, Image.Resampling.BILINEAR)
+        norm_parity = [round(abs(a - b), 3) for a, b in zip(channel_means(pv_n), channel_means(exp_n_down))]
+        inv_parity = [round(abs(a - b), 3) for a, b in zip(channel_means(pv_i), channel_means(exp_i_down))]
+        assert max(norm_parity) <= 2.0, f'Normal 5-mask preview vs export drift: {norm_parity}'
+        assert max(inv_parity) <= 2.0, f'Inverted 5-mask preview vs export drift: {inv_parity}'
+
+        print('TRACK_B_SUMMARY', json.dumps({
+            'exportSize': list(im_n.size),
+            'previewSize': list(pv_n.size),
+            'exportNormalVsBaseDiff255': exp_norm_diff,
+            'exportInvertedVsNormalDiff255': exp_inv_diff,
+            'previewNormalVsExportParity255': norm_parity,
+            'previewInvertedVsExportParity255': inv_parity,
+        }, indent=2), flush=True)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ui', type=Path)
@@ -403,6 +596,10 @@ if __name__ == '__main__':
                         help='Verify sRGB / Display P3 / Rec.2020 ICC embedding and color fidelity across formats')
     parser.add_argument('--track-a', action='store_true',
                         help='Verify Track A: multi-level library import, ratings/labels, Virtual Copy, XMP, and SQLite WAL across restart')
+    parser.add_argument('--arch2', action='store_true',
+                        help='Verify ARCH.2: CLI vs GUI sidecar-v1 pixel parity (<= 1 LSB) + standalone CLI/MCP')
+    parser.add_argument('--track-b', action='store_true',
+                        help='Verify Track B: brush, linear, radial, luminance, color range masks + invert + preview/export parity')
     args = parser.parse_args()
     with TemporaryDirectory(prefix='desktop-ux-60mp-') as tmp:
         if args.consistency:
@@ -411,5 +608,9 @@ if __name__ == '__main__':
             run_wide_gamut(Path(tmp), args.ui, args.exe.resolve())
         elif args.track_a:
             run_track_a(Path(tmp), args.ui, args.exe.resolve())
+        elif args.arch2:
+            run_arch2(Path(tmp), args.ui, args.exe.resolve())
+        elif args.track_b:
+            run_track_b(Path(tmp), args.ui, args.exe.resolve())
         else:
             run(Path(tmp), args.ui, args.exe.resolve())

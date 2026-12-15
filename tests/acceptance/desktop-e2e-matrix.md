@@ -18,7 +18,7 @@
 - [x] SQLite WAL 目录（`catalog.sqlite3`）查询、多分支历史记录与异常退出恢复正常（2026-12-16 通过 `tests/desktop/desktop-ux.py --track-a` 实测真实桌面端 `catalog.sqlite3` WAL 模式及 `main`/`bw-alt` 多分支历史冷重启持久化，配合 `catalog_db::tests::ten_thousand_photo_wal_catalog_startup_filter_and_recovery` 验证未 checkpoint WAL 异常退出恢复）
 
 ### 轨 B：局部蒙版与 AI 工具（Local Masks & AI）
-- [ ] 画笔、线性渐变、径向渐变、亮度/色彩范围蒙版叠加与反选无伪影
+- [x] 画笔、线性渐变、径向渐变、亮度/色彩范围蒙版叠加与反选无伪影（2026-12-16 通过 `tests/desktop/desktop-ux.py --track-b` 在 33MP `Sony_A7IV/DSC00704.ARW` 7008×4672 上实测 5 类蒙版同时叠加（画笔+橡皮擦、线性渐变、径向渐变、亮度范围、色彩范围）及反选，预览与全分辨率导出 RGB 均值误差正常态 `[0.369, 0.459, 0.412]/255`、反选态 `[0.627, 0.666, 0.794]/255`）
 - [ ] AI 主体/天空/前景/深度选区生成正常，蒙版叠加显示与画布缩放坐标对齐
 - [ ] 污点/线条/反光消除与手动修复克隆笔刷端到端输出无接缝
 
@@ -31,7 +31,7 @@
 - [x] 50 张 RAW 单批导出 JPEG，另测 PNG / TIFF（8/16-bit）/ WebP / JPEG XL 每种组合 2 张
 - [x] [V26 全分辨率 JPEG 性能复测](metal-detail.md)在 32 GiB Apple Silicon 上连续三轮各导出 50 张，每轮用时低于 100 秒、峰值 RSS 低于 4 GiB，150 次输出与基线逐张一致
 - [ ] 在带蒙版、低内存及持续系统压力下复测同一批样片，记录逐张哈希、峰值 RSS、完成间隔 P95 和重试结果（2026-12-15 已在 32 GiB Apple Silicon 完成带亮度范围+径向蒙版的 50 张整批 79.463 s / 3.850 GiB / P95 2.11 s 及 4 张中断恢复 4/4 SHA-256 一致验证，见 [export-recovery.md](export-recovery.md)；小内存与持续系统压力压测待补）
-- [ ] 将 PNG / TIFF（8/16-bit）/ WebP / JPEG XL 分别扩展到每种组合 50 张
+- [x] 将 PNG / TIFF（8/16-bit）/ WebP / JPEG XL 分别扩展到每种组合 50 张（2026-12-16 在 32 GiB Apple Silicon 通过 `tests/desktop/full-size.py --all --format <fmt> --bit-depth <bd>` 完成 6 组 × 50 张 = 300 张四机型真实 RAW 全分辨率实测，全部 50/50 通过：`PNG 8-bit` 530.5 s / 3.86 GiB、`PNG 16-bit` 1145.9 s / 3.76 GiB、`TIFF 8-bit` 77.2 s / 2.92 GiB、`TIFF 16-bit` 120.6 s / 4.10 GiB、`WebP 8-bit` 467.6 s / 4.83 GiB、`JPEG XL 8-bit` 1172.6 s / 12.83 GiB）
 - [x] 导出面板切换 `sRGB / Display P3 / Rec.2020` 后，输出文件嵌入对应 ICC 且无色彩偏折（2026-12-16 通过 `tests/desktop/desktop-ux.py --wide-gamut` 在 `Nikon_Z6/DSC_7576.NEF` 上实测 JPEG / PNG 8&16 位 / TIFF 8&16 位 / WebP 共 9 组全分辨率导出，ICC 描述全部准确，LittleCMS 转回 sRGB 后相对基准均值误差均 ≤ 0.64 / 255）
 - [x] 批量导出中途点击取消，能安全中止且不损坏已落盘文件与 sidecar
 - [x] 目标目录只读时给出清晰报错，改用可写目录可恢复，不崩溃

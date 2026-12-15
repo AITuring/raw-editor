@@ -238,7 +238,7 @@
   - **改造方案**：引入本地 SQLite WAL 数据库存储图库元数据、EXIF 索引、缩略图缓存映射与非破坏性分支历史（支持 Git 式多版本对比），同时保留标准 `sidecar-v1` JSON / XMP 的双向导出同步能力。
   - **验收标准**：10,000 张照片目录启动加载与多条件筛选响应 ≤ 100 ms，异常断电不丢编辑记录。
 
-- [ ] **ARCH.2 开放 `raw-editor-cli` 与 MCP 协作接口**（已落地 `raw_editor_cli` 的 `inspect` / `dcp-info` / `develop` / `batch` / `mcp` stdio 服务、单测及 `docs/cli-mcp-reference.md` 参考手册；完整 sidecar GPU 等价回归待实机验收后勾选）
+- [x] **ARCH.2 开放 `raw-editor-cli` 与 MCP 协作接口**（已落地 `raw_editor_cli` 的 `inspect` / `dcp-info` / `develop` / `batch` / `mcp` stdio 服务、桌面无头 `export` 子命令及 `docs/cli-mcp-reference.md` 参考手册；2026-12-16 已通过 `tests/desktop/desktop-ux.py --arch2` 在 `Nikon_Z6/DSC_7576.NEF` 6048×4024 实测桌面 GUI 与无头 CLI 消费同一份 `sidecar-v1`（含 V26、影调及径向+亮度局部蒙版），16-bit Display P3 TIFF 与 8-bit sRGB JPEG 逐像素最大误差均为 **0 LSB**（JPEG SHA-256 字节级完全一致），同时验证 `raw_editor_cli inspect` 与 `mcp` JSON-RPC 2.0 stdio）
   - **涉及文件**：`src-tauri/src/bin/raw_editor_cli.rs`、`docs/cli-mcp-reference.md`
   - **改造方案**：复用核心 Rust/GPU 引擎封装无头命令行工具与持久化 MCP Worker，暴露“加载 RAW → 读取 EXIF/直方图 → 应用参数/预设/色卡校准 → 渲染预览/导出”标准接口，方便批量脚本与 AI Agent 协同修图及自动化测试。
   - **验收标准**：CLI 与 GUI 消费同一份 `sidecar-v1` 输出逐像素一致（误差 ≤ 1 LSB）。

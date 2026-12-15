@@ -1,7 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
-export async function testFullSize({ paths, fullSize, phase }, { report, waitFor, sleep }) {
+export async function testFullSize(
+  { paths, fullSize, phase, format = 'jpg', bitDepth = 8 },
+  { report, waitFor, sleep },
+) {
   await listen('batch-export-progress', ({ payload }) => {
     if (phase === 'cancel' && payload.path && payload.current === 1) void invoke('cancel_export');
     if (payload.path)
@@ -70,14 +73,14 @@ export async function testFullSize({ paths, fullSize, phase }, { report, waitFor
   const exportTask = invoke('export_images', {
     paths,
     outputFolderOrFile: fullSize,
-    outputFormat: 'jpg',
+    outputFormat: format,
     baseOriginFolders: [],
     currentEditPath: null,
     currentEditAdjustments: null,
     isExplicitFilePath: false,
     waitForCompletion: true,
     exportSettings: {
-      bitDepth: 8,
+      bitDepth,
       jpegQuality: 91,
       resize: null,
       keepMetadata: true,

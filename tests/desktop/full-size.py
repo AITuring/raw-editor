@@ -103,7 +103,8 @@ def run(root, ui, options, disk):
     for key in ('HOME', 'CFFIXED_USER_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
                 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):
         env[key] = str(home)
-    case = dict(paths=paths, fullSize=str(out), phase='full-size')
+    case = dict(paths=paths, fullSize=str(out), phase='full-size',
+                format=options.format, bitDepth=options.bit_depth)
     events = queue.Queue()
     handler = support['make_handler'](ui.resolve(), case, events)
     previous = {}
@@ -194,11 +195,19 @@ def run(root, ui, options, disk):
     files = sorted(out.iterdir())
     assert len(files)==(1 if options.cancel else len(paths)), files
     assert not list(home.rglob('export-jobs-v1/*/plan*.json'))
+    expected_pil_format = {'jpg': 'JPEG', 'png': 'PNG', 'tiff': 'TIFF', 'webp': 'WEBP'}
     for path in files:
-        with Image.open(path) as im:
-            im.load()
-            assert im.format=='JPEG' and max(im.size)>=5000 and im.info.get('icc_profile')
-            print('IMAGE',path.name,im.size,hashlib.sha256(path.read_bytes()).hexdigest(),flush=True)
+        if options.format == 'jxl':
+            raw_bytes = path.read_bytes()
+            assert len(raw_bytes) > 100_000, f'Unexpectedly small JXL: {path.name} ({len(raw_bytes)} bytes)'
+            assert raw_bytes.startswith(b'\xff\x0a') or raw_bytes.startswith(b'\x00\x00\x00\x0cJXL '), f'Bad JXL header: {path.name}'
+            print('IMAGE', path.name, f'jxl({len(raw_bytes)}B)', hashlib.sha256(raw_bytes).hexdigest(), flush=True)
+        else:
+            with Image.open(path) as im:
+                im.load()
+                assert im.format == expected_pil_format[options.format] and max(im.size) >= 5000 and im.info.get('icc_profile'), (
+                    path.name, im.format, im.size, bool(im.info.get('icc_profile')))
+                print('IMAGE', path.name, im.size, hashlib.sha256(path.read_bytes()).hexdigest(), flush=True)
 
 
 if __name__=='__main__':
@@ -212,6 +221,10 @@ if __name__=='__main__':
                         help='RAW processVersion written into test sidecars (default: 26)')
     parser.add_argument('--masked', action='store_true',
                         help='Attach luminance range and radial gradient local masks to every photo')
+    parser.add_argument('--format', choices=('jpg', 'png', 'tiff', 'webp', 'jxl'), default='jpg',
+                        help='Output format (default: jpg)')
+    parser.add_argument('--bit-depth', type=int, choices=(8, 16), default=8,
+                        help='Output bit depth (default: 8)')
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--recovery',action='store_true')
     mode.add_argument('--disk-full',action='store_true')
