@@ -43,6 +43,52 @@ def run(root, ui, options, disk):
         dest = root / f'RAW-{index}{repeat}{src.suffix}'
         subprocess.run(['/bin/cp', '-c', src, dest], check=True)
         edits = dict(processVersion=26, exposure=0.35, shadows=14, contrast=9, temperature=5)
+        if options.masked:
+            edits['masks'] = [
+                {
+                    'id': 'mask-lum',
+                    'name': 'Shadows Lift',
+                    'visible': True,
+                    'invert': False,
+                    'opacity': 100.0,
+                    'adjustments': {'exposure': 0.45, 'shadows': 22, 'temperature': 8},
+                    'subMasks': [{
+                        'id': 'sub-lum',
+                        'type': 'luminance',
+                        'visible': True,
+                        'mode': 'additive',
+                        'parameters': {
+                            'targetX': -10000,
+                            'targetY': -10000,
+                            'targetLum': 35,
+                            'tolerance': 30,
+                            'feather': 40,
+                        },
+                    }],
+                },
+                {
+                    'id': 'mask-radial',
+                    'name': 'Center Accent',
+                    'visible': True,
+                    'invert': False,
+                    'opacity': 85.0,
+                    'adjustments': {'contrast': 12, 'highlights': -18},
+                    'subMasks': [{
+                        'id': 'sub-radial',
+                        'type': 'radial',
+                        'visible': True,
+                        'mode': 'additive',
+                        'parameters': {
+                            'centerX': 2500.0,
+                            'centerY': 1800.0,
+                            'radiusX': 1800.0,
+                            'radiusY': 1200.0,
+                            'rotation': 12.0,
+                            'feather': 0.5,
+                        },
+                    }],
+                },
+            ]
         Path(str(dest)+'.rrdata').write_text(json.dumps(dict(version=1,adjustments=edits)))
         paths.append(str(dest))
     env = dict(os.environ)
@@ -162,6 +208,8 @@ if __name__=='__main__':
     parser.add_argument('--cpu-rgb', action='store_true', help='Keep Bayer backend but force CPU RGB filters')
     parser.add_argument('--system-threads', action='store_true',
                         help='Use the app default Rayon pool instead of the five-thread reference setup')
+    parser.add_argument('--masked', action='store_true',
+                        help='Attach luminance range and radial gradient local masks to every photo')
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--recovery',action='store_true')
     mode.add_argument('--disk-full',action='store_true')
