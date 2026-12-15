@@ -32,7 +32,7 @@
 - [x] [V26 全分辨率 JPEG 性能复测](metal-detail.md)在 32 GiB Apple Silicon 上连续三轮各导出 50 张，每轮用时低于 100 秒、峰值 RSS 低于 4 GiB，150 次输出与基线逐张一致
 - [ ] 在带蒙版、低内存及持续系统压力下复测同一批样片，记录逐张哈希、峰值 RSS、完成间隔 P95 和重试结果（2026-12-15 已在 32 GiB Apple Silicon 完成带亮度范围+径向蒙版的 50 张整批 79.463 s / 3.850 GiB / P95 2.11 s 及 4 张中断恢复 4/4 SHA-256 一致验证，见 [export-recovery.md](export-recovery.md)；小内存与持续系统压力压测待补）
 - [ ] 将 PNG / TIFF（8/16-bit）/ WebP / JPEG XL 分别扩展到每种组合 50 张
-- [ ] 导出面板切换 `sRGB / Display P3 / Rec.2020` 后，输出文件嵌入对应 ICC 且无色彩偏折
+- [x] 导出面板切换 `sRGB / Display P3 / Rec.2020` 后，输出文件嵌入对应 ICC 且无色彩偏折（2026-12-16 通过 `tests/desktop/desktop-ux.py --wide-gamut` 在 `Nikon_Z6/DSC_7576.NEF` 上实测 JPEG / PNG 8&16 位 / TIFF 8&16 位 / WebP 共 9 组全分辨率导出，ICC 描述全部准确，LittleCMS 转回 sRGB 后相对基准均值误差均 ≤ 0.64 / 255）
 - [x] 批量导出中途点击取消，能安全中止且不损坏已落盘文件与 sidecar
 - [x] 目标目录只读时给出清晰报错，改用可写目录可恢复，不崩溃
 - [x] [全分辨率 JPEG 导出](export-recovery.md)中强制退出，重启后继续，逐张重试两项失败并核对已完成文件内容和修改时间

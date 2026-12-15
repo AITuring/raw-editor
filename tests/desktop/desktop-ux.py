@@ -258,15 +258,97 @@ def run_consistency(root, ui, exe, versions):
     print('CONSISTENCY_SUMMARY', json.dumps(report_out, indent=2), flush=True)
 
 
+def run_wide_gamut(root, ui, exe):
+    import io
+    from PIL import Image, ImageCms
+    home = root / 'profile'
+    home.mkdir()
+    export_dir = root / 'export'
+    export_dir.mkdir()
+
+    src = Path(os.environ['RAW_EDITOR_FOUR_CAMERA_DIR']) / 'Nikon_Z6/DSC_7576.NEF'
+    assert src.is_file(), f'Missing saturated sample {src}'
+    raw_copy = root / 'GAMUT-DSC_7576.NEF'
+    subprocess.run(['/bin/cp', '-c', src, raw_copy], check=True)
+
+    env = dict(os.environ)
+    for key in ('HOME', 'CFFIXED_USER_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
+                'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):
+        env[key] = str(home)
+
+    case = dict(paths=[str(raw_copy)], exportDir=str(export_dir), desktopUx=True, wideGamut=True, phase='wide-gamut')
+    events = queue.Queue()
+    handler = support['make_handler'](ui.resolve(), case, events)
+    with ThreadingHTTPServer(('127.0.0.1', support['PORT']), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with subprocess.Popen([exe], env=env, cwd=support['ROOT'] / 'src-tauri') as app:
+            try:
+                while app.poll() is None:
+                    data = events.get(timeout=180)
+                    if data['event'] == 'error':
+                        raise RuntimeError(data)
+                    if data['event'] == 'done':
+                        break
+                else:
+                    raise RuntimeError(f'App exited early: {app.returncode}')
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+                    app.wait(timeout=20)
+
+    def means_as_srgb(path):
+        with Image.open(path) as im:
+            im.load()
+            icc = im.info.get('icc_profile')
+            assert icc, f'Missing ICC profile in {path.name}'
+            prof = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+            desc = ImageCms.getProfileDescription(prof).strip()
+            rgb = im.convert('RGB')
+            srgb = ImageCms.createProfile('sRGB')
+            converted = ImageCms.profileToProfile(rgb, prof, srgb, outputMode='RGB')
+            w, h = converted.size
+            hist = converted.histogram()
+            n = w * h
+            means = [round(sum(i * hist[c * 256 + i] for i in range(256)) / n, 3) for c in range(3)]
+            return desc, list(im.size), means
+
+    expected = [
+        ('jpg-8-srgb.jpg', 'sRGB'),
+        ('jpg-8-p3.jpg', 'Display P3'),
+        ('jpg-8-rec2020.jpg', 'Rec.2020'),
+        ('png-8-p3.png', 'Display P3'),
+        ('png-16-rec2020.png', 'Rec.2020'),
+        ('tiff-8-srgb.tiff', 'sRGB'),
+        ('tiff-16-p3.tiff', 'Display P3'),
+        ('tiff-16-rec2020.tiff', 'Rec.2020'),
+        ('webp-8-rec2020.webp', 'Rec.2020'),
+    ]
+    ref_desc, ref_size, ref_means = means_as_srgb(export_dir / 'tiff-8-srgb.tiff')
+    results = {}
+    for fname, token in expected:
+        p = export_dir / fname
+        assert p.is_file(), f'Missing exported file {fname}'
+        desc, size, means = means_as_srgb(p)
+        assert token in desc, f'{fname}: expected ICC containing {token!r}, got {desc!r}'
+        diff = [round(abs(a - b), 3) for a, b in zip(means, ref_means)]
+        assert max(diff) <= 1.5, f'{fname}: color-managed sRGB mean diff too large: {diff} ({means} vs {ref_means})'
+        results[fname] = {'icc': desc, 'size': size, 'srgb_mean_diff_255': diff}
+    print('WIDE_GAMUT_SUMMARY', json.dumps(results, indent=2), flush=True)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ui', type=Path)
     parser.add_argument('--exe', type=Path, default=support['EXE'])
     parser.add_argument('--consistency', action='store_true',
                         help='Verify Preview / 100% ROI / Export / Reopen consistency for V21 and V26')
+    parser.add_argument('--wide-gamut', action='store_true',
+                        help='Verify sRGB / Display P3 / Rec.2020 ICC embedding and color fidelity across formats')
     args = parser.parse_args()
     with TemporaryDirectory(prefix='desktop-ux-60mp-') as tmp:
         if args.consistency:
             run_consistency(Path(tmp), args.ui, args.exe.resolve(), [21, 26])
+        elif args.wide_gamut:
+            run_wide_gamut(Path(tmp), args.ui, args.exe.resolve())
         else:
             run(Path(tmp), args.ui, args.exe.resolve())

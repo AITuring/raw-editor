@@ -135,6 +135,8 @@ impl CatalogDb {
                 CREATE INDEX IF NOT EXISTS idx_assets_rating ON assets(rating);
                 CREATE INDEX IF NOT EXISTS idx_assets_color_label ON assets(color_label);
                 CREATE INDEX IF NOT EXISTS idx_assets_camera_model ON assets(camera_model);
+                CREATE INDEX IF NOT EXISTS idx_assets_folder_rating_label
+                    ON assets(folder, rating, color_label);
 
                 CREATE TABLE IF NOT EXISTS edit_revisions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -212,6 +214,75 @@ impl CatalogDb {
                 ],
             )
             .map_err(|e| format!("Failed to upsert catalog asset: {e}"))?;
+        Ok(())
+    }
+
+    pub fn upsert_assets_batch(&mut self, records: &[CatalogAssetRecord]) -> Result<(), String> {
+        let tx = self
+            .conn
+            .transaction()
+            .map_err(|e| format!("Failed to start catalog batch transaction: {e}"))?;
+        let now = unix_now_seconds();
+        {
+            let mut stmt = tx
+                .prepare_cached(
+                    "INSERT INTO assets (
+                        path, folder, filename, is_raw, rating, color_label,
+                        width, height, camera_make, camera_model, lens_model,
+                        iso, captured_at, file_size, mtime_unix, thumbnail_hash,
+                        exif_json, updated_at
+                    ) VALUES (
+                        ?1, ?2, ?3, ?4, ?5, ?6,
+                        ?7, ?8, ?9, ?10, ?11,
+                        ?12, ?13, ?14, ?15, ?16,
+                        ?17, ?18
+                    )
+                    ON CONFLICT(path) DO UPDATE SET
+                        folder = excluded.folder,
+                        filename = excluded.filename,
+                        is_raw = excluded.is_raw,
+                        rating = excluded.rating,
+                        color_label = excluded.color_label,
+                        width = excluded.width,
+                        height = excluded.height,
+                        camera_make = excluded.camera_make,
+                        camera_model = excluded.camera_model,
+                        lens_model = excluded.lens_model,
+                        iso = excluded.iso,
+                        captured_at = excluded.captured_at,
+                        file_size = excluded.file_size,
+                        mtime_unix = excluded.mtime_unix,
+                        thumbnail_hash = excluded.thumbnail_hash,
+                        exif_json = excluded.exif_json,
+                        updated_at = excluded.updated_at",
+                )
+                .map_err(|e| format!("Failed to prepare batch upsert: {e}"))?;
+            for record in records {
+                stmt.execute(params![
+                    record.path,
+                    record.folder,
+                    record.filename,
+                    i32::from(record.is_raw),
+                    record.rating,
+                    record.color_label,
+                    record.width.map(i64::from),
+                    record.height.map(i64::from),
+                    record.camera_make,
+                    record.camera_model,
+                    record.lens_model,
+                    record.iso.map(i64::from),
+                    record.captured_at,
+                    record.file_size.map(|v| v as i64),
+                    record.mtime_unix,
+                    record.thumbnail_hash,
+                    record.exif_json,
+                    now,
+                ])
+                .map_err(|e| format!("Failed to batch upsert catalog asset: {e}"))?;
+            }
+        }
+        tx.commit()
+            .map_err(|e| format!("Failed to commit catalog batch transaction: {e}"))?;
         Ok(())
     }
 
@@ -618,5 +689,145 @@ mod catalog_db_tests {
                 .as_deref(),
             Some(r#"{"saturation":-100,"contrast":35}"#)
         );
+    }
+
+    #[test]
+    fn ten_thousand_photo_wal_catalog_startup_filter_and_recovery() {
+        use std::time::Instant;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("catalog.sqlite3");
+        let mut db = CatalogDb::open(&db_path).expect("open catalog");
+
+        let cameras = [
+            ("SONY", "ILCE-7RM5", "FE 35mm F1.4 GM", 9504, 6336),
+            ("SONY", "ILCE-7M4", "FE 50mm F1.2 GM", 7008, 4672),
+            (
+                "NIKON",
+                "NIKON Z 7_2",
+                "NIKKOR Z 24-70mm f/2.8 S",
+                8256,
+                5504,
+            ),
+            ("NIKON", "NIKON Z 6", "NIKKOR Z 85mm f/1.8 S", 6048, 4024),
+        ];
+        let labels = [
+            Some("red"),
+            Some("yellow"),
+            Some("green"),
+            Some("blue"),
+            None,
+        ];
+        let records: Vec<CatalogAssetRecord> = (0..10_000usize)
+            .map(|idx| {
+                let (make, model, lens, w, h) = cameras[idx % cameras.len()];
+                let folder = format!("/photos/shoot_{:02}", idx / 500);
+                let is_raw = idx % 5 != 0;
+                let ext = if is_raw { "ARW" } else { "JPG" };
+                let filename = format!("DSC_{idx:05}.{ext}");
+                CatalogAssetRecord {
+                    path: format!("{folder}/{filename}"),
+                    folder,
+                    filename,
+                    is_raw,
+                    rating: (idx % 6) as i32,
+                    color_label: labels[(idx / 5) % labels.len()].map(str::to_string),
+                    width: Some(w),
+                    height: Some(h),
+                    camera_make: Some(make.to_string()),
+                    camera_model: Some(model.to_string()),
+                    lens_model: Some(lens.to_string()),
+                    iso: Some([100, 400, 1600, 3200, 6400][idx % 5]),
+                    captured_at: Some(format!("2026-12-{:02}T10:00:00Z", 1 + (idx % 28))),
+                    file_size: Some(if is_raw { 62_000_000 } else { 8_500_000 }),
+                    mtime_unix: Some(1_765_188_000 + idx as i64),
+                    thumbnail_hash: Some(format!("thumb_{idx:05}")),
+                    exif_json: None,
+                }
+            })
+            .collect();
+
+        let t_insert = Instant::now();
+        db.upsert_assets_batch(&records).expect("batch insert 10k");
+        let insert_ms = t_insert.elapsed().as_secs_f64() * 1000.0;
+
+        let target_asset = &records[4242].path;
+        let rev_id = db
+            .record_edit_revision(
+                target_asset,
+                "main",
+                Some("Crash durability check"),
+                r#"{"processVersion":26,"exposure":0.6,"temperature":5800}"#,
+            )
+            .expect("record edit revision");
+        drop(db);
+
+        // Cold reopen + startup page load + multi-condition filter must each stay <= 100 ms.
+        let t_open = Instant::now();
+        let reopened = CatalogDb::open(&db_path).expect("reopen catalog");
+        let stats = reopened.stats().expect("stats");
+        let startup_page = reopened
+            .query_assets(&CatalogQuery {
+                folder: Some("/photos/shoot_08".to_string()),
+                limit: Some(200),
+                offset: Some(0),
+                ..Default::default()
+            })
+            .expect("startup query");
+        let startup_ms = t_open.elapsed().as_secs_f64() * 1000.0;
+
+        let t_filter = Instant::now();
+        let filtered = reopened
+            .query_assets(&CatalogQuery {
+                folder: Some("/photos/shoot_08".to_string()),
+                min_rating: Some(4),
+                color_label: Some("red".to_string()),
+                is_raw: Some(true),
+                search_text: Some("ILCE-7RM5".to_string()),
+                limit: Some(200),
+                offset: Some(0),
+            })
+            .expect("multi-condition filter");
+        let filter_ms = t_filter.elapsed().as_secs_f64() * 1000.0;
+
+        let t_global = Instant::now();
+        let global_five_star = reopened
+            .query_assets(&CatalogQuery {
+                min_rating: Some(5),
+                is_raw: Some(true),
+                limit: Some(200),
+                offset: Some(0),
+                ..Default::default()
+            })
+            .expect("global 5-star raw query");
+        let global_ms = t_global.elapsed().as_secs_f64() * 1000.0;
+
+        eprintln!(
+            "ARCH.1 10k WAL benchmark: insert={insert_ms:.2}ms startup+load={startup_ms:.2}ms multi_filter={filter_ms:.2}ms global_filter={global_ms:.2}ms"
+        );
+        assert_eq!(stats.asset_count, 10_000);
+        assert_eq!(stats.revision_count, 1);
+        assert_eq!(stats.journal_mode.to_lowercase(), "wal");
+        assert_eq!(startup_page.len(), 200);
+        assert!(!filtered.is_empty());
+        assert_eq!(global_five_star.len(), 200);
+        assert!(
+            startup_ms <= 100.0,
+            "10k startup+load took {startup_ms:.2}ms > 100ms"
+        );
+        assert!(
+            filter_ms <= 100.0,
+            "10k multi-filter took {filter_ms:.2}ms > 100ms"
+        );
+        assert!(
+            global_ms <= 100.0,
+            "10k global-filter took {global_ms:.2}ms > 100ms"
+        );
+
+        let revs = reopened
+            .list_edit_revisions(target_asset, Some("main"), 5)
+            .expect("list revisions after reopen");
+        assert_eq!(revs.len(), 1);
+        assert_eq!(revs[0].id, rev_id);
     }
 }

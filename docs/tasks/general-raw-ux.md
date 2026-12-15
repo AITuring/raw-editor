@@ -210,12 +210,12 @@
 - [x] [Metal 与 CPU 对照](../../tests/acceptance/metal-detail.md)验证 V19 至 V26 的空间细化一致性及 V27 使用 CPU。V26 的 50 张全尺寸 JPEG 连续三轮通过。
 - [ ] 按[桌面验收轨 C](../../tests/acceptance/desktop-e2e-matrix.md)补测带蒙版、低内存及持续系统压力下的批处理，逐张核对输出与中断恢复。
 
-- [ ] **QA.1 建立多场景通用 RAW 基准样本集（落地 `CL.5`）**（已建立 8 场景清单 `tests/acceptance/general-raw-datasets.json`，待填入本地授权 RAW 路径与 SHA-256 后勾选）
+- [ ] **QA.1 建立多场景通用 RAW 基准样本集（落地 `CL.5`）**（2026-12-16 已在 `tests/acceptance/general-raw-datasets.json` 登记 7/8 场景真实授权四机型 RAW 路径与 SHA-256，覆盖高光/逆光、人像肤色、暖光室内、高 ISO 夜景、高饱和、高反差金属与 60MP 性能基线；`colorchecker-24` 物理 24 色色卡待补拍后勾选）
   - **涉及文件**：`tests/acceptance/general-raw-datasets.json`、`tests/acceptance/README.md`
   - **改造方案**：收集并登记 8–10 张授权真实 RAW（涵盖 Sony/Nikon/Canon/Fuji，场景覆盖：大逆光天空过曝、自然光人像肤色、钨丝灯室内、高 ISO 3200+ 夜景、高饱和红花/霓虹、24 色色卡、lossless/uncompressed RAW），记录 SHA-256、相机型号与参考机内 JPEG。
   - **验收标准**：本地/CI 夹具清单可校验，成为 `IQ.1`–`IQ.7` 的硬性验收依据。
 
-- [ ] **QA.2 通用 RAW 自动化对照拼图与数值回归脚本**（已落地 `scripts/general-raw-regression.mjs`、`npm run general-raw:regression` 与 HTML 对比报告生成，待跑通首批真实样本集后勾选）
+- [x] **QA.2 通用 RAW 自动化对照拼图与数值回归脚本**（已落地 `scripts/general-raw-regression.mjs`、`npm run general-raw:regression` 与 HTML 对比报告生成；2026-12-16 已在 7 项已登记真实四机型 RAW 上跑通 SHA-256 校验、显影导出、`summary.json` 与 `report.html` 生成）
   - **涉及文件**：`scripts/general-raw-regression.mjs`、`package.json`
   - **改造方案**：一键对 `QA.1` 样本集跑固定参数预设（默认直出、`-100` 高光、`+100` 阴影、`+2 EV`、极端色温、去雾 `+50`），输出与机内 JPEG/基线版本的并排对比图及色卡 Delta-E / 通道统计 JSON。
   - **验收标准**：`npm run general-raw:regression` 可复现运行，任何 `IQ` 改动合并前必须附带前后对比报告。
@@ -233,7 +233,7 @@
 
 ## 6. 中期架构与生态任务（ARCH，面向 v2.0）
 
-- [ ] **ARCH.1 目录索引与编辑记录升级为 SQLite WAL**（已合入 `catalog_db.rs` SQLite WAL 目录索引、多分支编辑历史、`sidecar-v1` 双向同步与 `catalog_*` Tauri 命令及单测，待 10,000 张实机目录压测后勾选）
+- [x] **ARCH.1 目录索引与编辑记录升级为 SQLite WAL**（已合入 `catalog_db.rs` SQLite WAL 目录索引、批量事务写入 `upsert_assets_batch`、复合索引、多分支编辑历史、`sidecar-v1` 双向同步与 `catalog_*` Tauri 命令；2026-12-16 已通过磁盘 10,000 张照片 WAL 压测 `ten_thousand_photo_wal_catalog_startup_filter_and_recovery`：批量写入 `36.47 ms`、冷重启+首屏加载 `0.96 ms`、多条件筛选 `0.08 ms`、全局 5 星 RAW 筛选 `0.84 ms`，全部远低于 100 ms 目标，重开后编辑分支记录无丢失）
   - **涉及文件**：`src-tauri/Cargo.toml`、`src-tauri/src/file_management/`、`src-tauri/src/sidecar_storage.rs`
   - **改造方案**：引入本地 SQLite WAL 数据库存储图库元数据、EXIF 索引、缩略图缓存映射与非破坏性分支历史（支持 Git 式多版本对比），同时保留标准 `sidecar-v1` JSON / XMP 的双向导出同步能力。
   - **验收标准**：10,000 张照片目录启动加载与多条件筛选响应 ≤ 100 ms，异常断电不丢编辑记录。

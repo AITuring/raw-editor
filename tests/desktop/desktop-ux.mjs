@@ -10,7 +10,54 @@ async function uploadBlob(name, data) {
   if (!res.ok) throw new Error(`Upload ${name} failed: ${res.status}`);
 }
 
-export async function testDesktopUx({ paths, exportDir, consistency, phase, processVersion }, { report, sleep }) {
+export async function testDesktopUx(
+  { paths, exportDir, consistency, wideGamut, phase, processVersion },
+  { report, sleep },
+) {
+  if (wideGamut) {
+    const path = paths[0];
+    const adj = {
+      processVersion: 26,
+      exposure: 0.2,
+      contrast: 8,
+      saturation: 25,
+      temperature: 6,
+    };
+    const cases = [
+      { format: 'jpg', bitDepth: 8, colorSpace: 'srgb', name: 'jpg-8-srgb' },
+      { format: 'jpg', bitDepth: 8, colorSpace: 'display-p3', name: 'jpg-8-p3' },
+      { format: 'jpg', bitDepth: 8, colorSpace: 'rec2020', name: 'jpg-8-rec2020' },
+      { format: 'png', bitDepth: 8, colorSpace: 'display-p3', name: 'png-8-p3' },
+      { format: 'png', bitDepth: 16, colorSpace: 'rec2020', name: 'png-16-rec2020' },
+      { format: 'tiff', bitDepth: 8, colorSpace: 'srgb', name: 'tiff-8-srgb' },
+      { format: 'tiff', bitDepth: 16, colorSpace: 'display-p3', name: 'tiff-16-p3' },
+      { format: 'tiff', bitDepth: 16, colorSpace: 'rec2020', name: 'tiff-16-rec2020' },
+      { format: 'webp', bitDepth: 8, colorSpace: 'rec2020', name: 'webp-8-rec2020' },
+    ];
+    for (const c of cases) {
+      await invoke('export_images', {
+        paths: [path],
+        outputFolderOrFile: exportDir,
+        outputFormat: c.format,
+        baseOriginFolders: [],
+        currentEditPath: path,
+        currentEditAdjustments: adj,
+        isExplicitFilePath: false,
+        waitForCompletion: true,
+        exportSettings: {
+          bitDepth: c.bitDepth,
+          jpegQuality: 94,
+          resize: null,
+          keepMetadata: true,
+          stripGps: true,
+          colorSpace: c.colorSpace,
+          filenameTemplate: c.name,
+        },
+      });
+    }
+    await report('done', { count: cases.length });
+    return;
+  }
   if (consistency) {
     const path = paths[0];
     const ver = processVersion ?? 26;

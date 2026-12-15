@@ -11,10 +11,12 @@
         "IQ.4",
         "IQ.7"
       ],
-      "relativePath": null,
-      "sha256": null,
+      "relativePath": "Nikon_Z7II/唐-光陵石狮-DSC_0734.NEF",
+      "sha256": "c10e3bcca14fc1c199d788baa118ffb272683e650f3ed9d89ad9762bb16bc7ab",
       "dcpRelativePath": null,
-      "status": "pending_sample"
+      "status": "enrolled",
+      "sampleId": "Nikon_Z7II-DSC_0734",
+      "sampleScope": "户外蓝天/石刻"
     },
     {
       "id": "daylight-portrait-skin",
@@ -37,10 +39,12 @@
         "IQ.1",
         "IQ.2"
       ],
-      "relativePath": null,
-      "sha256": null,
+      "relativePath": "Nikon_Z7II/DSC_1626.NEF",
+      "sha256": "69cbe65baad5a572d77bda27937549d91a2d95fc95dfe13afecdc2927e122e50",
       "dcpRelativePath": null,
-      "status": "pending_sample"
+      "status": "enrolled",
+      "sampleId": "Nikon_Z7II-DSC_1626",
+      "sampleScope": "暗光/暖色"
     },
     {
       "id": "high-iso-night",
@@ -104,10 +108,12 @@
         "UX.2",
         "CL.5"
       ],
-      "relativePath": null,
-      "sha256": null,
+      "relativePath": "Sony_A7RV/DSC00046.ARW",
+      "sha256": "02551c8fb26e8d3c17903a5d6756ee2b9bd55e9f50666ced40002a67d7076482",
       "dcpRelativePath": null,
-      "status": "pending_sample"
+      "status": "enrolled",
+      "sampleId": "Sony_A7RV-DSC00046",
+      "sampleScope": "展柜反光/蓝色 60MP"
     }
   ]
 }
