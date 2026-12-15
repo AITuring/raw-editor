@@ -42,7 +42,7 @@ def run(root, ui, options, disk):
         repeat = f'-round{1 + ordinal // 4}' if options.high_repeat else ''
         dest = root / f'RAW-{index}{repeat}{src.suffix}'
         subprocess.run(['/bin/cp', '-c', src, dest], check=True)
-        edits = dict(processVersion=26, exposure=0.35, shadows=14, contrast=9, temperature=5)
+        edits = dict(processVersion=options.process_version, exposure=0.35, shadows=14, contrast=9, temperature=5)
         if options.masked:
             edits['masks'] = [
                 {
@@ -208,6 +208,8 @@ if __name__=='__main__':
     parser.add_argument('--cpu-rgb', action='store_true', help='Keep Bayer backend but force CPU RGB filters')
     parser.add_argument('--system-threads', action='store_true',
                         help='Use the app default Rayon pool instead of the five-thread reference setup')
+    parser.add_argument('--process-version', type=int, default=26,
+                        help='RAW processVersion written into test sidecars (default: 26)')
     parser.add_argument('--masked', action='store_true',
                         help='Attach luminance range and radial gradient local masks to every photo')
     mode=parser.add_mutually_exclusive_group()

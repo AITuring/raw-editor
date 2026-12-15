@@ -426,7 +426,7 @@ impl Detail {
         profile: Option<&super::adaptive::Profile>,
     ) -> Self {
         let mut filter = Filter::new(version);
-        filter.enabled &= (19..=26).contains(&version);
+        filter.enabled &= (19..=27).contains(&version);
         let weight = (iso as f32 / 1600.).log2().min(1.);
         Self(
             filter,
@@ -498,7 +498,7 @@ mod tests {
             let v = 0.9 * y0 + 0.0001 * ((x + 3 * y) % 13) as f32;
             Rgb([v, v + 0.02, if x == y { 1.3 } else { v - 0.004 }])
         });
-        for version in 19..=27 {
+        for version in 19..=28 {
             let mut cpu = frame.clone();
             let mut gpu = frame.clone();
             let mut guide = Guide::new(&frame, 128);
@@ -509,7 +509,7 @@ mod tests {
             let profile = session.finish(Instant::now());
             assert_eq!(
                 profile.metal_detail_strips,
-                if version <= 26 { 3 } else { 0 }
+                if version <= 27 { 3 } else { 0 }
             );
             assert!(!profile.rgb_fallback);
             let first = cpu.iter().zip(gpu.iter()).position(|(a, b)| a != b);
