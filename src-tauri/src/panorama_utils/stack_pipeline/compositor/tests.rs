@@ -797,8 +797,9 @@ fn ownership_revisit_prefers_the_sharper_station_when_seams_are_equal() {
 #[test]
 fn native_cell_sharpness_drops_for_a_blurred_source() {
     use super::super::tone::world_aligned_native_tone_tile;
+    // 4px squares: every 4px block alternates, the strongest scale-fair detail.
     let checker = |x: f64, y: f64| {
-        let v = if (x as i64 + y as i64) % 2 == 0 {
+        let v = if ((x as i64 / 4) + (y as i64 / 4)) % 2 == 0 {
             0.6
         } else {
             0.2
@@ -808,7 +809,97 @@ fn native_cell_sharpness_drops_for_a_blurred_source() {
     let flat = |_: f64, _: f64| Some([0.4f32; 3]);
     let sharp = world_aligned_native_tone_tile(0, 1, (0, 0, 63, 63), checker);
     let soft = world_aligned_native_tone_tile(0, 1, (0, 0, 63, 63), flat);
-    let s = sharp.native_sharpness.unwrap()[0].unwrap();
-    let f = soft.native_sharpness.unwrap()[0].unwrap();
+    let s = sharp.native_sharpness.unwrap()[5].unwrap();
+    let f = soft.native_sharpness.unwrap()[5].unwrap();
     assert!(s > 1.0 && f.abs() < 1e-6, "sharp {s}, flat {f}");
+}
+
+/// A station seen through bilinear interpolation of its native grid, with
+/// `scale` native px per world px and deterministic per-native-pixel noise.
+fn magnified_station(
+    scale: f64,
+    content: impl Fn(f64, f64) -> f64 + Sync,
+    noise: f64,
+) -> impl Fn(f64, f64) -> Option<[f32; 3]> + Sync {
+    let native = move |u: i64, v: i64| {
+        let hash = (u.wrapping_mul(73_856_093) ^ v.wrapping_mul(19_349_663)).rem_euclid(10_007);
+        content(u as f64 / scale, v as f64 / scale) + noise * (hash as f64 / 5_003.5 - 1.0)
+    };
+    move |x: f64, y: f64| {
+        let (u, v) = (x * scale, y * scale);
+        let (u0, v0) = (u.floor(), v.floor());
+        let (fu, fv) = (u - u0, v - v0);
+        let (u0, v0) = (u0 as i64, v0 as i64);
+        let value = (1.0 - fu) * (1.0 - fv) * native(u0, v0)
+            + fu * (1.0 - fv) * native(u0 + 1, v0)
+            + (1.0 - fu) * fv * native(u0, v0 + 1)
+            + fu * fv * native(u0 + 1, v0 + 1);
+        Some([value as f32; 3])
+    }
+}
+
+fn median_sharpness(sample: impl Fn(f64, f64) -> Option<[f32; 3]> + Sync) -> f64 {
+    use super::super::tone::world_aligned_native_tone_tile;
+    let tile = world_aligned_native_tone_tile(0, 1, (0, 0, 255, 255), sample);
+    let mut values = tile
+        .native_sharpness
+        .unwrap()
+        .into_iter()
+        .flatten()
+        .map(f64::from)
+        .collect::<Vec<_>>();
+    values.sort_by(f64::total_cmp);
+    values[values.len() / 2]
+}
+
+/// 2B.35 regression (李东): at 1 world px spacing a 0.97 station scored far
+/// above a 0.65 station showing the same content. The scale-fair estimate
+/// must score them alike (需求 16.8, 2026-12-15).
+#[test]
+fn revisit_sharpness_does_not_favour_a_higher_magnification_station() {
+    let content = |x: f64, y: f64| {
+        0.4 + 0.15
+            * (x * std::f64::consts::TAU / 16.0).sin()
+            * (y * std::f64::consts::TAU / 16.0).sin()
+    };
+    let low = median_sharpness(magnified_station(0.65, content, 0.02));
+    let high = median_sharpness(magnified_station(0.97, content, 0.02));
+    let ratio = high / low;
+    assert!(
+        (0.85..=1.15).contains(&ratio),
+        "low {low}, high {high}, ratio {ratio}"
+    );
+    // The former 1 world px estimate on the same two stations shows the bias.
+    let one_px = |sample: &dyn Fn(f64, f64) -> Option<[f32; 3]>| {
+        let mut energy = 0.0;
+        let mut count = 0.0;
+        for y in (8..248).step_by(16) {
+            for x in (8..248).step_by(16) {
+                let l = |dx: i32, dy: i32| {
+                    f64::from(sample(f64::from(x + dx), f64::from(y + dy)).unwrap()[0])
+                };
+                let lap = 4.0 * l(0, 0) - l(-1, 0) - l(1, 0) - l(0, -1) - l(0, 1);
+                energy += lap * lap;
+                count += 1.0;
+            }
+        }
+        (energy / count).sqrt()
+    };
+    let former = one_px(&magnified_station(0.97, content, 0.02))
+        / one_px(&magnified_station(0.65, content, 0.02));
+    assert!(former > 1.15, "former 1px ratio {former}");
+}
+
+/// Pixel noise alone must score below real detail of the same amplitude.
+#[test]
+fn revisit_sharpness_ranks_detail_above_pixel_noise() {
+    let detail = |x: f64, y: f64| {
+        0.4 + 0.05
+            * (x * std::f64::consts::TAU / 16.0).sin()
+            * (y * std::f64::consts::TAU / 16.0).sin()
+    };
+    let flat = |_: f64, _: f64| 0.4;
+    let signal = median_sharpness(magnified_station(0.97, detail, 0.0));
+    let noise = median_sharpness(magnified_station(0.97, flat, 0.05));
+    assert!(signal > 1.3 * noise, "signal {signal}, noise {noise}");
 }

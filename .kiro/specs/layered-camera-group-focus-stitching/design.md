@@ -2738,6 +2738,13 @@ flowchart LR
 `compositor::refine_station_ownership` 在全部原生字段就绪后用 alpha-expansion 复审机位归属。能量原来只有
 相邻格之间的接缝代价（色差、原生细节不一致、校准残差、无接受关系的站对 10000 惩罚）。现在每格再加
 一元项 `1.0 × max(0, s_best − s_owner) / (s_best + 0.25 × median(s_best))`，其中 `s` 是
-`ToneTile::native_sharpness`（`world_aligned_native_tone_tile` 在格中心取 4×4 个 1px 原生样本，计算内侧
-2×2 的四邻域亮度 Laplacian RMS）。alpha-expansion 的偏好项与接受判据（新能量必须更低）都包含这一项。
+`ToneTile::native_sharpness`。alpha-expansion 的偏好项与接受判据（新能量必须更低）都包含这一项。
 没有原生样本的路径 `native_sharpness` 为 `None`，能量与修订前完全相同。
+
+`s` 的测量（2026-12-15 修订，2B.37）：`world_aligned_native_tone_tile` 把每个 16px 格分成 4×4 个
+`REVISIT_SHARPNESS_BLOCK = 4` 世界像素的小块，每块取 2×2 个原生样本（块内偏移 0.5 与 2.5）的亮度平均，
+在内侧 2×2 块上算间距 4 的四邻域 Laplacian，得到每格平方和与个数；`aggregate_cell_sharpness` 再取
+本格与 3×3 邻格全部值的 RMS（本格样本不全时为 `None`）。每格多取 64 个原生样本（原来 16 个）。
+2B.35 的 1px 版本偏向高倍率机位，见需求 16.8 的 2026-12-15 说明；单元测试
+`revisit_sharpness_does_not_favour_a_higher_magnification_station` 以 0.65 与 0.97 两种倍率采样同一内容，
+要求新估计比值在 0.85–1.15 内，并确认旧的 1px 估计比值大于 1.15。

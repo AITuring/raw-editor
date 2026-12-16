@@ -82,10 +82,18 @@ pub(in crate::panorama_utils::stack_pipeline) fn gaussian_cells<const N: usize>(
 /// Integrate the renderer's native source sampler on the world analysis grid.
 /// The deterministic quadrature averages each 16px cell before the 64px blur;
 /// no fused raster or independently positioned source-grid cell is substituted.
-/// Native 1px sharpness of one analysis cell: RMS of the 4-neighbour luma
-/// Laplacian at the inner 2×2 of a 4×4 block of 1px-spaced native samples at
-/// the cell centre (需求 16.8). `None` unless all 16 samples exist, so a
-/// coverage edge never reads as a soft (or a sharp) cell.
+/// World spacing of the revisit sharpness Laplacian (需求 16.8, 2026-12-15).
+/// Coarser than every station's native pixel (the coarsest seen is about
+/// 1.56 world px), so a high-magnification station is not favoured merely
+/// because 1 world px is closer to its native pixel.
+pub(crate) const REVISIT_SHARPNESS_BLOCK: u32 = 4;
+
+/// Squared-Laplacian sum and count of one analysis cell at the scale-fair
+/// spacing (需求 16.8): the cell is split into 4×4 blocks of
+/// `REVISIT_SHARPNESS_BLOCK` world px, each block is the luma mean of 2×2
+/// native samples, and the 4-neighbour Laplacian is taken at the inner 2×2
+/// blocks. `None` unless all 64 samples exist, so a coverage edge never reads
+/// as a soft (or a sharp) cell.
 #[allow(clippy::too_many_arguments)]
 fn native_cell_sharpness<F>(
     left: u32,
@@ -96,25 +104,36 @@ fn native_cell_sharpness<F>(
     column: u32,
     stride: u32,
     sample: &F,
-) -> Option<f32>
+) -> Option<(f64, u32)>
 where
     F: Fn(f64, f64) -> Option<[f32; 3]>,
 {
-    let origin_x = left + column * stride + (stride / 2).saturating_sub(2);
-    let origin_y = top + row * stride + (stride / 2).saturating_sub(2);
-    if origin_x + 3 > right || origin_y + 3 > bottom {
+    let block = REVISIT_SHARPNESS_BLOCK;
+    let span = 4 * block;
+    let origin_x = left + column * stride + (stride.saturating_sub(span)) / 2;
+    let origin_y = top + row * stride + (stride.saturating_sub(span)) / 2;
+    if origin_x + span - 1 > right || origin_y + span - 1 > bottom {
         return None;
     }
+    let half = f64::from(block) / 2.0;
     let mut luma = [[0.0f64; 4]; 4];
-    for (dy, luma_row) in luma.iter_mut().enumerate() {
-        for (dx, value) in luma_row.iter_mut().enumerate() {
-            let rgb = sample(
-                f64::from(origin_x + dx as u32),
-                f64::from(origin_y + dy as u32),
-            )?;
-            *value = 0.2126 * f64::from(rgb[0])
-                + 0.7152 * f64::from(rgb[1])
-                + 0.0722 * f64::from(rgb[2]);
+    for (by, luma_row) in luma.iter_mut().enumerate() {
+        for (bx, value) in luma_row.iter_mut().enumerate() {
+            let x0 = f64::from(origin_x + bx as u32 * block);
+            let y0 = f64::from(origin_y + by as u32 * block);
+            let mut sum = 0.0;
+            for sy in 0..2 {
+                for sx in 0..2 {
+                    let rgb = sample(
+                        x0 + (f64::from(sx) + 0.5) * half - 0.5,
+                        y0 + (f64::from(sy) + 0.5) * half - 0.5,
+                    )?;
+                    sum += 0.2126 * f64::from(rgb[0])
+                        + 0.7152 * f64::from(rgb[1])
+                        + 0.0722 * f64::from(rgb[2]);
+                }
+            }
+            *value = sum / 4.0;
         }
     }
     let mut energy = 0.0;
@@ -128,7 +147,32 @@ where
             energy += laplacian * laplacian;
         }
     }
-    Some((energy / 4.0).sqrt() as f32)
+    Some((energy, 4))
+}
+
+/// RMS of the cell's and its 3×3 neighbours' Laplacians (需求 16.8). A cell
+/// whose own samples are incomplete stays `None`.
+fn aggregate_cell_sharpness(
+    cells: &[Option<(f64, u32)>],
+    width: usize,
+    height: usize,
+) -> Vec<Option<f32>> {
+    (0..cells.len())
+        .map(|i| {
+            cells[i]?;
+            let (x, y) = (i % width, i / width);
+            let (mut energy, mut count) = (0.0, 0u32);
+            for ny in y.saturating_sub(1)..(y + 2).min(height) {
+                for nx in x.saturating_sub(1)..(x + 2).min(width) {
+                    if let Some((e, n)) = cells[ny * width + nx] {
+                        energy += e;
+                        count += n;
+                    }
+                }
+            }
+            Some((energy / f64::from(count)).sqrt() as f32)
+        })
+        .collect()
 }
 
 pub(crate) fn world_aligned_native_tone_tile<F>(
@@ -244,7 +288,11 @@ where
         world_stride: f64::from(stride),
         cell_mean,
         native_detail: Some(native_detail),
-        native_sharpness: Some(cells.iter().map(|cell| cell.3).collect()),
+        native_sharpness: Some(aggregate_cell_sharpness(
+            &cells.iter().map(|cell| cell.3).collect::<Vec<_>>(),
+            width as usize,
+            height as usize,
+        )),
         cell_coverage: weights.iter().map(|v| v[0] as f32).collect(),
     }
 }
