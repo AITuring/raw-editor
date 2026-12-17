@@ -1161,6 +1161,7 @@
       "saveWithMetadata": "Zapisz z metadanymi"
     },
     "recovery": {
+      "checkpointFull": "Na dysku z danymi odzyskiwania eksportu brakuje miejsca. Zwolnij miejsce na dysku z danymi aplikacji i spróbuj ponownie.",
       "confirm": "Usunąć wpis? Oryginały i wyeksportowane pliki zostaną zachowane.",
       "discard": "Usuń wpis",
       "resume": "Wznów eksport",

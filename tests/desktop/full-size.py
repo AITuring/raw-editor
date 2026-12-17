@@ -45,11 +45,10 @@ print(time.process_time())
 
 
 def snapshot(out):
-    return {p.name: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
-            for p in out.glob('*.jpg') if p.is_file()}
+    return file_snapshot(p for p in out.glob('*.jpg') if p.is_file())
 
 
-def raw_snapshot(paths):
+def file_snapshot(paths):
     return {p.name: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
             for p in map(Path, paths)}
 
@@ -57,8 +56,15 @@ def raw_snapshot(paths):
 def run(root, ui, options, disk):
     home = root / 'profile'
     home.mkdir()
-    out = (disk.mount if disk else root) / '成片'
+    out = (disk.mount if disk and not options.checkpoint_full else root) / '成片'
     out.mkdir()
+    if options.checkpoint_full:
+        jobs = disk.mount / 'jobs'
+        jobs.mkdir()
+        assert jobs.stat().st_dev != out.stat().st_dev
+        profile = home / 'Library/Application Support' / support['APP']
+        profile.mkdir(parents=True)
+        (profile / 'export-jobs-v1').symlink_to(jobs, target_is_directory=True)
     if options.disk_full:
         disk.fill()
     paths = []
@@ -122,7 +128,7 @@ def run(root, ui, options, disk):
             ]
         Path(str(dest)+'.rrdata').write_text(json.dumps(dict(version=1,adjustments=edits)))
         paths.append(str(dest))
-    originals = raw_snapshot(paths) if options.pressure or options.recovery else None
+    originals = file_snapshot(paths) if options.pressure or options.recovery or options.checkpoint_full else None
     env = dict(os.environ)
     env.pop('RAW_EDITOR_TEST_EXPORT_RECHECK_MIB', None)
     if options.pressure:
@@ -158,6 +164,8 @@ def run(root, ui, options, disk):
             phases = ['cancel']
         elif options.disk_full:
             phases = ['full-disk','restored']
+        elif options.checkpoint_full:
+            phases = ['interrupt', 'checkpoint-full', 'restored']
         elif options.disconnect:
             phases = ['interrupt','offline','restored']
         for phase in phases:
@@ -181,6 +189,12 @@ def run(root, ui, options, disk):
                             app.wait(timeout=20)
                             previous = snapshot(out)
                             assert set(previous) == set(names[:interrupt_after]), previous
+                            if options.checkpoint_full:
+                                plan, = jobs.glob('*/plan.json')
+                                record_paths = [plan, plan.with_name('plan.backup.json'), plan.with_name('0.json')]
+                                records = file_snapshot(record_paths)
+                                disk.fill(exhaust=True)
+                                break
                             if options.disconnect:
                                 # Exercise the backup plan and put a different directory
                                 # at the exact same path while the real volume is offline.
@@ -207,7 +221,13 @@ def run(root, ui, options, disk):
                             assert snapshot(out) == previous
                             break
                         if action == 'paused':
-                            assert options.disk_full and not any(out.iterdir())
+                            if options.checkpoint_full:
+                                assert phase == 'checkpoint-full' and snapshot(out) == previous
+                                assert {p.name for p in out.iterdir()} == set(previous)
+                                assert file_snapshot(record_paths) == records
+                                assert data['completed'] == 1 and data['failed'] == 0
+                            else:
+                                assert options.disk_full and not any(out.iterdir())
                             disk.filler.unlink()
                             break
                         if action == 'restored':
@@ -242,8 +262,13 @@ def run(root, ui, options, disk):
                        cpu=round(usage.ru_utime+usage.ru_stime,3)),flush=True)
     if options.recovery:
         verify_recovery(progress, len(paths), interrupt_after)
+    if options.checkpoint_full:
+        assert not any(jobs.iterdir()), 'Completed checkpoint job still present'
+        attempts = [(e['index'], e['success'], e['total']) for e in progress]
+        assert attempts == [(0, True, 4), (1, False, 3), (1, True, 3),
+                            (2, True, 3), (3, True, 3)], attempts
     if originals is not None:
-        assert raw_snapshot(paths) == originals, 'A source RAW changed during export'
+        assert file_snapshot(paths) == originals, 'A source RAW changed during export'
         print('UNCHANGED RAW', len(originals), flush=True)
     from PIL import Image
     files = sorted(out.iterdir())
@@ -284,6 +309,8 @@ if __name__=='__main__':
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--recovery',action='store_true')
     mode.add_argument('--disk-full',action='store_true')
+    mode.add_argument('--checkpoint-full', action='store_true',
+                      help='Exhaust only the recovery volume after the first published JPEG')
     mode.add_argument('--disconnect',action='store_true')
     parser.add_argument('--all',action='store_true')
     mode.add_argument('--high-repeat', action='store_true', help='Three rounds of the same four high-ISO photographs')
@@ -291,14 +318,15 @@ if __name__=='__main__':
     mode.add_argument('--low-iso',action='store_true')
     mode.add_argument('--cancel',action='store_true')
     args=parser.parse_args()
-    if args.all and any((args.low_iso, args.high_iso, args.high_repeat, args.disk_full, args.disconnect, args.cancel)):
+    volume_test = args.disk_full or args.checkpoint_full or args.disconnect
+    if args.all and any((args.low_iso, args.high_iso, args.high_repeat, volume_test, args.cancel)):
         parser.error('--all may only be combined with --recovery or a normal export')
-    if args.recovery and args.format != 'jpg':
-        parser.error('--recovery expects JPEG output')
-    if args.pressure and (args.disk_full or args.disconnect or args.cancel or args.format != 'jpg'):
+    if (args.recovery or args.checkpoint_full) and args.format != 'jpg':
+        parser.error('Recovery tests expect JPEG output')
+    if args.pressure and (volume_test or args.cancel or args.format != 'jpg'):
         parser.error('--pressure requires a JPEG export or recovery run')
     args.exe=args.exe.resolve()
     with TemporaryDirectory(prefix='export-full-') as tmp:
-        with (ExportVolume() if args.disk_full or args.disconnect else nullcontext()) as disk:
+        with (ExportVolume() if volume_test else nullcontext()) as disk:
             with cpu_load() if args.pressure else nullcontext():
                 run(Path(tmp),args.ui,args,disk)

@@ -1126,6 +1126,7 @@
       "saveWithMetadata": "保存时包含元数据"
     },
     "recovery": {
+      "checkpointFull": "导出恢复记录所在的磁盘空间不足。请在存放应用数据的磁盘上腾出空间后重试。",
       "confirm": "仅移除恢复记录，保留原片和已导出的文件。",
       "discard": "移除记录",
       "resume": "继续导出",

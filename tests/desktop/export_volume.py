@@ -1,4 +1,5 @@
 """Small, throwaway macOS volume for native batch export fault tests."""
+import errno
 import os
 from pathlib import Path
 import shutil
@@ -34,6 +35,7 @@ class ExportVolume:
         self.command('attach', '-nobrowse', '-noautoopen', '-mountpoint', self.mount, self.image)
         if not self.mount.is_mount() or self.root.stat().st_dev == self.mount.stat().st_dev:
             raise RuntimeError('Expected a private test disk')
+        self.device = self.mount.stat().st_dev
 
     def detach(self):
         if self.mount.is_mount():
@@ -42,15 +44,29 @@ class ExportVolume:
             raise RuntimeError('Test disk still mounted')
         self.mount.mkdir(exist_ok=True)
 
-    def fill(self):
+    def fill(self, *, exhaust=False):
         usage = shutil.disk_usage(self.mount)
-        if not self.mount.is_mount() or usage.total > 100 * 1024**2:
+        if (not self.mount.is_mount() or self.mount.stat().st_dev != self.device
+                or self.device == self.root.stat().st_dev or usage.total > 100 * 1024**2):
             raise RuntimeError('Refusing to fill anything except the temporary 96 MiB disk')
-        count = usage.free // (256 * 1024) - 1
-        with self.filler.open('xb') as file:
-            for _ in range(count):
-                file.write(b'x' * (256 * 1024))
-            file.flush()
+        chunk = b'x' * (256 * 1024)
+        with self.filler.open('xb', buffering=0) as file:
+            if os.fstat(file.fileno()).st_dev != self.device:
+                raise RuntimeError('Test disk changed before writing')
+            for _ in range(usage.free // len(chunk) - 1):
+                file.write(chunk)
+            if exhaust:
+                # A checkpoint needs only one allocation block. Stop on the
+                # actual filesystem error, with a hard bound even on failure.
+                block = bytes(os.fstatvfs(file.fileno()).f_frsize)
+                try:
+                    for _ in range(usage.total // len(block) + 1):
+                        file.write(block)
+                except OSError as error:
+                    if error.errno != errno.ENOSPC:
+                        raise
+                else:
+                    raise RuntimeError('Expected ENOSPC on the isolated checkpoint disk')
             os.fsync(file.fileno())
         print('TEST VOLUME FREE', shutil.disk_usage(self.mount).free, flush=True)
 

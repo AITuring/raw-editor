@@ -23,9 +23,9 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
-use std::sync::atomic::{AtomicBool, AtomicUsize};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 use tauri::Emitter;
 use tauri::Manager;
@@ -493,12 +493,14 @@ pub(super) async fn export_images_impl(
             items: items.into_iter(),
             active: num_threads,
         }));
-        let paused = Arc::new(AtomicBool::new(false));
+        // Join order is unrelated to failure order. Keep the actual cause
+        // of the pause even if an earlier file also failed independently.
+        let pause_reason = Arc::new(OnceLock::<String>::new());
         let mut join_handles = Vec::new();
         for worker in 0..num_threads.min(total_paths) {
             let pipeline = pipeline.clone();
             let queue = Arc::clone(&queue);
-            let paused = Arc::clone(&paused);
+            let pause_reason = Arc::clone(&pause_reason);
             let job = job.clone();
             let app_handle_clone = app_handle.clone();
             let context_clone = Arc::clone(&context);
@@ -515,11 +517,11 @@ pub(super) async fn export_images_impl(
                 let mut completed = Vec::new();
                 let mut memory = sysinfo::System::new();
                 while !cancellation_token_clone.load(Ordering::SeqCst)
-                    && !paused.load(Ordering::SeqCst)
+                    && pause_reason.get().is_none()
                 {
                     let mut decoding = pipeline.as_ref().map(|p| p.decode.lock().unwrap());
                     let mut publishing = None;
-                    if paused.load(Ordering::SeqCst)
+                    if pause_reason.get().is_some()
                         || cancellation_token_clone.load(Ordering::SeqCst)
                     {
                         break;
@@ -714,7 +716,7 @@ pub(super) async fn export_images_impl(
                                 });
                             }
                             publishing = Some(publisher);
-                            if paused.load(Ordering::SeqCst) {
+                            if pause_reason.get().is_some() {
                                 return Ok(());
                             }
                             ensure_export_not_cancelled(&cancellation_token_clone)?;
@@ -803,25 +805,25 @@ pub(super) async fn export_images_impl(
                         publishing = Some(pipeline.publish.lock().unwrap());
                     }
                     if cancellation_token_clone.load(Ordering::SeqCst)
-                        || (publishing.is_some() && paused.load(Ordering::SeqCst))
+                        || (publishing.is_some() && pause_reason.get().is_some())
                     {
                         break;
                     }
                     let result = result.map_err(|error| {
                         if let Some(ticket) = &ticket {
                             let unavailable = ticket.check_destination().err();
-                            if unavailable.is_some() || super::recovery::storage_exhausted(&error) {
-                                paused.store(true, Ordering::SeqCst);
-                            }
+                            let pause =
+                                unavailable.is_some() || super::recovery::storage_exhausted(&error);
                             let detail = unavailable.unwrap_or(error);
-                            if let Err(checkpoint) = ticket.failed(&detail) {
-                                paused.store(true, Ordering::SeqCst);
-                                return format!(
-                                    "{}: {detail}. {checkpoint}",
-                                    source_path.display()
-                                );
+                            let message = format!("{}: {detail}", source_path.display());
+                            if pause {
+                                let _ = pause_reason.set(message.clone());
                             }
-                            format!("{}: {detail}", source_path.display())
+                            if let Err(checkpoint) = ticket.failed(&detail) {
+                                let _ = pause_reason.set(checkpoint.clone());
+                                return format!("{message}. {checkpoint}");
+                            }
+                            message
                         } else {
                             format!("{}: {error}", source_path.display())
                         }
@@ -867,9 +869,9 @@ pub(super) async fn export_images_impl(
         );
         let errors = summary.errors;
         let failure = errors.first().map(|first| {
-            if paused.load(Ordering::SeqCst) {
+            if let Some(reason) = pause_reason.get() {
                 format!(
-                    "Export paused. {} photos not started. {first}",
+                    "Export paused. {} photos not started. {reason}",
                     total_paths.saturating_sub(summary.completed)
                 )
             } else if total_paths == 1 {

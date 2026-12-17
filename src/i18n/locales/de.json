@@ -1117,6 +1117,7 @@
       "saveWithMetadata": "Mit Metadaten speichern"
     },
     "recovery": {
+      "checkpointFull": "Auf dem Datenträger für die Exportwiederherstellung ist kein Platz mehr. Gib auf dem Datenträger mit den App-Daten Speicherplatz frei und versuche es erneut.",
       "confirm": "Eintrag entfernen? Originale und exportierte Dateien bleiben erhalten.",
       "discard": "Eintrag entfernen",
       "resume": "Export fortsetzen",

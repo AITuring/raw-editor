@@ -55,6 +55,9 @@ impl Destination {
 // Encoders return formatted errors across the streaming boundary. Recognise
 // the native error code even when the OS message itself is localised.
 pub(super) fn storage_exhausted(message: &str) -> bool {
+    if message.starts_with(CHECKPOINT_FULL) {
+        return true;
+    }
     #[cfg(unix)]
     let codes = [libc::ENOSPC, libc::EDQUOT, libc::EFBIG];
     #[cfg(windows)]
@@ -188,6 +191,21 @@ impl Decode {
     }
 }
 
+// The desktop UI uses this stable tag to distinguish the app data volume
+// from the export destination without parsing localized OS messages.
+const CHECKPOINT_FULL: &str = "[export-checkpoint-full]";
+
+fn checkpoint_error(path: &Path, error: io::Error) -> String {
+    let tag = match error.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => CHECKPOINT_FULL,
+        _ => "",
+    };
+    format!(
+        "{tag}Cannot save export checkpoint {}: {error}",
+        path.display()
+    )
+}
+
 fn save(path: &Path, data: &impl Serialize) -> Result<(), String> {
     let write = || -> io::Result<()> {
         let mut file = NamedTempFile::new_in(path.parent().unwrap())?;
@@ -199,7 +217,7 @@ fn save(path: &Path, data: &impl Serialize) -> Result<(), String> {
         file.persist(path)?;
         Ok(())
     };
-    write().map_err(|e| format!("Cannot save export checkpoint {}: {e}", path.display()))
+    write().map_err(|e| checkpoint_error(path, e))
 }
 
 fn digest(path: &Path) -> io::Result<String> {
@@ -353,7 +371,7 @@ impl Job {
     pub fn create(app: &AppHandle, plan: &Plan) -> Result<Self, String> {
         let mut job = Self::at(jobs_dir(app)?, Uuid::new_v4());
         job.destination = plan.destination.clone();
-        fs::create_dir_all(&job.root).map_err(|e| e.to_string())?;
+        fs::create_dir_all(&job.root).map_err(|e| checkpoint_error(&job.root, e))?;
         if let Err(e) = job.save_plan(plan) {
             let _ = job.remove();
             return Err(e);
@@ -673,6 +691,19 @@ mod tests {
                 .len(),
             3
         );
+    }
+
+    #[test]
+    fn only_full_checkpoint_storage_gets_the_app_data_warning() {
+        let path = Path::new("jobs/1.json");
+        for kind in [io::ErrorKind::StorageFull, io::ErrorKind::QuotaExceeded] {
+            let message = checkpoint_error(path, io::Error::new(kind, "磁盘空间不足"));
+            assert!(message.starts_with(CHECKPOINT_FULL));
+            assert!(message.contains("磁盘空间不足"));
+        }
+        for kind in [io::ErrorKind::PermissionDenied, io::ErrorKind::FileTooLarge] {
+            assert!(!checkpoint_error(path, kind.into()).contains(CHECKPOINT_FULL));
+        }
     }
 
     #[test]

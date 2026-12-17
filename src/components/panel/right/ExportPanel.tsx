@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import debounce from 'lodash.debounce';
 import Switch from '../../ui/Switch';
 import ExportRecovery from '../../modals/ExportRecovery';
+import ExportErrorMessage from '../../ui/ExportErrorMessage';
 import Button from '../../ui/Button';
 import Dropdown from '../../ui/Dropdown';
 import Slider from '../../ui/Slider';
@@ -956,7 +957,7 @@ export default function ExportPanel({
         {status === Status.Error && (
           <div role="alert" className="max-h-24 overflow-auto break-all text-xs text-status-error">
             <XCircle aria-hidden="true" className="inline-block" size={14} />{' '}
-            {errorMessage || t('export.status.failed')}
+            <ExportErrorMessage message={errorMessage || t('export.status.failed')} />
           </div>
         )}
         {status === Status.Success && (

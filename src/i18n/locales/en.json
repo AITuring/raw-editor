@@ -1128,6 +1128,7 @@
       "saveWithMetadata": "Save with Metadata"
     },
     "recovery": {
+      "checkpointFull": "The disk holding export recovery records is full. Free space on the disk that stores app data, then retry.",
       "confirm": "Remove the recovery record? Originals and exported files will be kept.",
       "discard": "Remove record",
       "resume": "Resume export",

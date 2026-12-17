@@ -1139,6 +1139,7 @@
       "saveWithMetadata": "Guardar con metadatos"
     },
     "recovery": {
+      "checkpointFull": "El disco que guarda los registros de recuperación de exportaciones está lleno. Libera espacio en el disco de datos de la aplicación y vuelve a intentarlo.",
       "confirm": "¿Eliminar el registro? Se conservarán los originales y los archivos exportados.",
       "discard": "Eliminar registro",
       "resume": "Reanudar",

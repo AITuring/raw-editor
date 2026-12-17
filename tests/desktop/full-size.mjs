@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import i18n from '../../src/i18n';
 
 export async function testFullSize(
   { paths, fullSize, phase, interruptAfter = 1, format = 'jpg', bitDepth = 8 },
@@ -33,17 +34,46 @@ export async function testFullSize(
     await report('blocked', { error });
     return;
   }
-  if (phase === 'resume' || phase === 'restored') {
+  if (phase === 'resume' || phase === 'restored' || phase === 'checkpoint-full') {
     const jobs = () => invoke('list_export_jobs');
     const click = async (selector) =>
       (await waitFor(() => document.querySelector(selector + ':not(:disabled)'))).click();
     const [job] = await jobs();
+    if (phase === 'checkpoint-full') {
+      if (job.completed !== 1 || job.total !== paths.length) throw Error(JSON.stringify(job));
+      await click('[data-export-recovery]');
+      await click('[data-export-resume]');
+      const details = await waitFor(() =>
+        document.querySelector('dialog[open] [role="alert"] [data-export-checkpoint-full]'),
+      );
+      const summary = details.querySelector('summary');
+      if (details.open || summary.textContent !== i18n.t('export.recovery.checkpointFull'))
+        throw Error('Missing localized checkpoint warning');
+      summary.click();
+      const error = details.querySelector('p').textContent;
+      if (
+        !details.open ||
+        !['Export paused', 'Cannot save export checkpoint', 'os error 28'].every((part) => error.includes(part))
+      )
+        throw Error('Expected checkpoint ENOSPC: ' + error);
+      const [paused] = await jobs();
+      if (paused?.id !== job.id || paused.total !== job.total) throw Error('Lost original job');
+      await progressReports;
+      await report('paused', {
+        warning: summary.textContent,
+        error,
+        completed: paused.completed,
+        failed: paused.failed.length,
+      });
+      return;
+    }
     if (phase === 'restored') {
       await report('restored', { completed: job.completed, failed: job.failed.length });
       await click('[data-export-recovery]');
       await click('[data-export-resume]');
       await waitFor(() => !document.querySelector('[data-export-recovery]'), 240000);
       if ((await jobs()).length) throw Error('job still listed');
+      await progressReports;
       await report('done', { ms: null });
       return;
     }
@@ -111,6 +141,7 @@ export async function testFullSize(
     const [job] = await invoke('list_export_jobs');
     if (
       !outcome?.includes('Export paused') ||
+      outcome.includes('[export-checkpoint-full]') ||
       job.completed !== 0 ||
       !job.failed.length ||
       job.failed.length > 2 ||

@@ -1139,6 +1139,7 @@
       "saveWithMetadata": "Enregistrer avec les métadonnées"
     },
     "recovery": {
+      "checkpointFull": "Le disque contenant les données de reprise des exports est plein. Libérez de l’espace sur le disque des données de l’application, puis réessayez.",
       "confirm": "Supprimer le suivi ? Les originaux et les fichiers exportés seront conservés.",
       "discard": "Supprimer le suivi",
       "resume": "Reprendre",

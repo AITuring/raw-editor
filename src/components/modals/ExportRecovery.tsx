@@ -7,6 +7,7 @@ import { Invokes } from '../ui/AppProperties';
 import Button from '../ui/Button';
 import { Status } from '../ui/ExportImportProperties';
 import TaskProgress from '../ui/TaskProgress';
+import ExportErrorMessage from '../ui/ExportErrorMessage';
 
 interface ExportJob {
   id: string;
@@ -123,7 +124,7 @@ export default function ExportRecovery({ inline = false }: { inline?: boolean })
           </div>
           {error && (
             <div role="alert" className="break-all text-xs text-status-error">
-              {error}
+              <ExportErrorMessage message={error} />
             </div>
           )}
           {busy ? (
@@ -155,7 +156,9 @@ export default function ExportRecovery({ inline = false }: { inline?: boolean })
                       <p title={file.path} className="truncate">
                         {file.index + 1}. {file.path.split(/[\\/]/).pop()}
                       </p>
-                      <p className="break-all text-status-error">{file.error}</p>
+                      <div className="break-all text-status-error">
+                        <ExportErrorMessage message={file.error} />
+                      </div>
                     </div>
                     <Button
                       variant="secondary"

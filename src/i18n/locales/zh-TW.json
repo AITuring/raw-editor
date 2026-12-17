@@ -1126,6 +1126,7 @@
       "saveWithMetadata": "儲存時包含後設資料"
     },
     "recovery": {
+      "checkpointFull": "儲存匯出復原紀錄的磁碟空間不足。請在存放應用程式資料的磁碟上騰出空間後再試一次。",
       "confirm": "僅移除復原記錄，保留原始照片和已匯出的檔案。",
       "discard": "移除記錄",
       "resume": "繼續匯出",

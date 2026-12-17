@@ -1139,6 +1139,7 @@
       "saveWithMetadata": "Salva con Metadati"
     },
     "recovery": {
+      "checkpointFull": "Il disco che contiene i dati di ripristino delle esportazioni è pieno. Libera spazio sul disco dei dati dell’app e riprova.",
       "confirm": "Eliminare la voce? Gli originali e i file esportati verranno conservati.",
       "discard": "Elimina voce",
       "resume": "Riprendi",

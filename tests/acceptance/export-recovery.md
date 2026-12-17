@@ -69,6 +69,26 @@ python3 tests/desktop/compare-full-size.py tests/acceptance/export-pressure-resu
 - `--pressure` 启动两个独立的 SHA-256 计算进程。调试版通过 `RAW_EDITOR_TEST_EXPORT_RECHECK_MIB=6144` 将首次领取之后的可用内存读数限制在 6 GiB，实际内存更低时以实测为准。要求开始时满足双线程条件，随后日志记录降并发，整批只由一个线程输出且没有解码与发布重叠。该方法只模拟调度输入，不能验证小内存硬件的实际换页和内存峰值。
 - `--all --recovery` 在第 10 张发布后终止隔离应用，重启后只应提交第 11 至 50 张。第 49、50 张人为制造同名目录冲突，移除冲突后按原序号逐张重试。每轮核对已发布文件的内容与修改时间，最后与连续导出逐张比对。恢复段耗时含界面操作和校验等待，单独记录，不计入连续导出的 P95。
 
+### 2026-12-17 恢复记录所在卷写满
+
+在 macOS Apple Silicon 上用隔离调试程序 `3f31ba1da45b8e6e7e1a4e9060b6a402c64bb65b852b61a505ac751d50d1e238`（SHA-256）测试四机型各一张 RAW，沿用 V26、双蒙版和 JPEG 品质 91。三种故障均只操作临时 96 MiB HFS+ 映像。
+
+| 场景 | 暂停时的行为 | 恢复结果 |
+| --- | --- | --- |
+| 仅恢复记录卷写满 | 第一张完成后终止测试进程，将存放 `export-jobs-v1` 的卷写至 0 字节可用。重启点「继续导出」，第二张无法写入临时文件记录，收到 ENOSPC。界面提示清理应用数据所在磁盘，展开可见系统错误码 28。 | 主计划、备份、第一张收据及成片的哈希与修改时间未变。失败收据也无法写入，故重启时显示已完成 1 张、失败 0 张、待处理 3 张。释放空间后只补第 2 至 4 张，原片副本内容和修改时间均未变。 |
+| 仅成片卷写满 | 剩余 487424 字节，第一张 JPEG 写入失败，未误报为恢复记录空间不足。 | 失败 1 张、待处理 3 张，释放空间后完成 4 张。 |
+| 卸载成片卷后在原位置创建同名目录 | 拒绝写入替代目录。主计划故意损坏，使用备份恢复。 | 重挂原卷后保留第一张，只补余下 3 张。 |
+
+三组输出均通过完整解码和 ICC 检查，每组 4 张的文件名、尺寸和 SHA-256 与带蒙版基线一致。测试映像已卸载。此次未在写入过程中拔出物理磁盘，也未写满系统盘。
+
+按下节准备隔离测试程序和页面，运行以下命令。
+
+```sh
+python3 tests/desktop/full-size.py output/batch-check/ui --masked --checkpoint-full
+python3 tests/desktop/full-size.py output/batch-check/ui --masked --disk-full
+python3 tests/desktop/full-size.py output/batch-check/ui --masked --disconnect
+```
+
 ## 复测
 
 按[批处理实测](batch-delivery.md)准备隔离桌面构建、两批 RAW 样片、环境变量和 Pillow。在 macOS 使用临时 APFS 克隆，测试包的标识符和数据目录与日常版分开。
