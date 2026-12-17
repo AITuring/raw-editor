@@ -1,6 +1,6 @@
 """Run on macOS with the isolated desktop binary and test bundle from batch-delivery.md."""
 import argparse
-from contextlib import nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from export_volume import ExportVolume
 import hashlib
 import json
@@ -10,17 +10,48 @@ import queue
 import resource
 import runpy
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import threading
 import time
 from http.server import ThreadingHTTPServer
 
 support = runpy.run_path(str(Path(__file__).with_name('auto-batch.py')))
+verify_recovery = runpy.run_path(str(Path(__file__).with_name('compare-full-size.py')))['verify_recovery']
+
+
+@contextmanager
+def cpu_load():
+    # Two bounded CPU jobs, no memory balloon. EOF stops them even if the
+    # harness exits unexpectedly. Reap after STATS to exclude their CPU/RSS.
+    worker = """
+import hashlib, select, sys, time
+data = bytes(1024 * 1024)
+deadline = time.monotonic() + 1200
+while time.monotonic() < deadline and not select.select([sys.stdin], [], [], 0)[0]:
+    hashlib.sha256(data).digest()
+print(time.process_time())
+"""
+    with ExitStack() as stack:
+        jobs = [stack.enter_context(subprocess.Popen(
+            [sys.executable, '-c', worker], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            text=True)) for _ in range(2)]
+        start = time.monotonic()
+        yield
+        assert all(job.poll() is None for job in jobs), 'Background load stopped early'
+        seconds = time.monotonic() - start
+        cpu = [round(float(job.communicate(timeout=10)[0]), 3) for job in jobs]
+        print('LOAD', dict(seconds=round(seconds, 3), cpuSeconds=cpu), flush=True)
 
 
 def snapshot(out):
     return {p.name: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
             for p in out.glob('*.jpg') if p.is_file()}
+
+
+def raw_snapshot(paths):
+    return {p.name: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
+            for p in map(Path, paths)}
 
 
 def run(root, ui, options, disk):
@@ -91,7 +122,12 @@ def run(root, ui, options, disk):
             ]
         Path(str(dest)+'.rrdata').write_text(json.dumps(dict(version=1,adjustments=edits)))
         paths.append(str(dest))
+    originals = raw_snapshot(paths) if options.pressure or options.recovery else None
     env = dict(os.environ)
+    env.pop('RAW_EDITOR_TEST_EXPORT_RECHECK_MIB', None)
+    if options.pressure:
+        env['RAW_EDITOR_TEST_EXPORT_RECHECK_MIB'] = '6144'
+        env['RUST_LOG'] = 'info'
     if options.cpu_rgb:
         env['RAW_EDITOR_CPU_RGB'] = '1'
     else:
@@ -108,7 +144,11 @@ def run(root, ui, options, disk):
     events = queue.Queue()
     handler = support['make_handler'](ui.resolve(), case, events)
     previous = {}
-    blockers = [out / '3-RAW-4.jpg', out / '4-RAW-10.jpg']
+    names = [f'{i:0{len(str(len(paths)))}}-{Path(p).stem}.jpg' for i, p in enumerate(paths, 1)]
+    blockers = [out / name for name in names[-2:]]
+    interrupt_after = 10 if options.all and options.recovery else 1
+    case['interruptAfter'] = interrupt_after
+    progress = []
     with ThreadingHTTPServer(('127.0.0.1',support['PORT']),handler) as server:
         threading.Thread(target=server.serve_forever,daemon=True).start()
         phases = ['full-size']
@@ -122,6 +162,7 @@ def run(root, ui, options, disk):
             phases = ['interrupt','offline','restored']
         for phase in phases:
             case['phase'] = phase
+            phase_start = len(progress)
             with subprocess.Popen([options.exe],env=env,cwd=support['ROOT']/'src-tauri') as app:
                 try:
                     start = time.monotonic()
@@ -133,11 +174,13 @@ def run(root, ui, options, disk):
                         print('UI',round(time.monotonic()-start,2),data,flush=True)
                         if action == 'error':
                             raise RuntimeError(data)
-                        if phase == 'interrupt' and action == 'progress':
+                        if action == 'progress':
+                            progress.append(data)
+                        if phase == 'interrupt' and action == 'progress' and data['current'] == interrupt_after:
                             app.kill()
                             app.wait(timeout=20)
                             previous = snapshot(out)
-                            assert list(previous) == ['1-RAW-2.jpg'], previous
+                            assert set(previous) == set(names[:interrupt_after]), previous
                             if options.disconnect:
                                 # Exercise the backup plan and put a different directory
                                 # at the exact same path while the real volume is offline.
@@ -174,12 +217,12 @@ def run(root, ui, options, disk):
                             assert previous.items() <= current.items(), 'Completed image changed'
                             previous = current
                             if action == 'fix':
-                                assert len(current)==2
+                                assert set(current) == set(names[:-2])
                                 for path in blockers:
                                     path.rmdir()
                                 case['ready'] = True
                             elif action == 'retried':
-                                assert len(current)==3 and blockers[0].is_file() and not blockers[1].exists()
+                                assert set(current) == set(names[:-1]) and not blockers[1].exists()
                             else:
                                 break
                     else:
@@ -188,9 +231,20 @@ def run(root, ui, options, disk):
                     if app.poll() is None:
                         app.terminate()
                         app.wait(timeout=20)
+            if options.pressure:
+                log = (home / 'Library/Logs' / support['APP'] / 'app.log').read_text()
+                assert 'Reducing batch concurrency with' in log, 'Expected a drop from two workers to one'
+                batch = [e for e in progress[phase_start:] if e['total'] > 1]
+                assert len({e['worker'] for e in batch}) == 1, 'Overlapping workers after memory drop'
+                assert all(e['profile']['overlapUs'] == 0 for e in batch)
     usage = resource.getrusage(resource.RUSAGE_CHILDREN)
     print('STATS',dict(ms=data['ms'],maxRssBytes=usage.ru_maxrss,
                        cpu=round(usage.ru_utime+usage.ru_stime,3)),flush=True)
+    if options.recovery:
+        verify_recovery(progress, len(paths), interrupt_after)
+    if originals is not None:
+        assert raw_snapshot(paths) == originals, 'A source RAW changed during export'
+        print('UNCHANGED RAW', len(originals), flush=True)
     from PIL import Image
     files = sorted(out.iterdir())
     assert len(files)==(1 if options.cancel else len(paths)), files
@@ -221,6 +275,8 @@ if __name__=='__main__':
                         help='RAW processVersion written into test sidecars (default: 26)')
     parser.add_argument('--masked', action='store_true',
                         help='Attach luminance range and radial gradient local masks to every photo')
+    parser.add_argument('--pressure', action='store_true',
+                        help='Run two CPU jobs and simulate 6 GiB available after the first admission (debug build)')
     parser.add_argument('--format', choices=('jpg', 'png', 'tiff', 'webp', 'jxl'), default='jpg',
                         help='Output format (default: jpg)')
     parser.add_argument('--bit-depth', type=int, choices=(8, 16), default=8,
@@ -229,13 +285,20 @@ if __name__=='__main__':
     mode.add_argument('--recovery',action='store_true')
     mode.add_argument('--disk-full',action='store_true')
     mode.add_argument('--disconnect',action='store_true')
-    mode.add_argument('--all',action='store_true')
+    parser.add_argument('--all',action='store_true')
     mode.add_argument('--high-repeat', action='store_true', help='Three rounds of the same four high-ISO photographs')
     mode.add_argument('--high-iso',action='store_true')
     mode.add_argument('--low-iso',action='store_true')
     mode.add_argument('--cancel',action='store_true')
     args=parser.parse_args()
+    if args.all and any((args.low_iso, args.high_iso, args.high_repeat, args.disk_full, args.disconnect, args.cancel)):
+        parser.error('--all may only be combined with --recovery or a normal export')
+    if args.recovery and args.format != 'jpg':
+        parser.error('--recovery expects JPEG output')
+    if args.pressure and (args.disk_full or args.disconnect or args.cancel or args.format != 'jpg'):
+        parser.error('--pressure requires a JPEG export or recovery run')
     args.exe=args.exe.resolve()
     with TemporaryDirectory(prefix='export-full-') as tmp:
         with (ExportVolume() if args.disk_full or args.disconnect else nullcontext()) as disk:
-            run(Path(tmp),args.ui,args,disk)
+            with cpu_load() if args.pressure else nullcontext():
+                run(Path(tmp),args.ui,args,disk)

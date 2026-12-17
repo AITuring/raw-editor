@@ -1,10 +1,53 @@
 """Timing and file identity checks for compare-full-size.py."""
 from pathlib import Path
 import runpy
+from tempfile import TemporaryDirectory
 import unittest
 
 
-stage_stats = runpy.run_path(str(Path(__file__).with_name('compare-full-size.py')))['stage_stats']
+comparison = runpy.run_path(str(Path(__file__).with_name('compare-full-size.py')))
+stage_stats = comparison['stage_stats']
+
+
+class ExportRecovery(unittest.TestCase):
+    def setUp(self):
+        self.events = []
+        for indices, total in [(range(10), 50), (range(10, 50), 40), ([48], 1), ([49], 1)]:
+            for current, index in enumerate(indices, 1):
+                self.events.append(dict(event='progress', current=current, total=total, index=index,
+                                        success=total == 1 or index < 48))
+
+    def test_recovery_keeps_original_indices_and_separate_clocks(self):
+        lines = [f'UI {i} {e}' for i, e in enumerate(self.events)]
+        lines.insert(10, "UI 1.2 {'event': 'offered', 'completed': 10}")
+        lines += ["STATS {'ms': 80000}", "LOAD {'seconds': 120, 'cpuSeconds': [105, 108]}"]
+        lines.extend(f'IMAGE {i+1:02}-RAW-{i}.jpg (7008, 4672) {i:064x}' for i in range(50))
+        with TemporaryDirectory() as folder:
+            log = Path(folder) / 'recovered.log'
+            log.write_text('\n'.join(lines))
+            stats, photos = comparison['parse'](log)
+            self.assertEqual(len(photos), 50)
+            self.assertEqual(stats['recovery'], dict(completedBeforeRestart=10, retried=2, resumeMs=80000))
+            self.assertEqual(stats['load']['cpuSeconds'], [105, 108])
+            self.assertNotIn('completionIntervalMs', stats)
+
+    def test_rejects_reexport_of_completed_photo_and_duplicate_retry(self):
+        for position, wrong_index in [(10, 9), (-1, 48)]:
+            with self.subTest(position=position):
+                events = self.events.copy()
+                events[position] = dict(events[position], index=wrong_index)
+                with self.assertRaisesRegex(ValueError, 'Unexpected resumed selection'):
+                    comparison['verify_recovery'](events, 50, 10)
+
+    def test_rejects_missing_or_unsuccessful_retry(self):
+        with self.assertRaises(ValueError):
+            comparison['verify_recovery'](self.events[:-1], 50, 10)
+        self.events[-1]['success'] = False
+        with self.assertRaises(ValueError):
+            comparison['verify_recovery'](self.events, 50, 10)
+
+    def test_nearest_rank_p95_for_fifty_completions(self):
+        self.assertEqual(comparison['distribution'](range(1, 51))['p95'], 48)
 
 
 class ExportProfiles(unittest.TestCase):

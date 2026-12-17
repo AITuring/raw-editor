@@ -99,10 +99,25 @@ def stage_stats(events, photos):
     return summary
 
 
+def verify_recovery(events, count, completed):
+    # The interrupted batch, remaining selection, and each individual retry
+    # have separate progress counters but share the original plan indices.
+    if not 0 < completed <= count - 2:
+        raise ValueError('Invalid interrupted batch size')
+    expected = [(i, True, i+1, count) for i in range(completed)]
+    expected += [(i, i < count-2, i+1-completed, count-completed)
+                 for i in range(completed, count)]
+    expected += [(i, True, 1, 1) for i in (count-2, count-1)]
+    actual = [(e['index'], e['success'], e['current'], e['total']) for e in events]
+    if actual != expected:
+        raise ValueError(f'Unexpected resumed selection or retries: {actual}')
+
+
 def parse(path):
     stats = None
     photos = {}
     events = []
+    completed = None
     for line in path.read_text().splitlines():
         if line.startswith('STATS '):
             stats = ast.literal_eval(line[6:])
@@ -114,6 +129,19 @@ def parse(path):
         elif line.startswith('UI ') and "'event': 'progress'" in line:
             _, seconds, event = line.split(' ', 2)
             events.append((round(float(seconds)*1000), ast.literal_eval(event)))
+        elif line.startswith('UI ') and "'event': 'offered'" in line:
+            completed = ast.literal_eval(line.split(' ', 2)[2])['completed']
+        elif line.startswith('LOAD '):
+            if not stats:
+                raise ValueError(f'Missing export stats in {path}')
+            stats['load'] = ast.literal_eval(line[5:])
+    if stats and photos and completed is not None:
+        verify_recovery([e for _, e in events], len(photos), completed)
+        # A restart resets the clock. Do not mix recovery with uninterrupted
+        # intervals, or include intentional failures in the stage profiles.
+        stats['recovery'] = dict(completedBeforeRestart=completed, retried=2,
+                                 resumeMs=stats.pop('ms'))
+        return stats, photos
     if not stats or not photos or not stats['ms']:
         raise ValueError(f'Expected a complete, timed export in {path}')
     if (len(events) != len(photos) or any(e['total'] != len(photos) for _, e in events)
@@ -134,7 +162,16 @@ def parse(path):
 
 
 def compare(paths):
-    first, expected = parse(paths[0])
+    if paths[0].suffix == '.json':
+        # The checked-in masked reference lets a clean checkout verify fresh
+        # desktop runs without the original machine's ignored output folder.
+        baseline = json.loads(paths[0].read_text())
+        first = baseline['runs']['reference']
+        expected = {f['name']: (f['width'], f['height'], f['sha256']) for f in baseline['files']}
+        if not expected or len(expected) != len(baseline['files']) or len(expected) != baseline['verified']:
+            raise ValueError('Incomplete or duplicate baseline entries')
+    else:
+        first, expected = parse(paths[0])
     runs = [first]
     for path in paths[1:]:
         stats, photos = parse(path)
@@ -149,7 +186,7 @@ def compare(paths):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('baseline', type=Path)
+    parser.add_argument('baseline', type=Path, help='Reference log or export-pressure-results.json')
     parser.add_argument('candidates', type=Path, nargs='+')
     args = parser.parse_args()
     print(json.dumps(compare([args.baseline, *args.candidates]), indent=2))

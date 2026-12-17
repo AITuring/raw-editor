@@ -2,7 +2,7 @@
 
 > 返回通用 RAW 任务清单：`docs/tasks/general-raw-ux.md` · 工程与发布门禁：`docs/tasks/engineering.md` · 总进度：`docs/project-progress.md`
 
-更新日期为 2026-12-16。
+更新日期为 2026-12-17。
 
 目的：将原 `ENG.3` 中打包的通用模块拆解为 **4 条独立可勾选的端到端实机验收轨**，并附 **真实 RAW 画质与交互自测清单（IQ.1–IQ.7 / UX.1–UX.7 / ARCH.1–ARCH.2）**。所有条目仅在留存实机测试记录后勾选 `[x]`。
 
@@ -30,7 +30,7 @@
 - [x] 包含首次旧侧车迁移时，50 张 RAW 同步 < 500 ms（2026-12-14 连续三轮实测 103 / 154 / 107 ms，50 份侧车与 49 份备份校验通过）
 - [x] 50 张 RAW 单批导出 JPEG，另测 PNG / TIFF（8/16-bit）/ WebP / JPEG XL 每种组合 2 张
 - [x] [V26 全分辨率 JPEG 性能复测](metal-detail.md)在 32 GiB Apple Silicon 上连续三轮各导出 50 张，每轮用时低于 100 秒、峰值 RSS 低于 4 GiB，150 次输出与基线逐张一致
-- [ ] 在带蒙版、低内存及持续系统压力下复测同一批样片，记录逐张哈希、峰值 RSS、完成间隔 P95 和重试结果（2026-12-15 已在 32 GiB Apple Silicon 完成带亮度范围+径向蒙版的 50 张整批 79.463 s / 3.850 GiB / P95 2.11 s 及 4 张中断恢复 4/4 SHA-256 一致验证，见 [export-recovery.md](export-recovery.md)；小内存与持续系统压力压测待补）
+- [ ] 在带蒙版、低内存及持续系统压力下复测同一批样片，记录逐张哈希、峰值 RSS、完成间隔 P95 和重试结果（2026-12-15 已在 32 GiB Apple Silicon 完成带亮度范围+径向蒙版的 50 张整批 79.463 s / 3.850 GiB / P95 2.50 s 及 4 张中断恢复 4/4 SHA-256 一致验证，见 [export-recovery.md](export-recovery.md)；2026-12-17 持续双 CPU 负载并模拟余量降至 6 GiB，整批 160.484 s / 3.667 GiB / P95 4.82 s，恢复测试峰值 4.179 GiB。两轮各 50/50 与基线字节一致，见[逐张结果](export-pressure-results.json)。小内存机型待测）
 - [x] 将 PNG / TIFF（8/16-bit）/ WebP / JPEG XL 分别扩展到每种组合 50 张（2026-12-16 在 32 GiB Apple Silicon 通过 `tests/desktop/full-size.py --all --format <fmt> --bit-depth <bd>` 完成 6 组 × 50 张 = 300 张四机型真实 RAW 全分辨率实测，全部 50/50 通过：`PNG 8-bit` 530.5 s / 3.86 GiB、`PNG 16-bit` 1145.9 s / 3.76 GiB、`TIFF 8-bit` 77.2 s / 2.92 GiB、`TIFF 16-bit` 120.6 s / 4.10 GiB、`WebP 8-bit` 467.6 s / 4.83 GiB、`JPEG XL 8-bit` 1172.6 s / 12.83 GiB）
 - [x] 导出面板切换 `sRGB / Display P3 / Rec.2020` 后，输出文件嵌入对应 ICC 且无色彩偏折（2026-12-16 通过 `tests/desktop/desktop-ux.py --wide-gamut` 在 `Nikon_Z6/DSC_7576.NEF` 上实测 JPEG / PNG 8&16 位 / TIFF 8&16 位 / WebP 共 9 组全分辨率导出，ICC 描述全部准确，LittleCMS 转回 sRGB 后相对基准均值误差均 ≤ 0.64 / 255）
 - [x] 批量导出中途点击取消，能安全中止且不损坏已落盘文件与 sidecar

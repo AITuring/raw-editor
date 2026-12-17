@@ -208,7 +208,7 @@
 - [x] [降噪回归](../../tests/acceptance/four-camera-v27-projection.md)覆盖亮度条纹、同宽线纹与噪团以及分块边界。合并后复核 396 组纹理数据，结果一致。
 - [ ] 固定 α7R V 的五张重复退步裁片，分离局部噪声估计与方向判断的影响。补拍同场景高低感，复查弱边缘和暗部噪团，再评估默认版本。
 - [x] [Metal 与 CPU 对照](../../tests/acceptance/metal-detail.md)验证 V19 至 V26 的空间细化一致性及 V27 使用 CPU。V26 的 50 张全尺寸 JPEG 连续三轮通过。
-- [ ] 按[桌面验收轨 C](../../tests/acceptance/desktop-e2e-matrix.md)补测带蒙版、低内存及持续系统压力下的批处理，逐张核对输出与中断恢复。
+- [ ] 按[桌面验收轨 C](../../tests/acceptance/desktop-e2e-matrix.md)在小内存实机上复核带蒙版的批量导出与恢复。2026-12-17 已在 32 GiB 机器持续施加 CPU 负载并模拟可用内存下降，连续导出与恢复各 50/50 张同基线一致，恢复测试峰值 RSS 为 4.179 GiB。
 
 - [ ] **QA.1 建立多场景通用 RAW 基准样本集（落地 `CL.5`）**（2026-12-16 已在 `tests/acceptance/general-raw-datasets.json` 登记 7/8 场景真实授权四机型 RAW 路径与 SHA-256，覆盖高光/逆光、人像肤色、暖光室内、高 ISO 夜景、高饱和、高反差金属与 60MP 性能基线；`colorchecker-24` 物理 24 色色卡待补拍后勾选）
   - **涉及文件**：`tests/acceptance/general-raw-datasets.json`、`tests/acceptance/README.md`

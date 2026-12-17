@@ -119,6 +119,73 @@ fn pipeline_workers(count: usize, cores: usize, available_gb: f64) -> usize {
     }
 }
 
+// Eligibility belongs to the queue, not to a worker ID. Either worker may
+// arrive first, including while its peer is publishing the very first RAW.
+struct BatchQueue<I> {
+    items: I,
+    active: usize,
+}
+
+impl<I: Iterator> BatchQueue<I> {
+    fn take_next(&mut self, limit: impl FnOnce() -> usize) -> Option<I::Item> {
+        if self.active > 1 && self.active > limit() {
+            self.active -= 1;
+            return None;
+        }
+        self.items.next()
+    }
+}
+
+#[test]
+fn memory_drop_retires_next_claimant_without_losing_pending_work() {
+    let mut queue = BatchQueue {
+        items: 0..4,
+        active: 2,
+    };
+    assert_eq!(queue.take_next(|| pipeline_workers(4, 5, 12.)), Some(0));
+    assert_eq!(queue.take_next(|| pipeline_workers(4, 5, 6.)), None);
+    assert_eq!(queue.active, 1);
+    for i in 1..4 {
+        assert_eq!(queue.take_next(|| panic!("last worker must stay")), Some(i));
+    }
+    assert_eq!(queue.take_next(|| 1), None);
+}
+
+#[test]
+fn concurrent_memory_rechecks_leave_one_worker_to_drain_the_batch() {
+    use std::sync::Barrier;
+
+    let queue = Mutex::new(BatchQueue {
+        items: 0..50,
+        active: 2,
+    });
+    let barrier = Barrier::new(2);
+    let run = || {
+        let mut claimed = vec![queue.lock().unwrap().take_next(|| 2).unwrap()];
+        // Both workers are already in flight when memory drops. The first
+        // recheck must retire exactly one of them, regardless of identity.
+        barrier.wait();
+        loop {
+            let next = queue
+                .lock()
+                .unwrap()
+                .take_next(|| pipeline_workers(50, 5, 6.));
+            let Some(index) = next else { break };
+            claimed.push(index);
+        }
+        claimed
+    };
+    std::thread::scope(|scope| {
+        let peer = scope.spawn(run);
+        let mut indices = run();
+        let other = peer.join().unwrap();
+        assert_eq!(indices.len().min(other.len()), 1);
+        indices.extend(other);
+        indices.sort_unstable();
+        assert_eq!(indices, (0..50).collect::<Vec<_>>());
+    });
+}
+
 #[test]
 fn pipeline_bounds_work_and_reserves_memory() {
     assert_eq!(pipeline_workers(50, 5, 8.), 2);
@@ -250,10 +317,6 @@ pub(super) async fn export_images_impl(
         .map(|n| n.get())
         .unwrap_or(1);
 
-    let mut sys = sysinfo::System::new();
-    sys.refresh_memory();
-
-    let available_ram_gb = sys.available_memory() as f64 / 1024.0 / 1024.0 / 1024.0;
     let contains_raw = paths
         .iter()
         .any(|path| is_raw_file(path.split('?').next().unwrap_or(path)));
@@ -412,6 +475,11 @@ pub(super) async fn export_images_impl(
                 export_parallelism(total_paths, available_cores, gb, contains_raw)
             }
         };
+        // Reading sidecars and persisting the recovery plan can take time.
+        // Sample after planning, immediately before admitting the first file.
+        let mut sys = sysinfo::System::new();
+        sys.refresh_memory();
+        let available_ram_gb = sys.available_memory() as f64 / (1u64 << 30) as f64;
         let num_threads = workers(available_ram_gb);
         let pipeline = (streaming_raw && num_threads > 1).then(|| Arc::new(RawPipeline::default()));
         log::info!(
@@ -421,7 +489,10 @@ pub(super) async fn export_images_impl(
         // Keep each worker on one blocking thread for the batch. This
         // reuses allocator arenas instead of moving large RAW allocations
         // between unrelated Tokio threads on every photo.
-        let queue = Arc::new(std::sync::Mutex::new(items.into_iter()));
+        let queue = Arc::new(Mutex::new(BatchQueue {
+            items: items.into_iter(),
+            active: num_threads,
+        }));
         let paused = Arc::new(AtomicBool::new(false));
         let mut join_handles = Vec::new();
         for worker in 0..num_threads.min(total_paths) {
@@ -453,19 +524,33 @@ pub(super) async fn export_images_impl(
                     {
                         break;
                     }
-                    // Under sustained load retire surplus decoders at a file
-                    // boundary. Never restart or evict an in-flight image.
-                    if worker > 0 && contains_raw && !completed.is_empty() {
-                        memory.refresh_memory();
-                        let free_gb = memory.available_memory() as f64 / (1u64 << 30) as f64;
-                        if worker >= workers(free_gb) {
-                            log::info!(
-                                "Reducing batch concurrency with {free_gb:.1} GiB available"
-                            );
-                            break;
-                        }
-                    }
-                    let Some((index, mut item)) = queue.lock().unwrap().next() else {
+                    let next = {
+                        let mut queue = queue.lock().unwrap();
+                        let first = queue.items.len() == total_paths;
+                        let active = queue.active;
+                        queue.take_next(|| {
+                            if first || !contains_raw {
+                                return active;
+                            }
+                            memory.refresh_memory();
+                            let free_gb = memory.available_memory() as f64 / (1u64 << 30) as f64;
+                            // Exercise the post-start pressure path in an isolated
+                            // desktop test without exhausting the host's memory.
+                            #[cfg(debug_assertions)]
+                            let free_gb = std::env::var("RAW_EDITOR_TEST_EXPORT_RECHECK_MIB")
+                                .ok()
+                                .and_then(|v| v.parse::<u32>().ok())
+                                .map_or(free_gb, |mib| free_gb.min(f64::from(mib) / 1024.));
+                            let limit = workers(free_gb);
+                            if limit < active {
+                                log::info!(
+                                    "Reducing batch concurrency with {free_gb:.1} GiB available"
+                                );
+                            }
+                            limit
+                        })
+                    };
+                    let Some((index, mut item)) = next else {
                         break;
                     };
                     let ticket = job.as_ref().map(|j| j.ticket(index, &item));

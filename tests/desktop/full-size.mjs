@@ -2,13 +2,19 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
 export async function testFullSize(
-  { paths, fullSize, phase, format = 'jpg', bitDepth = 8 },
+  { paths, fullSize, phase, interruptAfter = 1, format = 'jpg', bitDepth = 8 },
   { report, waitFor, sleep },
 ) {
+  let progressReports = Promise.resolve();
+  let resumedCount = 0;
   await listen('batch-export-progress', ({ payload }) => {
     if (phase === 'cancel' && payload.path && payload.current === 1) void invoke('cancel_export');
-    if (payload.path)
-      void report('progress', {
+    if (!payload.path) return;
+    if (phase === 'resume') resumedCount++;
+    // Two conflicts can be reported in the same tick. Preserve native order
+    // across HTTP requests handled on different server threads.
+    progressReports = progressReports.then(() =>
+      report('progress', {
         current: payload.current,
         total: payload.total,
         worker: payload.worker,
@@ -17,7 +23,8 @@ export async function testFullSize(
         success: payload.success,
         decodeMs: payload.decodeMs,
         elapsedMs: payload.elapsedMs,
-      });
+      }),
+    );
   });
   if (phase === 'offline') {
     const [job] = await invoke('list_export_jobs');
@@ -40,31 +47,41 @@ export async function testFullSize(
       await report('done', { ms: null });
       return;
     }
-    if (job.completed !== 1 || job.total !== 4) throw Error(JSON.stringify(job));
+    const n = paths.length;
+    const first = n - 2;
+    const second = n - 1;
+    const retry = (index) => `[data-export-retry="${index}"]`;
+    if (job.completed !== interruptAfter || job.total !== n) throw Error(JSON.stringify(job));
     await report('offered', { completed: job.completed });
     await click('[data-export-recovery]');
+    const start = performance.now();
     await click('[data-export-resume]');
     // Wait for the native terminal event and for React to display both errors.
-    await waitFor(() => document.querySelectorAll('[data-export-retry]:not(:disabled)').length === 2);
+    await waitFor(
+      () =>
+        resumedCount === n - interruptAfter &&
+        document.querySelectorAll('[data-export-retry]:not(:disabled)').length === 2,
+      600000,
+    );
+    await progressReports;
     const [partial] = await jobs();
-    if (partial.completed !== 2 || partial.failed.map((f) => f.index).join(',') !== '2,3')
+    if (partial.completed !== first || partial.failed.map((f) => f.index).join(',') !== [first, second].join(','))
       throw Error(JSON.stringify(partial));
     await report('fix', { completed: partial.completed, failed: partial.failed.length });
     while (!(await (await fetch('/case.json', { cache: 'no-store' })).json()).ready) await sleep(100);
-    await click('[data-export-retry="2"]');
+    await click(retry(first));
     await waitFor(
-      () =>
-        !document.querySelector('[data-export-retry="2"]') &&
-        document.querySelector('[data-export-retry="3"]:not(:disabled)'),
+      () => !document.querySelector(retry(first)) && document.querySelector(retry(second) + ':not(:disabled)'),
     );
     const [retried] = await jobs();
-    if (retried.completed !== 3 || retried.failed.length !== 1 || retried.failed[0].index !== 3)
+    if (retried.completed !== second || retried.failed.length !== 1 || retried.failed[0].index !== second)
       throw Error(JSON.stringify(retried));
     await report('retried', { completed: retried.completed });
-    await click('[data-export-retry="3"]');
+    await click(retry(second));
     await waitFor(() => !document.querySelector('[data-export-recovery]'));
     if ((await jobs()).length) throw Error('finished job still listed');
-    await report('done', { ms: null });
+    await progressReports;
+    await report('done', { ms: Math.round(performance.now() - start) });
     return;
   }
   await invoke('read_exif_for_paths', { paths });
@@ -112,5 +129,7 @@ export async function testFullSize(
     await invoke('discard_export_job', { id: job.id });
     if ((await invoke('list_export_jobs')).length) throw Error('discarded job still listed');
   } else await exportTask;
-  await report('done', { ms: Math.round(performance.now() - start) });
+  const ms = Math.round(performance.now() - start);
+  await progressReports;
+  await report('done', { ms });
 }
