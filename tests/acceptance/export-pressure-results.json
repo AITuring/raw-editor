@@ -3,8 +3,8 @@
   "referenceDate": "2026-12-15",
   "processVersion": 26,
   "format": "JPEG 91 sRGB 8-bit",
+  "fixture": "--legacy-masked (luminance target was unset)",
   "masks": [
-    "luminance",
     "radial"
   ],
   "rayonThreads": 5,

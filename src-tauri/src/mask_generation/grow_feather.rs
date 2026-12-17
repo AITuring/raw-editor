@@ -4,6 +4,97 @@
 //! halo bounds tiled generation.
 
 use image::GrayImage;
+use rayon::prelude::*;
+
+// Match imageproc's Gaussian weights, replicated borders and u8 truncation
+// between passes. Accumulating a whole row per tap allows independent columns
+// to vectorize without reordering any pixel's floating-point operations.
+fn feather_mask(mask: &mut GrayImage, sigma: f32, radius: usize) {
+    let (width, height) = (mask.width() as usize, mask.height() as usize);
+    if width == 0 || height == 0 {
+        return;
+    }
+    let scale = (sigma * (2.0 * std::f32::consts::PI).sqrt()).recip();
+    let mut weights: Vec<_> = (0..=2 * radius)
+        .map(|i| {
+            let x = i.abs_diff(radius) as f32;
+            scale * (-x.powi(2) / (2.0 * sigma.powi(2))).exp()
+        })
+        .collect();
+    let total: f32 = weights.iter().sum();
+    weights.iter_mut().for_each(|weight| *weight /= total);
+
+    let mut horizontal = vec![0u8; width * height];
+    horizontal
+        .par_chunks_mut(width)
+        .zip(mask.as_raw().par_chunks(width))
+        .for_each_init(
+            || (vec![0u8; width + 2 * radius], vec![0f32; width]),
+            |(padded, sums), (out, row)| {
+                padded[..radius].fill(row[0]);
+                padded[radius..radius + width].copy_from_slice(row);
+                padded[radius + width..].fill(row[width - 1]);
+                filter_row(out, sums, &weights, |tap| &padded[tap..tap + width]);
+            },
+        );
+    // Reuse the input allocation for the second pass.
+    mask.as_mut()[..width * height]
+        .par_chunks_mut(width)
+        .enumerate()
+        .for_each_init(
+            || vec![0f32; width],
+            |sums, (y, out)| {
+                filter_row(out, sums, &weights, |tap| {
+                    let start = (y + tap).saturating_sub(radius).min(height - 1) * width;
+                    &horizontal[start..start + width]
+                });
+            },
+        );
+}
+
+fn filter_row<'a>(
+    out: &mut [u8],
+    sums: &mut [f32],
+    weights: &[f32],
+    samples: impl Fn(usize) -> &'a [u8],
+) {
+    sums.fill(0.0);
+    for (tap, &weight) in weights.iter().enumerate() {
+        for (sum, &pixel) in sums.iter_mut().zip(samples(tap)) {
+            *sum += f32::from(pixel) * weight;
+        }
+    }
+    for (pixel, &sum) in out.iter_mut().zip(sums.iter()) {
+        *pixel = sum as u8;
+    }
+}
+
+#[test]
+fn row_feather_matches_imageproc_including_tiny_tiles_and_wide_halos() {
+    for (width, height) in [
+        (0, 1),
+        (1, 0),
+        (1, 1),
+        (2, 19),
+        (21, 3),
+        (49, 49),
+        (257, 143),
+    ] {
+        let input = GrayImage::from_fn(width, height, |x, y| {
+            image::Luma([if x == 0 || y == 0 {
+                255
+            } else {
+                (x * 37 + y * 19 + x * y) as u8
+            }])
+        });
+        for sigma in [0.02f32, 0.5, 1.125, 12.0, 12.672, 31.68] {
+            let expected = imageproc::filter::gaussian_blur_f32(&input, sigma);
+            let mut actual = input.clone();
+            feather_mask(&mut actual, sigma, (2.0 * sigma).ceil() as usize);
+            assert_eq!(actual, expected, "{width}x{height} sigma {sigma}");
+        }
+    }
+}
 
 pub(super) fn grayscale_dilate(image: &GrayImage, k: u8) -> GrayImage {
     let (width, height) = image.dimensions();
@@ -141,7 +232,7 @@ impl GrowFeatherPlan {
         }
 
         if self.feather_sigma > 0.0 {
-            *mask = imageproc::filter::gaussian_blur_f32(mask, self.feather_sigma);
+            feather_mask(mask, self.feather_sigma, self.feather_radius as usize);
         }
     }
 }

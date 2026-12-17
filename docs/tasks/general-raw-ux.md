@@ -208,7 +208,7 @@
 - [x] [降噪回归](../../tests/acceptance/four-camera-v27-projection.md)覆盖亮度条纹、同宽线纹与噪团以及分块边界。合并后复核 396 组纹理数据，结果一致。
 - [ ] 固定 α7R V 的五张重复退步裁片，分离局部噪声估计与方向判断的影响。补拍同场景高低感，复查弱边缘和暗部噪团，再评估默认版本。
 - [x] [Metal 与 CPU 对照](../../tests/acceptance/metal-detail.md)验证 V19 至 V26 的空间细化一致性及 V27 使用 CPU。V26 的 50 张全尺寸 JPEG 连续三轮通过。
-- [ ] 按[桌面验收轨 C](../../tests/acceptance/desktop-e2e-matrix.md)在小内存实机上复核带蒙版的批量导出与恢复。2026-12-17 已在 32 GiB 机器持续施加 CPU 负载并模拟可用内存下降，连续导出与恢复各 50/50 张同基线一致，恢复测试峰值 RSS 为 4.179 GiB。
+- [ ] 按[桌面验收轨 C](../../tests/acceptance/desktop-e2e-matrix.md)在小内存实机上复核带蒙版的批量导出与恢复。2026-12-17 已在 32 GiB 机器持续施加 CPU 负载并模拟可用内存下降，旧配方（仅径向蒙版生效）的连续导出与恢复各 50/50 张同基线一致，恢复测试峰值 RSS 为 4.179 GiB。有效亮度与径向蒙版的 50 张连续导出用时 156.691 秒，峰值 2.985 GiB，完成间隔 P95 为 4.69 秒。中断恢复峰值 2.511 GiB，50 张与旧版同配方逐字节一致。
 
 - [ ] **QA.1 建立多场景通用 RAW 基准样本集（落地 `CL.5`）**（2026-12-16 已在 `tests/acceptance/general-raw-datasets.json` 登记 7/8 场景真实授权四机型 RAW 路径与 SHA-256，覆盖高光/逆光、人像肤色、暖光室内、高 ISO 夜景、高饱和、高反差金属与 60MP 性能基线；`colorchecker-24` 物理 24 色色卡待补拍后勾选）
   - **涉及文件**：`tests/acceptance/general-raw-datasets.json`、`tests/acceptance/README.md`
@@ -238,7 +238,7 @@
   - **改造方案**：引入本地 SQLite WAL 数据库存储图库元数据、EXIF 索引、缩略图缓存映射与非破坏性分支历史（支持 Git 式多版本对比），同时保留标准 `sidecar-v1` JSON / XMP 的双向导出同步能力。
   - **验收标准**：10,000 张照片目录启动加载与多条件筛选响应 ≤ 100 ms，异常断电不丢编辑记录。
 
-- [x] **ARCH.2 开放 `raw-editor-cli` 与 MCP 协作接口**（已落地 `raw_editor_cli` 的 `inspect` / `dcp-info` / `develop` / `batch` / `mcp` stdio 服务、桌面无头 `export` 子命令及 `docs/cli-mcp-reference.md` 参考手册；2026-12-16 已通过 `tests/desktop/desktop-ux.py --arch2` 在 `Nikon_Z6/DSC_7576.NEF` 6048×4024 实测桌面 GUI 与无头 CLI 消费同一份 `sidecar-v1`（含 V26、影调及径向+亮度局部蒙版），16-bit Display P3 TIFF 与 8-bit sRGB JPEG 逐像素最大误差均为 **0 LSB**（JPEG SHA-256 字节级完全一致），同时验证 `raw_editor_cli inspect` 与 `mcp` JSON-RPC 2.0 stdio）
+- [x] **ARCH.2 开放 `raw-editor-cli` 与 MCP 协作接口**（已落地 `raw_editor_cli` 的 `inspect` / `dcp-info` / `develop` / `batch` / `mcp` stdio 服务、桌面无头 `export` 子命令及 `docs/cli-mcp-reference.md` 参考手册；2026-12-17 已通过 `tests/desktop/desktop-ux.py --arch2` 在 `Nikon_Z6/DSC_7576.NEF` 6048×4024 实测桌面 GUI 与无头 CLI 消费同一份 `sidecar-v1`（含 V26、影调及径向和已取样的亮度局部蒙版），16-bit Display P3 TIFF 和 8-bit sRGB JPEG 逐像素最大误差均为 **0 LSB**。JPEG 的 SHA-256 一致，TIFF 文件哈希不同，直接比较未压缩的 16 位 RGB 样本完全相同。此前亮度层未取样，Pillow 转为 8 位 RGB 也无法验证低 8 位。本次同时验证 `raw_editor_cli inspect` 与 `mcp` JSON-RPC 2.0 stdio）
   - **涉及文件**：`src-tauri/src/bin/raw_editor_cli.rs`、`docs/cli-mcp-reference.md`
   - **改造方案**：复用核心 Rust/GPU 引擎封装无头命令行工具与持久化 MCP Worker，暴露“加载 RAW → 读取 EXIF/直方图 → 应用参数/预设/色卡校准 → 渲染预览/导出”标准接口，方便批量脚本与 AI Agent 协同修图及自动化测试。
   - **验收标准**：CLI 与 GUI 消费同一份 `sidecar-v1` 输出逐像素一致（误差 ≤ 1 LSB）。

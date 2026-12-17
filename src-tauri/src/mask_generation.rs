@@ -62,9 +62,14 @@ pub struct MaskDefinition {
 
 impl MaskDefinition {
     pub fn requires_range_source(&self) -> bool {
-        self.sub_masks
-            .iter()
-            .any(|sm| sm.mask_type == "color" || sm.mask_type == "luminance")
+        // An unpicked range contributes no pixels. Don't pin the CPU frame
+        // through GPU rendering just because the editor created an empty layer.
+        self.sub_masks.iter().any(|sm| {
+            sm.visible
+                && matches!(sm.mask_type.as_str(), "color" | "luminance")
+                && serde_json::from_value::<ParametricMaskParameters>(sm.parameters.clone())
+                    .is_ok_and(|params| params.has_target(sm.mask_type == "color"))
+        })
     }
 }
 

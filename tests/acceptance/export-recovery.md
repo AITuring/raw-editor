@@ -35,7 +35,7 @@
 
 ### 2026-12-15 带蒙版全分辨率 50 张批处理与恢复复测
 
-在同一批四机型 50 张样片（整合目录 `/Users/lishengyu/Downloads/RAW测试样片_整合_120张`）上，使用 `tests/desktop/full-size.py --masked` 为每张 RAW 叠加亮度范围蒙版（触发按需分块采样）和径向渐变蒙版，验证全分辨率批处理与强制中断恢复：
+在同一批四机型 50 张样片（整合目录 `/Users/lishengyu/Downloads/RAW测试样片_整合_120张`）上，使用 `tests/desktop/full-size.py --legacy-masked` 复现旧配方。2026-12-17 复核发现，旧亮度图层的取样坐标为 `(-10000, -10000)`，单独设置 `targetLum` 无法选取亮度。旧版虽建立了范围采样器，真正改变成片的只有径向渐变。四机型各一张只开径向蒙版，文件哈希均与旧配方一致。下表只验证旧配方的全分辨率批处理与强制中断恢复。
 
 | 场景 | 照片 | 总用时 | CPU 时间 | 进程峰值 RSS | 完成间隔 P50 / P95 / 最长 | 校验结果 |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
@@ -52,7 +52,7 @@
 
 用 `compare-full-size.py` 复算 12 月 15 日的带蒙版日志。完成间隔包括发起导出至第一张发布，50 个间隔从小到大取第 48 个作为 P95，得到 2.50 秒。原记录的 2.11 秒是第 47 个值。50 张按文件名排序后拼接各自的十六进制 SHA-256，再取 SHA-256，结果为 `1a456cf11b2745dc1adc33cc8d51a0cd2feac6d0a4aaa402864f1bf5e6491857`。同日的 4 张恢复日志通过新脚本校验。
 
-本次在 32 GiB Apple Silicon 上使用隔离调试程序和同一批四机型样片。50 张输入与两份原始清单的 SHA-256 一致。沿用 V26、亮度范围与径向渐变蒙版、5 个 Rayon 线程、全尺寸 8 位 sRGB JPEG 品质 91。另有两个后台 CPU 计算进程，调度器从第二张开始按最多 6 GiB 可用内存决定并发度。
+本次在 32 GiB Apple Silicon 上使用隔离调试程序和同一批四机型样片。50 张输入与两份原始清单的 SHA-256 一致。沿用 V26、旧配方（仅径向渐变生效）、5 个 Rayon 线程、全尺寸 8 位 sRGB JPEG 品质 91。另有两个后台 CPU 计算进程，调度器从第二张开始按最多 6 GiB 可用内存决定并发度。
 
 连续导出开始时读到 26.4 GiB 可用，建立两名工作线程。第一张解码后降为一名，50 张由同一线程完成，解码与发布重叠为 0。用时 160.484 秒，应用 CPU 时间 348.035 秒，峰值 RSS 3.667 GiB，完成间隔 P50 / P95 / 最长为 3.20 / 4.82 / 8.84 秒。50 张均可完整解码且带 ICC，文件名、尺寸和 SHA-256 与 12 月 15 日带蒙版基线逐一相同。临时 RAW 副本的哈希与修改时间均未改变。前段同时运行 Rust 编译和导出测试，不能用两次耗时估算调度修改本身的性能影响。
 
@@ -61,8 +61,8 @@
 复测时按下节重新构建隔离调试程序和测试页面，准备同一批四机型样片。以下命令在仓库根目录执行。
 
 ```sh
-python3 tests/desktop/full-size.py output/batch-check/ui --all --masked --pressure > output/batch-check/pressure-50.log 2>&1
-python3 tests/desktop/full-size.py output/batch-check/ui --all --masked --pressure --recovery > output/batch-check/pressure-resume.log 2>&1
+python3 tests/desktop/full-size.py output/batch-check/ui --all --legacy-masked --pressure > output/batch-check/pressure-50.log 2>&1
+python3 tests/desktop/full-size.py output/batch-check/ui --all --legacy-masked --pressure --recovery > output/batch-check/pressure-resume.log 2>&1
 python3 tests/desktop/compare-full-size.py tests/acceptance/export-pressure-results.json output/batch-check/pressure-50.log output/batch-check/pressure-resume.log
 ```
 
@@ -71,7 +71,7 @@ python3 tests/desktop/compare-full-size.py tests/acceptance/export-pressure-resu
 
 ### 2026-12-17 恢复记录所在卷写满
 
-在 macOS Apple Silicon 上用隔离调试程序 `3f31ba1da45b8e6e7e1a4e9060b6a402c64bb65b852b61a505ac751d50d1e238`（SHA-256）测试四机型各一张 RAW，沿用 V26、双蒙版和 JPEG 品质 91。三种故障均只操作临时 96 MiB HFS+ 映像。
+在 macOS Apple Silicon 上用隔离调试程序 `3f31ba1da45b8e6e7e1a4e9060b6a402c64bb65b852b61a505ac751d50d1e238`（SHA-256）测试四机型各一张 RAW，沿用 V26、旧配方（仅径向渐变生效）和 JPEG 品质 91。三种故障均只操作临时 96 MiB HFS+ 映像。
 
 | 场景 | 暂停时的行为 | 恢复结果 |
 | --- | --- | --- |
@@ -84,9 +84,40 @@ python3 tests/desktop/compare-full-size.py tests/acceptance/export-pressure-resu
 按下节准备隔离测试程序和页面，运行以下命令。
 
 ```sh
-python3 tests/desktop/full-size.py output/batch-check/ui --masked --checkpoint-full
-python3 tests/desktop/full-size.py output/batch-check/ui --masked --disk-full
-python3 tests/desktop/full-size.py output/batch-check/ui --masked --disconnect
+python3 tests/desktop/full-size.py output/batch-check/ui --legacy-masked --checkpoint-full
+python3 tests/desktop/full-size.py output/batch-check/ui --legacy-masked --disk-full
+python3 tests/desktop/full-size.py output/batch-check/ui --legacy-masked --disconnect
+```
+
+### 2026-12-17 亮度取样、羽化和 CPU 原图回收
+
+`--masked` 现在使用样片内的取样点 `(2500, 1800)`、容差 30、羽化 40，保留原径向蒙版。另有 `--radial-only` 只建立径向蒙版，`--legacy-masked` 保留未取样的旧亮度图层。旧版、新版都由新脚本写入相同配方。每轮使用同一台 32 GiB Apple Silicon、V26、5 个 Rayon 线程、两个持续 CPU 任务及首次领取后最多 6 GiB 的调度输入。所有输出均为全尺寸 8 位 sRGB JPEG，品质 91。
+
+| 配方和构建 | 测试 | 用时 | 进程峰值 RSS | 恢复段完成事件前 RSS 的 P95 |
+| --- | --- | ---: | ---: | ---: |
+| 旧配方 · 旧版 | 中断恢复 | 94.290 秒 | 3.606 GiB | 3.327 GiB |
+| 旧配方 · 新版 | 中断恢复 | 93.791 秒 | 2.936 GiB | 2.690 GiB |
+| 有效双蒙版 · 旧版 | 中断恢复 | 757.598 秒 | 2.788 GiB | 1.786 GiB |
+| 有效双蒙版 · 新版 | 中断恢复 | 131.823 秒 | 2.511 GiB | 1.800 GiB |
+| 有效双蒙版 · 新版 | 连续导出 | 156.691 秒 | 2.985 GiB | — |
+
+恢复测试用时只计重启后点击恢复至最后一次重试结束，包含冲突处理和文件校验等待。整批计时从发起导出至完成。进程峰值取 macOS 子进程资源统计，含重启前后。另以 25 ms 为间隔采样隔离桌面进程，按界面事件分段，表中 P95 取恢复段 40 次成功事件前的末次采样。界面通知可能晚于内存分配或释放。峰值对应的下一事件索引从 0 开始，不能据此认定内存由该照片独占。旧版有效双蒙版测试期间还有 Rust 编译和测试，新版有效双蒙版恢复前段同时运行了 Rust 库测试，耗时受系统负载影响。
+
+新版连续导出的完成间隔 P50 / P95 / 最长为 3.05 / 4.69 / 6.29 秒。有效双蒙版的旧版恢复、新版恢复和新版连续导出三组文件名、尺寸及 SHA-256 逐张相同。将新版双蒙版两轮分别与新版旧配方对照，均有 50/50 张解码后的 RGB 哈希发生变化。两轮旧配方恢复均与[历史基线](export-pressure-results.json)的 50 个文件一致。恢复测试均保留前 10 张，重启后只提交剩余 40 张，最后两张各重试一次。所有 RAW 副本的内容与修改时间均未改变。详见[新基线与测量数据](export-mask-memory-results.json)。
+
+新版有效双蒙版恢复的 50 次成功输出都记录了独占原图释放，单帧最大 722608128 字节。整轮峰值降低，恢复段完成事件前的 RSS P95 却略高。单次比较不能证明稳定的内存降幅。另测四张纯径向蒙版，4/4 与旧版逐字节相同，峰值由 3.154 GiB 变为 2.594 GiB。仍需小内存实机和物理拔盘复核。
+
+有明确取样点的范围蒙版和超大图分块上传一直保留 CPU 原图到最后一次读取。其余流式导出在纹理上传并准备完图层后释放独占原图。借用编辑器图像和需要单独导出蒙版时不释放。亮度与色彩范围的高斯羽化以行为单位并行，按原顺序累加滤波权重，中间结果仍截断为 8 位。60MP 内部分块含边缘扩展后为 2100×2100，五线程一次同进程对照中，原实现 1468 ms，按行处理 49 ms，全部灰度样本相同。这项计时只覆盖羽化。
+
+按下节构建隔离程序。下列命令假定使用该说明中的默认测试程序名。生成新旧版本对照时，另用 `--exe` 指向旧版隔离程序。
+
+```sh
+python3 tests/desktop/full-size.py output/batch-check/ui --all --legacy-masked --sample-rss --pixel-hashes --pressure --recovery > output/batch-check/control.log 2>&1
+python3 tests/desktop/full-size.py output/batch-check/ui --all --masked --sample-rss --pixel-hashes --pressure --recovery > output/batch-check/resume.log 2>&1
+python3 tests/desktop/full-size.py output/batch-check/ui --all --masked --sample-rss --pixel-hashes --pressure > output/batch-check/continuous.log 2>&1
+python3 tests/desktop/compare-full-size.py tests/acceptance/export-pressure-results.json output/batch-check/control.log
+python3 tests/desktop/compare-full-size.py tests/acceptance/export-mask-memory-results.json output/batch-check/resume.log output/batch-check/continuous.log --different-pixels-from output/batch-check/control.log
+RAYON_NUM_THREADS=5 cargo test --manifest-path src-tauri/Cargo.toml --lib range_feather_tile_matches_imageproc -- --ignored --nocapture
 ```
 
 ## 复测

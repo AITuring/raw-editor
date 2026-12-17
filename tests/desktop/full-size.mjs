@@ -91,7 +91,7 @@ export async function testFullSize(
       () =>
         resumedCount === n - interruptAfter &&
         document.querySelectorAll('[data-export-retry]:not(:disabled)').length === 2,
-      600000,
+      1080000, // Full-resolution range masks can exceed 10 minutes on 50 RAWs.
     );
     await progressReports;
     const [partial] = await jobs();

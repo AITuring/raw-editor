@@ -113,14 +113,45 @@ def verify_recovery(events, count, completed):
         raise ValueError(f'Unexpected resumed selection or retries: {actual}')
 
 
+def resident_stats(windows, events):
+    # An interval ends at a UI event. With concurrent workers the interval
+    # may cover multiple files, so never attribute an RSS peak to one decoder.
+    progress = [w for w in windows if w['event'] == 'progress']
+    if [w['index'] for w in progress] != [e['index'] for e in events]:
+        raise ValueError('RSS windows do not match progress events')
+    summary = {}
+    for phase in dict.fromkeys(w['phase'] for w in windows):
+        samples = [w for w in windows if w['phase'] == phase]
+        peak = max(samples, key=lambda w: w['peakBytes'])
+        successes = [(w, e) for w, e in zip(progress, events) if w['phase'] == phase and e['success']]
+        row = dict(peakBytes=peak['peakBytes'], beforeEventMs=peak['beforeEventMs'],
+                   nextEvent=peak['event'], nextIndex=peak['index'])
+        if successes:
+            row['beforeCompletionBytes'] = distribution([w['lastBytes'] for w, _ in successes])
+            released = [e['profile']['releasedInputBytes'] for _, e in successes]
+            row.update(completed=len(successes), releasedInputs=sum(b > 0 for b in released),
+                       largestReleasedBytes=max(released))
+        summary[phase] = row
+    return summary
+
+
 def parse(path):
     stats = None
     photos = {}
+    pixels = {}
     events = []
+    windows = []
     completed = None
     for line in path.read_text().splitlines():
         if line.startswith('STATS '):
             stats = ast.literal_eval(line[6:])
+        elif line.startswith('RSS '):
+            windows.append(ast.literal_eval(line[4:]))
+        elif line.startswith('RGB '):
+            match = re.fullmatch(r'RGB (.+) ([a-f0-9]{64})', line)
+            if not match or match[1] in pixels:
+                raise ValueError(f'Invalid or repeated RGB hash in {path}')
+            pixels[match[1]] = match[2]
         elif line.startswith('IMAGE '):
             match = re.fullmatch(r'IMAGE (.+) \((\d+), (\d+)\) ([a-f0-9]{64})', line)
             if not match or match[1] in photos:
@@ -135,6 +166,12 @@ def parse(path):
             if not stats:
                 raise ValueError(f'Missing export stats in {path}')
             stats['load'] = ast.literal_eval(line[5:])
+    if stats and pixels:
+        if pixels.keys() != photos.keys():
+            raise ValueError(f'Incomplete RGB hashes in {path}')
+        stats['rgbSha256'] = pixels
+    if stats and windows:
+        stats['sampledRss'] = resident_stats(windows, [e for _, e in events])
     if stats and photos and completed is not None:
         verify_recovery([e for _, e in events], len(photos), completed)
         # A restart resets the clock. Do not mix recovery with uninterrupted
@@ -159,6 +196,19 @@ def parse(path):
             raise ValueError(f'Incomplete profiles in {path}')
         stats['profileMs'] = stage_stats([e for _, e in events], photos)
     return stats, photos
+
+
+def different_pixels(reference, candidate):
+    control_stats, control = parse(reference)
+    stats, photos = parse(candidate)
+    if {k: v[:2] for k, v in control.items()} != {k: v[:2] for k, v in photos.items()}:
+        raise ValueError('Different files or dimensions in mask control')
+    if 'rgbSha256' not in control_stats or 'rgbSha256' not in stats:
+        raise ValueError('Run both mask variants with --pixel-hashes')
+    unchanged = [k for k in photos if stats['rgbSha256'][k] == control_stats['rgbSha256'][k]]
+    if unchanged:
+        raise ValueError(f'No pixel change for {unchanged}')
+    return len(photos)
 
 
 def compare(paths):
@@ -186,7 +236,11 @@ def compare(paths):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('baseline', type=Path, help='Reference log or export-pressure-results.json')
+    parser.add_argument('baseline', type=Path, help='Reference log or checked-in JSON baseline')
     parser.add_argument('candidates', type=Path, nargs='+')
+    parser.add_argument('--different-pixels-from', type=Path, help='Require each candidate to differ from this control log')
     args = parser.parse_args()
-    print(json.dumps(compare([args.baseline, *args.candidates]), indent=2))
+    result = compare([args.baseline, *args.candidates])
+    if args.different_pixels_from:
+        result['changedPhotos'] = [different_pixels(args.different_pixels_from, p) for p in args.candidates]
+    print(json.dumps(result, indent=2))

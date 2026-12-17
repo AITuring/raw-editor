@@ -18,7 +18,8 @@
 - [x] SQLite WAL 目录（`catalog.sqlite3`）查询、多分支历史记录与异常退出恢复正常（2026-12-16 通过 `tests/desktop/desktop-ux.py --track-a` 实测真实桌面端 `catalog.sqlite3` WAL 模式及 `main`/`bw-alt` 多分支历史冷重启持久化，配合 `catalog_db::tests::ten_thousand_photo_wal_catalog_startup_filter_and_recovery` 验证未 checkpoint WAL 异常退出恢复）
 
 ### 轨 B：局部蒙版与 AI 工具（Local Masks & AI）
-- [x] 画笔、线性渐变、径向渐变、亮度/色彩范围蒙版叠加与反选无伪影（2026-12-16 通过 `tests/desktop/desktop-ux.py --track-b` 在 33MP `Sony_A7IV/DSC00704.ARW` 7008×4672 上实测 5 类蒙版同时叠加（画笔+橡皮擦、线性渐变、径向渐变、亮度范围、色彩范围）及反选，预览与全分辨率导出 RGB 均值误差正常态 `[0.369, 0.459, 0.412]/255`、反选态 `[0.627, 0.666, 0.794]/255`）
+- [x] 画笔、线性渐变、径向渐变、亮度与色彩范围叠加和反选的预览与导出数值核对。2026-12-17 在 `Sony_A7IV/DSC00704.ARW` 上用 `tests/desktop/desktop-ux.py --track-b` 复测。此前亮度取样点为空，本次改用 `(2500, 1800)`。单独去掉亮度层后，1280×853 预览和 7008×4672 TIFF 的 RGB 平均绝对差分别为 `[17.503, 13.999, 9.705]` 和 `[17.383, 13.876, 9.489]`。预览与缩小后导出的 RGB 均值差正常态 `[0.487, 0.579, 0.600]`、反选态 `[0.503, 0.553, 0.566]`，均小于 2/255 的门槛。均值检查无法排除局部伪影。
+- [ ] 对照高反差边缘、笔触及分块交界目视验收反选和羽化伪影。
 - [ ] AI 主体/天空/前景/深度选区生成正常，蒙版叠加显示与画布缩放坐标对齐
 - [ ] 污点/线条/反光消除与手动修复克隆笔刷端到端输出无接缝
 
@@ -30,7 +31,7 @@
 - [x] 包含首次旧侧车迁移时，50 张 RAW 同步 < 500 ms（2026-12-14 连续三轮实测 103 / 154 / 107 ms，50 份侧车与 49 份备份校验通过）
 - [x] 50 张 RAW 单批导出 JPEG，另测 PNG / TIFF（8/16-bit）/ WebP / JPEG XL 每种组合 2 张
 - [x] [V26 全分辨率 JPEG 性能复测](metal-detail.md)在 32 GiB Apple Silicon 上连续三轮各导出 50 张，每轮用时低于 100 秒、峰值 RSS 低于 4 GiB，150 次输出与基线逐张一致
-- [ ] 在带蒙版、低内存及持续系统压力下复测同一批样片，记录逐张哈希、峰值 RSS、完成间隔 P95 和重试结果（2026-12-15 已在 32 GiB Apple Silicon 完成带亮度范围+径向蒙版的 50 张整批 79.463 s / 3.850 GiB / P95 2.50 s 及 4 张中断恢复 4/4 SHA-256 一致验证，见 [export-recovery.md](export-recovery.md)；2026-12-17 持续双 CPU 负载并模拟余量降至 6 GiB，整批 160.484 s / 3.667 GiB / P95 4.82 s，恢复测试峰值 4.179 GiB。两轮各 50/50 与基线字节一致，见[逐张结果](export-pressure-results.json)。小内存机型待测）
+- [ ] 在带蒙版、低内存及持续系统压力下复测同一批样片，记录逐张哈希、峰值 RSS、完成间隔 P95 和重试结果（2026-12-15 已在 32 GiB Apple Silicon 完成仅径向蒙版生效的 50 张整批 79.463 s / 3.850 GiB / P95 2.50 s 及 4 张中断恢复 4/4 SHA-256 一致验证，见 [export-recovery.md](export-recovery.md)；2026-12-17 持续双 CPU 负载并模拟余量降至 6 GiB，整批 160.484 s / 3.667 GiB / P95 4.82 s，恢复测试峰值 4.179 GiB。两轮各 50/50 与基线字节一致，见[逐张结果](export-pressure-results.json)。有效亮度与径向蒙版的 50 张连续导出用时 156.691 秒，峰值 2.985 GiB，完成间隔 P95 为 4.69 秒。中断恢复峰值 2.511 GiB，50 张与旧版同配方逐字节一致。见[新配方数据](export-mask-memory-results.json)。小内存机型待测）
 - [x] 将 PNG / TIFF（8/16-bit）/ WebP / JPEG XL 分别扩展到每种组合 50 张（2026-12-16 在 32 GiB Apple Silicon 通过 `tests/desktop/full-size.py --all --format <fmt> --bit-depth <bd>` 完成 6 组 × 50 张 = 300 张四机型真实 RAW 全分辨率实测，全部 50/50 通过：`PNG 8-bit` 530.5 s / 3.86 GiB、`PNG 16-bit` 1145.9 s / 3.76 GiB、`TIFF 8-bit` 77.2 s / 2.92 GiB、`TIFF 16-bit` 120.6 s / 4.10 GiB、`WebP 8-bit` 467.6 s / 4.83 GiB、`JPEG XL 8-bit` 1172.6 s / 12.83 GiB）
 - [x] 导出面板切换 `sRGB / Display P3 / Rec.2020` 后，输出文件嵌入对应 ICC 且无色彩偏折（2026-12-16 通过 `tests/desktop/desktop-ux.py --wide-gamut` 在 `Nikon_Z6/DSC_7576.NEF` 上实测 JPEG / PNG 8&16 位 / TIFF 8&16 位 / WebP 共 9 组全分辨率导出，ICC 描述全部准确，LittleCMS 转回 sRGB 后相对基准均值误差均 ≤ 0.64 / 255）
 - [x] 批量导出中途点击取消，能安全中止且不损坏已落盘文件与 sidecar

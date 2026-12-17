@@ -63,7 +63,7 @@ fn geometry_output_streaming_supports_orthogonal_post_transforms_only() {
             "invert": false,
             "opacity": 100.0,
             "mode": "additive",
-            "parameters": {}
+            "parameters": { "targetX": 0, "targetY": 0 }
         }]
     }))
     .expect("color mask fixture");

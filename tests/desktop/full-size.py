@@ -1,5 +1,6 @@
 """Run on macOS with the isolated desktop binary and test bundle from batch-delivery.md."""
 import argparse
+import ctypes
 from contextlib import ExitStack, contextmanager, nullcontext
 from export_volume import ExportVolume
 import hashlib
@@ -18,6 +19,42 @@ from http.server import ThreadingHTTPServer
 
 support = runpy.run_path(str(Path(__file__).with_name('auto-batch.py')))
 verify_recovery = runpy.run_path(str(Path(__file__).with_name('compare-full-size.py')))['verify_recovery']
+
+
+class ResidentSampler:
+    """Sample only the isolated Tauri process between UI events on macOS."""
+    def __init__(self, pid):
+        self.pid = pid
+        self.proc_pidinfo = ctypes.CDLL('/usr/lib/libproc.dylib', use_errno=True).proc_pidinfo
+        self.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64,
+                                      ctypes.c_void_p, ctypes.c_int]
+        # sys/proc_info.h: proc_taskinfo starts with six uint64 and twelve int32.
+        self.buffer = (ctypes.c_uint64 * 12)()
+
+    def read(self):
+        size = ctypes.sizeof(self.buffer)
+        if self.proc_pidinfo(self.pid, 4, 0, self.buffer, size) != size:  # PROC_PIDTASKINFO
+            raise OSError(ctypes.get_errno(), 'Cannot sample desktop process RSS')
+        return self.buffer[1]  # pti_resident_size
+
+    def next_event(self, events, phase):
+        start = time.monotonic()
+        peak, at = 0, start
+        while True:
+            rss = self.read()
+            if rss > peak:
+                peak = rss
+                at = time.monotonic()
+            try:
+                data = events.get(timeout=0.025)
+            except queue.Empty:
+                if time.monotonic() - start > 360:
+                    raise
+                continue
+            print('RSS', dict(phase=phase, event=data['event'], index=data.get('index'),
+                              peakBytes=peak, beforeEventMs=round((time.monotonic()-at)*1000),
+                              lastBytes=rss), flush=True)
+            return data
 
 
 @contextmanager
@@ -80,7 +117,7 @@ def run(root, ui, options, disk):
         dest = root / f'RAW-{index}{repeat}{src.suffix}'
         subprocess.run(['/bin/cp', '-c', src, dest], check=True)
         edits = dict(processVersion=options.process_version, exposure=0.35, shadows=14, contrast=9, temperature=5)
-        if options.masked:
+        if options.masked or options.legacy_masked or options.radial_only:
             edits['masks'] = [
                 {
                     'id': 'mask-lum',
@@ -95,9 +132,8 @@ def run(root, ui, options, disk):
                         'visible': True,
                         'mode': 'additive',
                         'parameters': {
-                            'targetX': -10000,
-                            'targetY': -10000,
-                            'targetLum': 35,
+                            'targetX': 2500,
+                            'targetY': 1800,
                             'tolerance': 30,
                             'feather': 40,
                         },
@@ -126,6 +162,13 @@ def run(root, ui, options, disk):
                     }],
                 },
             ]
+            if options.radial_only:
+                edits['masks'] = [mask for mask in edits['masks'] if mask['id'] == 'mask-radial']
+            elif options.legacy_masked:
+                # Historical fixture: no picked pixel, so only the radial layer
+                # affects output. Keep the old hashes reproducible.
+                edits['masks'][0]['subMasks'][0]['parameters'].update(
+                    targetX=-10000, targetY=-10000, targetLum=35)
         Path(str(dest)+'.rrdata').write_text(json.dumps(dict(version=1,adjustments=edits)))
         paths.append(str(dest))
     originals = file_snapshot(paths) if options.pressure or options.recovery or options.checkpoint_full else None
@@ -173,9 +216,10 @@ def run(root, ui, options, disk):
             phase_start = len(progress)
             with subprocess.Popen([options.exe],env=env,cwd=support['ROOT']/'src-tauri') as app:
                 try:
+                    sampler = ResidentSampler(app.pid) if options.sample_rss else None
                     start = time.monotonic()
                     while app.poll() is None:
-                        data = events.get(timeout=360)
+                        data = sampler.next_event(events, phase) if sampler else events.get(timeout=360)
                         action = data['event']
                         if action == 'begin':
                             start = time.monotonic()
@@ -287,6 +331,14 @@ def run(root, ui, options, disk):
                 assert im.format == expected_pil_format[options.format] and max(im.size) >= 5000 and im.info.get('icc_profile'), (
                     path.name, im.format, im.size, bool(im.info.get('icc_profile')))
                 print('IMAGE', path.name, im.size, hashlib.sha256(path.read_bytes()).hexdigest(), flush=True)
+                if options.pixel_hashes:
+                    assert im.mode == 'RGB'
+                    # Hash decoded samples separately so an EXIF-only change
+                    # cannot make an inactive mask look effective.
+                    pixels = hashlib.sha256()
+                    for y in range(0, im.height, 128):
+                        pixels.update(im.crop((0, y, im.width, min(y + 128, im.height))).tobytes())
+                    print('RGB', path.name, pixels.hexdigest(), flush=True)
 
 
 if __name__=='__main__':
@@ -298,10 +350,19 @@ if __name__=='__main__':
                         help='Use the app default Rayon pool instead of the five-thread reference setup')
     parser.add_argument('--process-version', type=int, default=26,
                         help='RAW processVersion written into test sidecars (default: 26)')
-    parser.add_argument('--masked', action='store_true',
-                        help='Attach luminance range and radial gradient local masks to every photo')
+    masks = parser.add_mutually_exclusive_group()
+    masks.add_argument('--masked', action='store_true',
+                       help='Attach luminance range and radial gradient local masks to every photo')
+    masks.add_argument('--radial-only', action='store_true',
+                       help='Exercise masks that need no source pixels after upload')
+    masks.add_argument('--legacy-masked', action='store_true',
+                       help='Replay the old radial and unpicked luminance fixture')
     parser.add_argument('--pressure', action='store_true',
                         help='Run two CPU jobs and simulate 6 GiB available after the first admission (debug build)')
+    parser.add_argument('--sample-rss', action='store_true',
+                        help='Sample desktop RSS every 25 ms and log the peak between UI events')
+    parser.add_argument('--pixel-hashes', action='store_true',
+                        help='Hash decoded JPEG pixels for mask on/off comparisons')
     parser.add_argument('--format', choices=('jpg', 'png', 'tiff', 'webp', 'jxl'), default='jpg',
                         help='Output format (default: jpg)')
     parser.add_argument('--bit-depth', type=int, choices=(8, 16), default=8,
@@ -323,6 +384,8 @@ if __name__=='__main__':
         parser.error('--all may only be combined with --recovery or a normal export')
     if (args.recovery or args.checkpoint_full) and args.format != 'jpg':
         parser.error('Recovery tests expect JPEG output')
+    if args.pixel_hashes and args.format != 'jpg':
+        parser.error('--pixel-hashes expects JPEG output')
     if args.pressure and (volume_test or args.cancel or args.format != 'jpg'):
         parser.error('--pressure requires a JPEG export or recovery run')
     args.exe=args.exe.resolve()

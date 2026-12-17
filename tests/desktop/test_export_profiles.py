@@ -51,6 +51,44 @@ class ExportRecovery(unittest.TestCase):
 
 
 class ExportProfiles(unittest.TestCase):
+    def test_mask_control_requires_decoded_pixels_to_change(self):
+        def write_log(path, file_hash, pixel_hash):
+            path.write_text(
+                "UI 1 {'event': 'progress', 'total': 1, 'current': 1}\n"
+                "STATS {'ms': 1000}\n"
+                f"IMAGE 1-a.jpg (32, 16) {file_hash:064x}\n"
+                f"RGB 1-a.jpg {pixel_hash:064x}\n")
+
+        with TemporaryDirectory() as folder:
+            control, active = [Path(folder) / name for name in ('control', 'active')]
+            write_log(control, 1, 2)
+            write_log(active, 3, 2)
+            with self.assertRaisesRegex(ValueError, 'No pixel change'):
+                comparison['different_pixels'](control, active)
+            write_log(active, 3, 4)
+            self.assertEqual(comparison['different_pixels'](control, active), 1)
+            active.write_text(active.read_text().replace('RGB 1-a', 'RGB 2-b'))
+            with self.assertRaisesRegex(ValueError, 'Incomplete RGB'):
+                comparison['different_pixels'](control, active)
+
+    def test_rss_windows_keep_restart_and_failed_attempts_separate(self):
+        windows = [
+            dict(phase=phase, event=event, peakBytes=peak, lastBytes=peak-2, beforeEventMs=5, index=index)
+            for phase, event, peak, index in [('interrupt', 'progress', 50, 0),
+                                               ('resume', 'boot', 75, None),
+                                               ('resume', 'progress', 60, 1),
+                                               ('resume', 'progress', 30, 1)]
+        ]
+        events = [dict(index=i, success=ok, profile=dict(releasedInputBytes=amount))
+                  for i, ok, amount in [(0, True, 12), (1, False, 0), (1, True, 16)]]
+        summary = comparison['resident_stats'](windows, events)
+        self.assertEqual(summary['interrupt']['peakBytes'], 50)
+        self.assertEqual(summary['resume']['nextEvent'], 'boot')
+        self.assertEqual(summary['resume']['releasedInputs'], 1)
+        self.assertEqual(summary['resume']['beforeCompletionBytes']['max'], 28)
+        with self.assertRaisesRegex(ValueError, 'RSS windows'):
+            comparison['resident_stats'](windows[:-1], events)
+
     def setUp(self):
         self.events = []
         self.photos = {}

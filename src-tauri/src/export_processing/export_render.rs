@@ -86,11 +86,20 @@ pub(super) struct PreparedExportRender<'a> {
 
 impl PreparedExportRender<'_> {
     pub(super) fn prepare_on_demand_mask_layers(&self) -> Vec<PreparedMaskLayer<'_>> {
-        let (img_w, img_h) = self.source.dimensions();
         let range_ref = self
             .range_source
             .as_ref()
             .map(|source| source as &dyn RangeMaskSource);
+        self.prepare_layers(range_ref)
+    }
+
+    // A shape/brush layer owns its rasterizer. Only the range sampler
+    // borrows pixels from the original CPU image.
+    fn prepare_layers<'a>(
+        &self,
+        range_ref: Option<&'a dyn RangeMaskSource>,
+    ) -> Vec<PreparedMaskLayer<'a>> {
+        let (img_w, img_h) = self.source.dimensions();
         self.mask_definitions
             .iter()
             .filter_map(|def| {
@@ -408,6 +417,38 @@ fn reclaim_large_frame(bytes: u64) {
     unsafe { mi_collect(true) };
 }
 
+fn release_export_input(image: &mut Cow<'_, DynamicImage>, export_masks: bool) {
+    // Separate mask output still needs the source after the main file.
+    // Never replace an image borrowed from the open editor.
+    if !export_masks && let Cow::Owned(frame) = image {
+        let bytes = frame.as_bytes().len() as u64;
+        *frame = DynamicImage::default();
+        #[cfg(target_os = "macos")]
+        reclaim_large_frame(bytes);
+        crate::export_timing::annotate(|p| p.released_input_bytes = bytes);
+    }
+}
+
+#[test]
+fn release_only_export_owned_frames_after_the_final_consumer() {
+    let frame = DynamicImage::new_rgb32f(16, 12);
+    let mut borrowed = Cow::Borrowed(&frame);
+    release_export_input(&mut borrowed, false);
+    assert!(matches!(borrowed, Cow::Borrowed(im) if std::ptr::eq(im, &frame)));
+    let mut owned = Cow::Owned(frame);
+    release_export_input(&mut owned, true);
+    assert_eq!(owned.dimensions(), (16, 12));
+    let session = crate::export_timing::Session::start(std::time::Instant::now());
+    release_export_input(&mut owned, false);
+    assert!(owned.as_bytes().is_empty());
+    assert_eq!(
+        session
+            .finish(std::time::Instant::now())
+            .released_input_bytes,
+        16 * 12 * 12
+    );
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn process_and_save_streaming_export(
     path: &str,
@@ -584,6 +625,8 @@ pub(super) fn process_and_save_streaming_export(
         }
     };
 
+    // Oversized uploads and range masks read CPU pixels throughout tiling.
+    let release_after_render = is_oversized || prepared.range_source.is_some();
     if is_oversized {
         let on_demand_masks = prepared.prepare_on_demand_mask_layers();
         let source = prepared.source.gpu_input();
@@ -614,22 +657,14 @@ pub(super) fn process_and_save_streaming_export(
             &mut adjustments,
             float_export,
         )?;
-        // Geometry is baked into the uploaded texture. Keep the frame for mask
-        // sampling or separate mask output, and never evict an editor-owned image.
-        let on_demand_masks =
-            if prepared.mask_definitions.is_empty() && !export_settings.export_masks {
-                drop(prepared);
-                if let Cow::Owned(image) = base_image {
-                    let bytes = image.as_bytes().len() as u64;
-                    *image = DynamicImage::default();
-                    #[cfg(target_os = "macos")]
-                    reclaim_large_frame(bytes);
-                    crate::export_timing::annotate(|p| p.released_input_bytes = bytes);
-                }
-                Vec::new()
-            } else {
-                prepared.prepare_on_demand_mask_layers()
-            };
+        let on_demand_masks = if release_after_render {
+            prepared.prepare_on_demand_mask_layers()
+        } else {
+            let layers = prepared.prepare_layers(None);
+            drop(prepared);
+            release_export_input(base_image, export_settings.export_masks);
+            layers
+        };
         encode_with_renderer(
             Box::new(move |checked_sink| {
                 stream.run(
@@ -646,6 +681,9 @@ pub(super) fn process_and_save_streaming_export(
             }),
             &mut temporary,
         )?;
+    }
+    if release_after_render {
+        release_export_input(base_image, export_settings.export_masks);
     }
     temporary
         .as_file_mut()

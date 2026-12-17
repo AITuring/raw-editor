@@ -95,7 +95,7 @@ fn range_mask_sampler_borrows_and_fuses_raw_display_without_cloning() {
         adjustments: Value::Null,
         sub_masks: vec![test_sub_mask(
             "color",
-            serde_json::json!({}),
+            serde_json::json!({"targetX": 0, "targetY": 0}),
             SubMaskMode::Additive,
         )],
     };
@@ -109,6 +109,21 @@ fn range_mask_sampler_borrows_and_fuses_raw_display_without_cloning() {
     };
 
     assert!(prepare_range_mask_sampler(&source, false, &[], identity).is_none());
+    let mut unpicked = range_mask.clone();
+    let preset = serde_json::json!({
+        "targetX": -10000, "targetY": -10000, "targetHue": 40, "targetSat": 70, "targetLum": 35
+    });
+    unpicked.sub_masks[0].parameters = preset;
+    assert!(
+        unpicked.requires_range_source(),
+        "HSL color presets need source pixels"
+    );
+    unpicked.sub_masks[0].mask_type = "luminance".into();
+    assert!(!unpicked.requires_range_source(), "luminance needs a pick");
+    unpicked.sub_masks[0].parameters = serde_json::json!({"targetX": 1, "targetY": 1});
+    assert!(unpicked.requires_range_source());
+    unpicked.sub_masks[0].visible = false;
+    assert!(!unpicked.requires_range_source());
 
     let mut pre_processed_raw = source.clone();
     apply_cpu_default_raw_processing(&mut pre_processed_raw);

@@ -443,16 +443,36 @@ def run_arch2(root, ui, exe):
         assert res.returncode == 0, f'CLI export {fmt} failed: {res.stdout}\n{res.stderr}'
         assert out_path.is_file(), f'Missing CLI export {out_path}'
 
+    def rgb16_strips(path, im):
+        # Pillow's RGB conversion discards the low byte of every 16-bit sample.
+        import numpy as np
+        tags = im.tag_v2
+        assert tags[258] == (16, 16, 16) and tags[259] == 1 and tags[262] == 2
+        assert tags.get(284, 1) == 1 and tags.get(317, 1) == 1
+        assert len(tags[273]) == len(tags[279])
+        assert sum(tags[279]) == im.width * im.height * 6
+        with path.open('rb') as source:
+            order = {b'II': '<u2', b'MM': '>u2'}[source.read(2)]
+            for offset, count in zip(tags[273], tags[279]):
+                source.seek(offset)
+                data = source.read(count)
+                assert len(data) == count
+                yield np.frombuffer(data, dtype=order).astype(np.int32)
+
     def compare_pair(gui_path, cli_path):
         gui_sha = hashlib.sha256(gui_path.read_bytes()).hexdigest()
         cli_sha = hashlib.sha256(cli_path.read_bytes()).hexdigest()
         with Image.open(gui_path) as im_g, Image.open(cli_path) as im_c:
             assert im_g.size == im_c.size, f'Size mismatch: {im_g.size} vs {im_c.size}'
             assert im_g.info.get('icc_profile') and im_c.info.get('icc_profile'), 'Missing ICC'
-            diff = ImageChops.difference(im_g.convert('RGB'), im_c.convert('RGB'))
-            extrema = diff.getextrema()
-            max_lsb = max(hi for _, hi in extrema)
-            assert max_lsb <= 1, f'Pixel diff > 1 LSB for {gui_path.name}: extrema={extrema}'
+            if gui_path.suffix == '.tiff':
+                assert im_g.tag_v2[279] == im_c.tag_v2[279]
+                max_lsb = max(int(abs(g - c).max()) for g, c in zip(
+                    rgb16_strips(gui_path, im_g), rgb16_strips(cli_path, im_c)))
+            else:
+                diff = ImageChops.difference(im_g.convert('RGB'), im_c.convert('RGB'))
+                max_lsb = max(hi for _, hi in diff.getextrema())
+            assert max_lsb <= 1, f'Pixel diff > 1 LSB for {gui_path.name}: {max_lsb}'
             return {
                 'size': list(im_g.size),
                 'sha256Identical': gui_sha == cli_sha,
@@ -556,6 +576,13 @@ def run_track_b(root, ui, exe):
         exp_inv_diff = mean_abs_diff(im_n, im_i)
         pv_norm_diff = mean_abs_diff(pv_b, pv_n)
         pv_inv_diff = mean_abs_diff(pv_n, pv_i)
+        with Image.open(export_dir / 'tb-no-lum.tiff') as im_l, \
+             open_preview_jpeg(upload_dir / 'tb-preview-no-lum.jpg') as pv_l:
+            assert im_n.size == im_l.size and pv_n.size == pv_l.size
+            exp_lum_diff = mean_abs_diff(im_n, im_l)
+            pv_lum_diff = mean_abs_diff(pv_n, pv_l)
+            assert max(exp_lum_diff) > 0, 'Luminance mask had no effect on export'
+            assert max(pv_lum_diff) > 0, 'Luminance mask had no effect on preview'
         assert max(exp_norm_diff) > 1.0, f'Masks had no visible effect on export: {exp_norm_diff}'
         assert max(exp_inv_diff) > 1.0, f'Invert had no visible effect on export: {exp_inv_diff}'
         assert max(pv_norm_diff) > 1.0, f'Masks had no visible effect on preview: {pv_norm_diff}'
@@ -581,6 +608,8 @@ def run_track_b(root, ui, exe):
             'previewSize': list(pv_n.size),
             'exportNormalVsBaseDiff255': exp_norm_diff,
             'exportInvertedVsNormalDiff255': exp_inv_diff,
+            'exportLuminanceDiff255': exp_lum_diff,
+            'previewLuminanceDiff255': pv_lum_diff,
             'previewNormalVsExportParity255': norm_parity,
             'previewInvertedVsExportParity255': inv_parity,
         }, indent=2), flush=True)

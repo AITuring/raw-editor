@@ -7,6 +7,30 @@
 use super::*;
 
 #[test]
+#[ignore = "compare range feathering on an interior 60MP export tile"]
+fn range_feather_tile_matches_imageproc() {
+    let plan = GrowFeatherPlan::new(0.0, 40.0, 9_504, 6_336);
+    let edge = GPU_TILE_SIZE + 2 * plan.halo();
+    let input = GrayImage::from_fn(edge, edge, |x, y| Luma([(x * 17 + y * 13) as u8]));
+    let mut output = input.clone();
+    let start = Instant::now();
+    let reference = imageproc::filter::gaussian_blur_f32(&input, plan.feather_sigma);
+    let reference_time = start.elapsed();
+    let start = Instant::now();
+    plan.apply(&mut output);
+    let row_time = start.elapsed();
+    assert!(
+        reference == output,
+        "feathering changed at least one sample"
+    );
+    println!(
+        "edge={edge} sigma={} threads={} imageproc={reference_time:?} rows={row_time:?}",
+        plan.feather_sigma,
+        rayon::current_num_threads()
+    );
+}
+
+#[test]
 #[ignore = "manual deterministic 60MP range-mask overlap scratch benchmark"]
 fn synthetic_60mp_range_mask_overlap_scratch_harness() {
     let width = std::env::var("RAW_EDITOR_BENCH_WIDTH")

@@ -65,9 +65,8 @@ export async function testDesktopUx(
               visible: true,
               mode: 'additive',
               parameters: {
-                targetX: -10000,
-                targetY: -10000,
-                targetLum: 30,
+                targetX: 2500,
+                targetY: 1800,
                 tolerance: 30,
                 feather: 40,
               },
@@ -226,9 +225,8 @@ export async function testDesktopUx(
             visible: true,
             mode: 'additive',
             parameters: {
-              targetX: -10000,
-              targetY: -10000,
-              targetLum: 35,
+              targetX: 2500,
+              targetY: 1800,
               tolerance: 30,
               feather: 40,
             },
@@ -259,9 +257,10 @@ export async function testDesktopUx(
       },
     ];
     const normalAdj = { ...baseAdj, masks: makeMasks({ radial: false, lum: false, color: false }) };
+    const noLumAdj = { ...baseAdj, masks: normalAdj.masks.filter((mask) => mask.id !== 'tb-lum') };
     const invertedAdj = { ...baseAdj, masks: makeMasks({ radial: true, lum: true, color: true }) };
 
-    // Verify interactive preview renders cleanly with all 5 mask types
+    // Removing only luminance must change both the preview and the export.
     await invoke('load_image', { path, rawProfileOverride: { processVersion: 26 } });
     const renderPreview = (jsAdjustments) =>
       invoke('apply_adjustments', {
@@ -280,10 +279,12 @@ export async function testDesktopUx(
     await uploadBlob('tb-preview-base.jpg', prevBase);
     await uploadBlob('tb-preview-normal.jpg', prevNormal);
     await uploadBlob('tb-preview-inverted.jpg', prevInverted);
+    await uploadBlob('tb-preview-no-lum.jpg', await renderPreview(noLumAdj));
 
     for (const [name, adj] of [
       ['tb-base.tiff', baseAdj],
       ['tb-normal.tiff', normalAdj],
+      ['tb-no-lum.tiff', noLumAdj],
       ['tb-inverted.tiff', invertedAdj],
     ]) {
       await invoke('export_images', {
@@ -420,11 +421,7 @@ export async function testDesktopUx(
     });
     const hasMainRev = mainRevs.some((r) => r.label === 'Initial develop');
     const hasBwRev = bwRevs.some((r) => r.label === 'Monochrome look');
-    if (
-      String(stats.journalMode).toLowerCase() !== 'wal' ||
-      !hasMainRev ||
-      !hasBwRev
-    ) {
+    if (String(stats.journalMode).toLowerCase() !== 'wal' || !hasMainRev || !hasBwRev) {
       throw new Error(`Catalog WAL persistence mismatch: ${JSON.stringify({ stats, mainRevs, bwRevs })}`);
     }
     await report('done', {
