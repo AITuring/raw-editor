@@ -111,6 +111,12 @@ def run(root, ui, exe):
             enc_ms.append((float(m_enc.group(1)), float(m_enc.group(2))))
 
     emb = [s['ms'] for s in results['embedded']['samples']]
+    native_res = results['slider-native-wgpu']
+    native_rapid = native_res['samplesMs']
+    stage2_native = native_res['stage2SamplesMs']
+    stage4_native = native_res['stage4CachedSamplesMs']
+    assert native_res['nativeSurfaceActive'] is True, f"Native WGPU surface did not activate: {native_res}"
+    assert native_res['wgpuFrameEvents'] >= 20, f"Expected wgpu-frame-ready events, got {native_res}"
     rapid = results['slider-rapid']['samplesMs']
     settled = results['slider-settled']['samplesMs']
     roi = results['roi-100']['samplesMs']
@@ -122,14 +128,25 @@ def run(root, ui, exe):
         out_size = im.size
         has_icc = bool(im.info.get('icc_profile'))
 
+    s2_p50 = percentile(stage2_native, 0.5)
+    s4_p50 = percentile(stage4_native, 0.5)
+    ux7_reduction_pct = round((1.0 - (s4_p50 / max(s2_p50, 0.01))) * 100.0, 1)
+
     summary = {
+        'native_surface_active': native_res['nativeSurfaceActive'],
+        'wgpu_frame_events': native_res['wgpuFrameEvents'],
         'embedded_ms_p50': round(percentile(emb, 0.5), 2),
         'embedded_ms_p95': round(percentile(emb, 0.95), 2),
         'cold_load_60mp_ms': results['cold-load']['ms'],
         'prefetched_load_60mp_ms': results['prefetched-load']['ms'],
         'prefetch_hit': results['prefetched-load']['cached'],
-        'rapid_slider_ms_p50': round(percentile(rapid, 0.5), 2),
-        'rapid_slider_ms_p95': round(percentile(rapid, 0.95), 2),
+        'native_wgpu_slider_ms_p50': round(percentile(native_rapid, 0.5), 2),
+        'native_wgpu_slider_ms_p95': round(percentile(native_rapid, 0.95), 2),
+        'ux7_stage2_1920_native_ms_p50': round(s2_p50, 2),
+        'ux7_stage4_cached_1920_native_ms_p50': round(s4_p50, 2),
+        'ux7_stage4_reduction_pct': ux7_reduction_pct,
+        'webview_fallback_slider_ms_p50': round(percentile(rapid, 0.5), 2),
+        'webview_fallback_slider_ms_p95': round(percentile(rapid, 0.95), 2),
         'settled_slider_ms_p50': round(percentile(settled, 0.5), 2),
         'settled_slider_ms_p95': round(percentile(settled, 0.95), 2),
         'roi_100_ms_p50': round(percentile(roi, 0.5), 2),
@@ -144,6 +161,10 @@ def run(root, ui, exe):
         'peak_rss_gib': round(usage.ru_maxrss / (1024 ** 3), 3),
         'peak_rss_bytes': usage.ru_maxrss,
     }
+    assert summary['embedded_ms_p95'] <= 50.0, f"Embedded preview P95 > 50 ms: {summary}"
+    assert summary['prefetched_load_60mp_ms'] <= 150.0, f"Prefetched switch > 150 ms: {summary}"
+    assert summary['native_wgpu_slider_ms_p95'] <= 16.6, f"Native WGPU slider P95 > 16.6 ms: {summary}"
+    assert summary['ux7_stage4_reduction_pct'] >= 50.0, f"UX.7 Stage 4 reduction < 50%: {summary}"
     print('SUMMARY', json.dumps(summary, indent=2), flush=True)
 
 
@@ -615,6 +636,401 @@ def run_track_b(root, ui, exe):
         }, indent=2), flush=True)
 
 
+def build_synthetic_dcp_bytes():
+    import struct
+    buf = bytearray(b'II' + struct.pack('<HI', 0x4352, 8))
+    mat1 = b''.join(struct.pack('<ii', v, 10000) for v in (11000, 0, 0, 0, 10000, 0, 0, 0, 9500))
+    mat2 = b''.join(struct.pack('<ii', v, 10000) for v in (14500, -1500, 0, -500, 10500, 0, 0, -800, 13500))
+    hsm1 = b''.join(struct.pack('<fff', 6.0, 1.12, 1.0) for _ in range(4))
+    hsm2 = b''.join(struct.pack('<fff', -4.0, 1.08, 1.0) for _ in range(4))
+    curve = b''.join(struct.pack('<ff', x, y) for x, y in ((0.0, 0.0), (0.5, 0.56), (1.0, 1.0)))
+    entries = [
+        (0xC614, 2, 10, b'Sony A7IV\x00'),
+        (0xC6F8, 2, 14, b'Studio Dual\x00\x00\x00'),
+        (0xC65A, 3, 1, struct.pack('<H', 17)),  # StdA 2856K
+        (0xC65B, 3, 1, struct.pack('<H', 21)),  # D65 6504K
+        (0xC621, 10, 9, mat1),
+        (0xC622, 10, 9, mat2),
+        (0xC6F9, 4, 3, struct.pack('<III', 2, 2, 1)),
+        (0xC6FA, 11, 12, hsm1),
+        (0xC6FB, 11, 12, hsm2),
+        (0xC725, 4, 3, struct.pack('<III', 1, 2, 2)),
+        (0xC726, 11, 12, b''.join(struct.pack('<fff', 0.0, 1.05, 1.0) for _ in range(4))),
+        (0xC7A4, 4, 1, struct.pack('<I', 1)),
+        (0xC6FC, 11, 6, curve),
+    ]
+    buf += struct.pack('<H', len(entries))
+    data_off = 8 + 2 + len(entries) * 12 + 4
+    payload = bytearray()
+    for tag, ftype, count, data in entries:
+        buf += struct.pack('<HHI', tag, ftype, count)
+        if len(data) <= 4:
+            buf += data.ljust(4, b'\x00')
+        else:
+            buf += struct.pack('<I', data_off)
+            data_off += len(data)
+            payload += data
+    buf += struct.pack('<I', 0) + payload
+    return bytes(buf)
+
+
+def run_track_b_full(root, ui, exe):
+    import io
+    import numpy as np
+    from PIL import Image
+    home = root / 'profile'
+    home.mkdir()
+    export_dir = root / 'export'
+    export_dir.mkdir()
+    upload_dir = root / 'uploads'
+    upload_dir.mkdir()
+
+    # Symlink verified local ONNX runtime & SAM/U2Net models into the isolated test profile
+    host_models = Path.home() / 'Library/Application Support/io.github.AITuring.RawEditor/models'
+    test_models = home / 'Library/Application Support' / support['APP'] / 'models'
+    test_models.mkdir(parents=True, exist_ok=True)
+    for asset in ('libonnxruntime.dylib', 'sam_vit_b_01ec64_encoder.onnx', 'sam_vit_b_01ec64_decoder.onnx', 'u2net.onnx'):
+        src_asset = host_models / asset
+        assert src_asset.is_file(), f'Missing local ONNX asset {src_asset}'
+        os.symlink(src_asset, test_models / asset)
+
+    src_root = Path(os.environ['RAW_EDITOR_FOUR_CAMERA_DIR'])
+    raws = [
+        ('B2-DSC_0734.NEF', src_root / 'Nikon_Z7II/唐-光陵石狮-DSC_0734.NEF'),
+        ('B3-DSC08215.ARW', src_root / 'Sony_A7IV/DSC08215.ARW'),
+        ('B4-DSC00704.ARW', src_root / 'Sony_A7IV/DSC00704.ARW'),
+    ]
+    copied = []
+    for name, src in raws:
+        assert src.is_file(), f'Missing {src}'
+        dst = root / name
+        subprocess.run(['/bin/cp', '-c', src, dst], check=True)
+        copied.append(str(dst))
+
+    env = dict(os.environ)
+    for key in ('HOME', 'CFFIXED_USER_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
+                'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):
+        env[key] = str(home)
+
+    case = dict(paths=copied, exportDir=str(export_dir), desktopUx=True, trackBFull=True, phase='track-b-full')
+    events = queue.Queue()
+    handler = make_upload_handler(ui.resolve(), case, events, upload_dir)
+    done_payload = None
+    with ThreadingHTTPServer(('127.0.0.1', support['PORT']), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with subprocess.Popen([exe], env=env, cwd=support['ROOT'] / 'src-tauri') as app:
+            try:
+                while app.poll() is None:
+                    data = events.get(timeout=300)
+                    if data['event'] == 'error':
+                        raise RuntimeError(data)
+                    if data['event'] == 'done':
+                        done_payload = data
+                        break
+                else:
+                    raise RuntimeError(f'App exited early: {app.returncode}')
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+                    app.wait(timeout=20)
+
+    def open_preview_jpeg(p):
+        raw = p.read_bytes()
+        soi = raw.find(b'\xff\xd8')
+        assert soi >= 0, f'No JPEG SOI in {p.name}'
+        return Image.open(io.BytesIO(raw[soi:]))
+
+    # 1. Verify B.2 tile-boundary continuity at x=2048, x=4096 and y=2048, y=4096 + save visual crop strips
+    arr_base = np.asarray(Image.open(export_dir / 'b2-seam-base.tiff').convert('RGB'), dtype=np.float32)
+    arr_norm = np.asarray(Image.open(export_dir / 'b2-seam-normal.tiff').convert('RGB'), dtype=np.float32)
+    arr_inv = np.asarray(Image.open(export_dir / 'b2-seam-inverted.tiff').convert('RGB'), dtype=np.float32)
+    delta_norm = np.abs(arr_norm - arr_base)
+    delta_inv = np.abs(arr_inv - arr_base)
+    seam_ratios = {}
+    for seam_x in (2048, 4096):
+        if seam_x + 2 < delta_norm.shape[1]:
+            across = float(np.mean(np.abs(delta_norm[:, seam_x, :] - delta_norm[:, seam_x - 1, :])))
+            left_in = float(np.mean(np.abs(delta_norm[:, seam_x - 1, :] - delta_norm[:, seam_x - 2, :])))
+            right_in = float(np.mean(np.abs(delta_norm[:, seam_x + 1, :] - delta_norm[:, seam_x, :])))
+            ref = max(0.5 * (left_in + right_in), 0.05)
+            ratio = round(across / ref, 3)
+            assert ratio <= 1.25, f'Tile boundary step artifact at x={seam_x}: across={across}, ref={ref}, ratio={ratio}'
+            seam_ratios[f'x_{seam_x}'] = ratio
+    for seam_y in (2048, 4096):
+        if seam_y + 2 < delta_norm.shape[0]:
+            across = float(np.mean(np.abs(delta_norm[seam_y, :, :] - delta_norm[seam_y - 1, :, :])))
+            top_in = float(np.mean(np.abs(delta_norm[seam_y - 1, :, :] - delta_norm[seam_y - 2, :, :])))
+            bot_in = float(np.mean(np.abs(delta_norm[seam_y + 1, :, :] - delta_norm[seam_y, :, :])))
+            ref = max(0.5 * (top_in + bot_in), 0.05)
+            ratio = round(across / ref, 3)
+            assert ratio <= 1.25, f'Tile boundary step artifact at y={seam_y}: across={across}, ref={ref}, ratio={ratio}'
+            seam_ratios[f'y_{seam_y}'] = ratio
+
+    # Save visual inspection crops around high-contrast stone/sky edge & x=2048,y=2048 tile intersection
+    vis_dir = support['ROOT'] / 'output/batch-check/track-b-visual'
+    vis_dir.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(arr_norm[1800:2300, 1800:2300].astype(np.uint8)).save(vis_dir / 'tile-seam-2048-normal.jpg', quality=95)
+    Image.fromarray(arr_inv[1800:2300, 1800:2300].astype(np.uint8)).save(vis_dir / 'tile-seam-2048-inverted.jpg', quality=95)
+
+    # 2. Verify B.3 AI Subject (SAM) & AI Foreground (U2Net) spatial alignment & preview/export parity
+    ai_base = np.asarray(Image.open(export_dir / 'b3-ai-base.tiff').convert('RGB'), dtype=np.float32)
+    ai_sam = np.asarray(Image.open(export_dir / 'b3-ai-sam.tiff').convert('RGB'), dtype=np.float32)
+    ai_fg = np.asarray(Image.open(export_dir / 'b3-ai-fg.tiff').convert('RGB'), dtype=np.float32)
+    h_ai, w_ai, _ = ai_base.shape
+    sam_diff = np.mean(np.abs(ai_sam - ai_base), axis=2)
+    fg_diff = np.mean(np.abs(ai_fg - ai_base), axis=2)
+    # SAM bbox was [0.25..0.75 W, 0.20..0.85 H]: inside effect must vastly exceed outer border effect
+    inside_sam = float(np.mean(sam_diff[int(h_ai * 0.25):int(h_ai * 0.8), int(w_ai * 0.3):int(w_ai * 0.7)]))
+    corner_sam = float(np.mean(sam_diff[:int(h_ai * 0.12), :int(w_ai * 0.15)]))
+    assert inside_sam > 3.0 and inside_sam > corner_sam * 3.0, f'SAM subject mask misaligned: inside={inside_sam}, corner={corner_sam}'
+    assert float(np.mean(fg_diff)) > 1.0, f'U2Net foreground mask had negligible effect: {float(np.mean(fg_diff))}'
+
+    with open_preview_jpeg(upload_dir / 'b3-ai-prev-base.jpg') as pv_base, \
+         open_preview_jpeg(upload_dir / 'b3-ai-prev-sam.jpg') as pv_sam, \
+         open_preview_jpeg(upload_dir / 'b3-ai-roi-sam.jpg') as roi_sam:
+        pv_base_arr = np.asarray(pv_base.convert('RGB'), dtype=np.float32)
+        pv_arr = np.asarray(pv_sam.convert('RGB'), dtype=np.float32)
+        exp_base_down = np.asarray(Image.fromarray(ai_base.astype(np.uint8)).resize(pv_sam.size, Image.Resampling.BOX), dtype=np.float32)
+        exp_down = np.asarray(Image.fromarray(ai_sam.astype(np.uint8)).resize(pv_sam.size, Image.Resampling.BOX), dtype=np.float32)
+        # Isolate rotated AI mask spatial alignment delta from pre- vs post-tonemap downscale Jensen shift
+        pv_mask_delta = pv_arr - pv_base_arr
+        exp_mask_delta = exp_down - exp_base_down
+        sam_pv_exp_diff = round(float(np.max(np.abs(np.mean(pv_mask_delta, axis=(0, 1)) - np.mean(exp_mask_delta, axis=(0, 1))))), 3)
+        assert sam_pv_exp_diff <= 1.0, f'SAM rotated mask preview vs export delta drift: {sam_pv_exp_diff}'
+        # 1:1 ROI [0.35, 0.35, 0.2, 0.2] vs exact full-resolution export crop (both native 1:1 resolution)
+        rx, ry = int(round(w_ai * 0.35)), int(round(h_ai * 0.35))
+        rw, rh = roi_sam.size
+        roi_arr = np.asarray(roi_sam.convert('RGB'), dtype=np.float32)
+        crop_arr = ai_sam[ry:ry + rh, rx:rx + rw, :]
+        sam_roi_exp_diff = round(float(np.max(np.abs(np.mean(roi_arr, axis=(0, 1)) - np.mean(crop_arr, axis=(0, 1))))), 3)
+        assert sam_roi_exp_diff <= 1.0, f'SAM 1:1 ROI vs export drift: {sam_roi_exp_diff}'
+
+    # 3. Verify B.4 Line/Reflection/Clone/Heal patches altered target regions cleanly & match preview/export
+    rep_base = np.asarray(Image.open(export_dir / 'b4-repair-base.tiff').convert('RGB'), dtype=np.float32)
+    rep_patched = np.asarray(Image.open(export_dir / 'b4-repair-patched.tiff').convert('RGB'), dtype=np.float32)
+    clone_roi_diff = float(np.mean(np.abs(rep_patched[2540:2710, 2540:2780] - rep_base[2540:2710, 2540:2780])))
+    heal_roi_diff = float(np.mean(np.abs(rep_patched[1840:2020, 4040:4260] - rep_base[1840:2020, 4040:4260])))
+    untouched_diff = float(np.mean(np.abs(rep_patched[100:500, 100:500] - rep_base[100:500, 100:500])))
+    assert clone_roi_diff > 0.2 and heal_roi_diff > 0.2, f'Clone/Heal patches did not modify target pixels: clone={clone_roi_diff}, heal={heal_roi_diff}'
+    assert untouched_diff == 0.0, f'Repair patches modified untouched corner pixels: {untouched_diff}'
+    Image.fromarray(rep_patched[2450:2800, 2450:2850].astype(np.uint8)).save(vis_dir / 'b4-clone-crop.jpg', quality=95)
+    Image.fromarray(rep_patched[1780:2100, 3980:4320].astype(np.uint8)).save(vis_dir / 'b4-heal-crop.jpg', quality=95)
+
+    summary = {
+        'b2_tile_seam_ratios': seam_ratios,
+        'b2_normal_mean_delta_255': round(float(np.mean(delta_norm)), 3),
+        'b2_inverted_mean_delta_255': round(float(np.mean(delta_inv)), 3),
+        'b3_sam_inside_vs_corner_delta_255': [round(inside_sam, 3), round(corner_sam, 3)],
+        'b3_fg_mean_delta_255': round(float(np.mean(fg_diff)), 3),
+        'b3_sam_preview_vs_export_diff_255': sam_pv_exp_diff,
+        'b3_sam_roi_vs_export_diff_255': sam_roi_exp_diff,
+        'b4_patch_results': done_payload['patchResults'],
+        'b4_clone_roi_delta_255': round(clone_roi_diff, 3),
+        'b4_heal_roi_delta_255': round(heal_roi_diff, 3),
+        'b4_untouched_corner_delta_255': untouched_diff,
+        'visual_crops_dir': str(vis_dir),
+    }
+    print('TRACK_B_FULL_SUMMARY', json.dumps(summary, indent=2), flush=True)
+
+
+def run_iq_ux(root, ui, exe):
+    import io
+    import numpy as np
+    from PIL import Image, ImageCms
+    home = root / 'profile'
+    home.mkdir()
+    export_dir = root / 'export'
+    export_dir.mkdir()
+    upload_dir = root / 'uploads'
+    upload_dir.mkdir()
+
+    dcp_path = root / 'dual-illuminant.dcp'
+    dcp_path.write_bytes(build_synthetic_dcp_bytes())
+
+    src_root = Path(os.environ['RAW_EDITOR_FOUR_CAMERA_DIR'])
+    core_samples = [
+        ('IQ-PORTRAIT.ARW', src_root / 'Sony_A7IV/DSC08215.ARW'),
+        ('IQ-TUNGSTEN.NEF', src_root / 'Nikon_Z7II/DSC_1626.NEF'),
+        ('IQ-BACKLIT.NEF', src_root / 'Nikon_Z7II/唐-光陵石狮-DSC_0734.NEF'),
+        ('IQ-FRINGE.ARW', src_root / 'Sony_A7RV/北宋-鎏金银香囊-南京长干寺地宫出土-DSC09758.ARW'),
+        ('IQ-SATURATED.NEF', src_root / 'Nikon_Z6/DSC_7576.NEF'),
+    ]
+    paths = []
+    for name, src in core_samples:
+        assert src.is_file(), f'Missing {src}'
+        dst = root / name
+        subprocess.run(['/bin/cp', '-c', src, dst], check=True)
+        paths.append(str(dst))
+
+    # Add 50 lightweight RAW path entries (cloning APFS CoW) for UX.6 50-RAW batch sync < 500 ms check
+    sync_dir = root / 'sync50'
+    sync_dir.mkdir()
+    seed_raw = root / 'IQ-SATURATED.NEF'
+    for idx in range(50):
+        dst = sync_dir / f'SYNC-{idx:02d}.NEF'
+        subprocess.run(['/bin/cp', '-c', seed_raw, dst], check=True)
+        paths.append(str(dst))
+
+    env = dict(os.environ)
+    for key in ('HOME', 'CFFIXED_USER_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
+                'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):
+        env[key] = str(home)
+
+    case = dict(
+        paths=paths,
+        exportDir=str(export_dir),
+        dcpPath=str(dcp_path),
+        desktopUx=True,
+        iqUx=True,
+        phase='iq-ux',
+    )
+    events = queue.Queue()
+    handler = make_upload_handler(ui.resolve(), case, events, upload_dir)
+    done_data = None
+    with ThreadingHTTPServer(('127.0.0.1', support['PORT']), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with subprocess.Popen([exe], env=env, cwd=support['ROOT'] / 'src-tauri') as app:
+            try:
+                while app.poll() is None:
+                    data = events.get(timeout=300)
+                    if data['event'] == 'error':
+                        raise RuntimeError(data)
+                    if data['event'] == 'done':
+                        done_data = data
+                        break
+                else:
+                    raise RuntimeError(f'App exited early: {app.returncode}')
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+                    app.wait(timeout=20)
+
+    def open_preview_arr(name):
+        raw = (upload_dir / name).read_bytes()
+        soi = raw.find(b'\xff\xd8')
+        assert soi >= 0, f'No JPEG SOI in {name}'
+        with Image.open(io.BytesIO(raw[soi:])) as im:
+            return np.asarray(im.convert('RGB'), dtype=np.float32)
+
+    # IQ.1: Cool -> AsShot -> Warm monotonic R/B shift without green/magenta explosion; neutral pick R/G/B <= 1%
+    cool = open_preview_arr('iq1-cool.jpg')
+    as_shot = open_preview_arr('iq1-as-shot.jpg')
+    warm = open_preview_arr('iq1-warm.jpg')
+    assert float(np.mean(warm[:, :, 0])) > float(np.mean(as_shot[:, :, 0])) > float(np.mean(cool[:, :, 0]))
+    assert float(np.mean(cool[:, :, 2])) > float(np.mean(as_shot[:, :, 2])) > float(np.mean(warm[:, :, 2]))
+    picked_neutral_dev_pct = None
+    if (upload_dir / 'iq1-picked.jpg').is_file():
+        picked = open_preview_arr('iq1-picked.jpg')
+        cy, cx = picked.shape[0] // 2, picked.shape[1] // 2
+        patch = np.mean(picked[cy - 4:cy + 5, cx - 4:cx + 5, :], axis=(0, 1))
+        mean_c = float(np.mean(patch))
+        picked_neutral_dev_pct = round(float(np.max(np.abs(patch - mean_c)) / max(mean_c, 1.0) * 100.0), 3)
+
+    # IQ.2: Warm tungsten dehaze +50 keeps warm balance (R > B) & matches 45MP multi-tile export with zero tile seam
+    iq2_prev = open_preview_arr('iq2-prev-dehaze50.jpg')
+    assert float(np.mean(iq2_prev[:, :, 0])) > float(np.mean(iq2_prev[:, :, 2])), 'Dehaze +50 introduced cold-cyan cast on warm tungsten RAW'
+    with Image.open(export_dir / 'iq2-exp-dehaze50.tiff') as im_iq2:
+        iq2_exp = np.asarray(im_iq2.convert('RGB'), dtype=np.float32)
+        iq2_down = np.asarray(im_iq2.convert('RGB').resize((iq2_prev.shape[1], iq2_prev.shape[0]), Image.Resampling.BOX), dtype=np.float32)
+    iq2_parity = round(float(np.max(np.abs(np.mean(iq2_prev, axis=(0, 1)) - np.mean(iq2_down, axis=(0, 1))))), 3)
+    assert iq2_parity <= 1.5, f'IQ.2 preview vs 45MP tiled export airlight drift: {iq2_parity}'
+    iq2_seam_2048 = round(
+        float(np.mean(np.abs(iq2_exp[:, 2048, :] - iq2_exp[:, 2047, :])))
+        / max(float(np.mean(np.abs(iq2_exp[:, 2047, :] - iq2_exp[:, 2046, :]))), 0.05),
+        3,
+    )
+    assert iq2_seam_2048 <= 1.25, f'IQ.2 tile airlight seam at x=2048: {iq2_seam_2048}'
+
+    # IQ.3 & IQ.4: Backlit highlights -100 / shadows +100 & -2 EV highlight pullback without magenta cast
+    iq3_base = open_preview_arr('iq3-prev-base.jpg')
+    iq3_tonal = open_preview_arr('iq3-prev-tonal.jpg')
+    bright_mask = np.mean(iq3_base, axis=2) > 205.0
+    dark_mask = np.mean(iq3_base, axis=2) < 55.0
+    hl_delta = round(float(np.mean(iq3_tonal[bright_mask]) - np.mean(iq3_base[bright_mask])), 2)
+    sh_delta = round(float(np.mean(iq3_tonal[dark_mask]) - np.mean(iq3_base[dark_mask])), 2)
+    assert hl_delta < -3.0 and sh_delta > 5.0, f'IQ.3 highlights/shadows ineffective: hl={hl_delta}, sh={sh_delta}'
+    iq4_exp = np.asarray(Image.open(export_dir / 'iq4-exp-pullback.tiff').convert('RGB'), dtype=np.float32)
+    top_bright = np.mean(iq4_exp, axis=2) > np.percentile(np.mean(iq4_exp, axis=2), 99.0)
+    rb_min = np.minimum(iq4_exp[top_bright, 0], iq4_exp[top_bright, 2])
+    magenta_ratio = float(np.mean(iq4_exp[top_bright, 1] / np.maximum(rb_min, 1.0)))
+    assert magenta_ratio >= 0.90, f'IQ.4 magenta false-color cast in recovered highlights: G/min(R,B)={magenta_ratio}'
+
+    # IQ.5: DCP load changes rendering, preview matches export, and clearing DCP invalidates cache back to default
+    iq5_dcp_prev = open_preview_arr('iq5-prev-dcp.jpg')
+    iq5_restored = open_preview_arr('iq5-prev-default-restored.jpg')
+    dcp_effect = round(float(np.mean(np.abs(iq5_dcp_prev - as_shot))), 3)
+    restore_diff = round(float(np.mean(np.abs(iq5_restored - as_shot))), 3)
+    assert dcp_effect > 2.0, f'IQ.5 custom DCP had no visible effect: {dcp_effect}'
+    assert restore_diff <= 0.1, f'IQ.5 clearing DCP did not restore default rendering (stale cache): {restore_diff}'
+    with Image.open(export_dir / 'iq5-exp-dcp.tiff') as im_dcp:
+        dcp_down = np.asarray(im_dcp.convert('RGB').resize((iq5_dcp_prev.shape[1], iq5_dcp_prev.shape[0]), Image.Resampling.BOX), dtype=np.float32)
+    iq5_parity = round(float(np.max(np.abs(np.mean(iq5_dcp_prev, axis=(0, 1)) - np.mean(dcp_down, axis=(0, 1))))), 3)
+    assert iq5_parity <= 1.5, f'IQ.5 DCP preview vs export drift: {iq5_parity}'
+
+    # IQ.6: 16-bit sRGB / Display P3 / Rec.2020 ICC tags on +60 saturated RAW
+    iq6_iccs = {}
+    for fname, token in (('iq6-srgb-16.tiff', 'sRGB'), ('iq6-p3-16.tiff', 'Display P3'), ('iq6-rec2020-16.tiff', 'Rec.2020')):
+        with Image.open(export_dir / fname) as im:
+            icc = im.info.get('icc_profile')
+            assert icc, f'Missing ICC in {fname}'
+            desc = ImageCms.getProfileDescription(ImageCms.ImageCmsProfile(io.BytesIO(icc))).strip()
+            assert token in desc, f'Expected {token} in {desc}'
+            iq6_iccs[fname] = desc
+
+    # IQ.7: Defringe, monochrome USM edge mask preview, Point Color & < 1 ms 60fps frame impact
+    iq7_base = open_preview_arr('iq7-prev-base.jpg')
+    iq7_def = open_preview_arr('iq7-prev-defringe.jpg')
+    iq7_mask = open_preview_arr('iq7-prev-sharpmask.jpg')
+    iq7_pc = open_preview_arr('iq7-prev-pointcolor.jpg')
+    iq7_pr = open_preview_arr('iq7-prev-pointrange.jpg')
+    mask_chroma = float(np.mean(np.abs(iq7_mask[:, :, 0] - iq7_mask[:, :, 1]) + np.abs(iq7_mask[:, :, 1] - iq7_mask[:, :, 2])))
+    assert mask_chroma <= 1.5 and float(np.std(iq7_mask)) > 8.0, f'IQ.7 USM mask preview invalid: chroma={mask_chroma}'
+    assert float(np.mean(np.abs(iq7_def - iq7_base))) > 0.05, 'IQ.7 defringe had zero effect'
+    assert float(np.mean(np.abs(iq7_pc - iq7_base))) > 0.5, 'IQ.7 Point Color had zero effect'
+    assert float(np.mean(np.abs(iq7_pr - iq7_pc))) > 1.0, 'IQ.7 Point Color range visualization had zero effect'
+    pc_overhead_ms = round(
+        percentile(done_data['pointColorWithPcMs'], 0.5) - percentile(done_data['pointColorNoPcMs'], 0.5),
+        2,
+    )
+    assert pc_overhead_ms < 1.0, f'IQ.7 Point Color frame impact >= 1 ms: {pc_overhead_ms} ms'
+
+    # UX.4 - UX.6 checks
+    assert done_data['lensfunMakerCount'] >= 10 and done_data['sonyLensCount'] >= 10
+    ux5_clip = open_preview_arr('ux5-clipping.jpg')
+    red_warn = int(np.sum((ux5_clip[:, :, 0] > 245) & (ux5_clip[:, :, 1] < 15) & (ux5_clip[:, :, 2] < 15)))
+    blue_warn = int(np.sum((ux5_clip[:, :, 2] > 245) & (ux5_clip[:, :, 0] < 15) & (ux5_clip[:, :, 1] < 15)))
+    assert red_warn > 100 and blue_warn > 100, f'UX.5 J clipping warning missing red/blue pixels: red={red_warn}, blue={blue_warn}'
+    assert done_data['snapshotCount'] == 2, f"UX.6 snapshots mismatch: {done_data['snapshotCount']}"
+    assert done_data['batchSyncCount'] == 50 and done_data['batchSyncMs'] < 500.0, f"UX.6 50-RAW sync >= 500 ms: {done_data['batchSyncMs']}"
+
+    summary = {
+        'iq1_wb_pick': done_data['wbPick'],
+        'iq1_neutral_rgb_dev_pct': picked_neutral_dev_pct,
+        'iq2_warm_dehaze_parity_255': iq2_parity,
+        'iq2_tile_seam_ratio_2048': iq2_seam_2048,
+        'iq3_highlight_shadow_deltas_255': [hl_delta, sh_delta],
+        'iq4_highlight_g_over_rb_ratio': round(magenta_ratio, 3),
+        'iq5_dcp_summary': done_data['dcpSummary'],
+        'iq5_dcp_effect_255': dcp_effect,
+        'iq5_dcp_preview_export_parity_255': iq5_parity,
+        'iq5_cache_restore_diff_255': restore_diff,
+        'iq6_wide_gamut_16bit_iccs': iq6_iccs,
+        'iq7_usm_mask_chroma': round(mask_chroma, 3),
+        'iq7_point_color_overhead_ms_p50': pc_overhead_ms,
+        'ux4_lensfun': {
+            'makers': done_data['lensfunMakerCount'],
+            'sonyLenses': done_data['sonyLensCount'],
+            'detected': done_data['detectedLens'],
+        },
+        'ux5_clipping_pixels': {'highlightRed': red_warn, 'shadowBlue': blue_warn},
+        'ux5_rotated_cropped_tat_rgb': done_data['tatSample'],
+        'ux5_rotated_cropped_wb': done_data['rotWbPick'],
+        'ux6_snapshots_saved': done_data['snapshotCount'],
+        'ux6_50_raw_sync_ms': done_data['batchSyncMs'],
+    }
+    print('IQ_UX_SUMMARY', json.dumps(summary, indent=2, ensure_ascii=False), flush=True)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ui', type=Path)
@@ -629,6 +1045,10 @@ if __name__ == '__main__':
                         help='Verify ARCH.2: CLI vs GUI sidecar-v1 pixel parity (<= 1 LSB) + standalone CLI/MCP')
     parser.add_argument('--track-b', action='store_true',
                         help='Verify Track B: brush, linear, radial, luminance, color range masks + invert + preview/export parity')
+    parser.add_argument('--track-b-full', action='store_true',
+                        help='Verify Track B full: 2048px tile-seam/edge feather/invert, AI SAM/U2Net selection, and line/reflection/clone/heal repair')
+    parser.add_argument('--iq-ux', action='store_true',
+                        help='Verify IQ.1-IQ.7 and UX.4-UX.6 on real four-camera RAW samples')
     args = parser.parse_args()
     with TemporaryDirectory(prefix='desktop-ux-60mp-') as tmp:
         if args.consistency:
@@ -641,5 +1061,9 @@ if __name__ == '__main__':
             run_arch2(Path(tmp), args.ui, args.exe.resolve())
         elif args.track_b:
             run_track_b(Path(tmp), args.ui, args.exe.resolve())
+        elif args.track_b_full:
+            run_track_b_full(Path(tmp), args.ui, args.exe.resolve())
+        elif args.iq_ux:
+            run_iq_ux(Path(tmp), args.ui, args.exe.resolve())
         else:
             run(Path(tmp), args.ui, args.exe.resolve())

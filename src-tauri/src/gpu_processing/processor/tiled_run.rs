@@ -27,14 +27,6 @@ impl GpuProcessor {
         mut output: GpuRenderOutput<'_>,
     ) -> Result<(Vec<u8>, u32, u32, u32, u32), String> {
         let skip_cpu_readback = matches!(&output, GpuRenderOutput::NativeDisplay);
-        if let Ok(mut cache) = self.stage_cache.lock() {
-            let _stage_plan = cache.plan_and_update(
-                width,
-                height,
-                request.mask_layers.len() as u32,
-                &request.adjustments,
-            );
-        }
         let output_to_display = skip_cpu_readback;
         let stream_rows = matches!(&output, GpuRenderOutput::StreamRows(_));
 
@@ -221,8 +213,69 @@ impl GpuProcessor {
             (self.dummy_lut_view.clone(), self.dummy_lut_sampler.clone())
         };
 
+        let start_tile_x = bounds.x / GPU_TILE_SIZE;
+        let start_tile_y = bounds.y / tile_rows;
+        let end_tile_x = bounds_right.div_ceil(GPU_TILE_SIZE);
+        let end_tile_y = bounds_bottom.div_ceil(tile_rows);
+
+        let is_single_tile = end_tile_x.saturating_sub(start_tile_x) == 1
+            && end_tile_y.saturating_sub(start_tile_y) == 1;
+        let mask_bitmaps_hash = match request.mask_layers {
+            MaskLayerProvider::CachedFull(bitmaps) => {
+                let mut h = 0xcbf29ce484222325_u64;
+                for bmp in bitmaps {
+                    let ptr = std::sync::Arc::as_ptr(bmp) as usize as u64;
+                    h ^= ptr;
+                    h = h.wrapping_mul(0x100000001b3);
+                }
+                h
+            }
+            MaskLayerProvider::OnDemandTiled(_) => 0,
+        };
+        let can_use_stage_cache = !stream_rows
+            && pixel_bytes == 4
+            && is_single_tile
+            && request.adjustments.global.show_sharpness_mask == 0
+            && matches!(request.mask_layers, MaskLayerProvider::CachedFull(_))
+            && self.stage3_caching_pipeline.is_some()
+            && self.stage4_cached_pipeline.is_some();
+
+        let lut_identity = request
+            .lut
+            .as_ref()
+            .map_or(0_u64, |lut| std::sync::Arc::as_ptr(lut) as usize as u64);
+
+        let use_stage4_fast_path = if let Ok(mut cache) = self.stage_cache.lock() {
+            if can_use_stage_cache {
+                let stage_plan = cache.plan_and_update_with_resources(
+                    Some(input_texture_view),
+                    width,
+                    height,
+                    [bounds.x, bounds.y, bounds.width, bounds.height],
+                    request.mask_layers.len() as u32,
+                    mask_bitmaps_hash,
+                    lut_identity,
+                    &request.adjustments,
+                );
+                let fast = !stage_plan.needs_blur_and_flare
+                    && stage_plan.reuse_up_to
+                        >= Some(crate::gpu_processing::stage_cache::PipelineStage::LocalMasks);
+                if fast {
+                    cache.stage4_fast_hits += 1;
+                } else {
+                    cache.stage3_full_builds += 1;
+                }
+                fast
+            } else {
+                cache.invalidate();
+                false
+            }
+        } else {
+            false
+        };
+
         let adjustments = request.adjustments;
-        if adjustments.global.flare_amount > 0.0 {
+        if adjustments.global.flare_amount > 0.0 && !use_stage4_fast_path {
             let mut encoder = device.create_command_encoder(&Default::default());
 
             let aspect_ratio = if height > 0 {
@@ -326,11 +379,6 @@ impl GpuProcessor {
         ];
 
         let mut readback = TileReadback::default();
-        let start_tile_x = bounds.x / GPU_TILE_SIZE;
-        let start_tile_y = bounds.y / tile_rows;
-        let end_tile_x = bounds_right.div_ceil(GPU_TILE_SIZE);
-        let end_tile_y = bounds_bottom.div_ceil(tile_rows);
-
         let mut on_demand_mask_tile_staging: Vec<u8> = Vec::new();
         for tile_y in start_tile_y..end_tile_y {
             let band_y_start = (tile_y * tile_rows).max(bounds.y);
@@ -581,13 +629,18 @@ impl GpuProcessor {
                         .any(|m| m.structure != 0.0 || m.dehaze != 0.0 || m.glow_amount > 0.0);
 
                 let sharp_radius = adjustments.global.sharpening_radius.clamp(0.5, 3.0);
-                let did_create_sharpness_blur =
-                    need_sharpness_blur && run_blur(sharp_radius, &self.sharpness_blur_view);
-                let did_create_tonal_blur = need_tonal_blur && run_blur(3.5, &self.tonal_blur_view);
-                let did_create_clarity_blur =
-                    need_clarity_blur && run_blur(8.0, &self.clarity_blur_view);
-                let did_create_structure_blur =
-                    need_structure_blur && run_blur(40.0, &self.structure_blur_view);
+                let did_create_sharpness_blur = !use_stage4_fast_path
+                    && need_sharpness_blur
+                    && run_blur(sharp_radius, &self.sharpness_blur_view);
+                let did_create_tonal_blur = !use_stage4_fast_path
+                    && need_tonal_blur
+                    && run_blur(3.5, &self.tonal_blur_view);
+                let did_create_clarity_blur = !use_stage4_fast_path
+                    && need_clarity_blur
+                    && run_blur(8.0, &self.clarity_blur_view);
+                let did_create_structure_blur = !use_stage4_fast_path
+                    && need_structure_blur
+                    && run_blur(40.0, &self.structure_blur_view);
 
                 let mut main_encoder = device.create_command_encoder(&Default::default());
 
@@ -662,7 +715,7 @@ impl GpuProcessor {
                     }),
                 });
 
-                let use_flare = adjustments.global.flare_amount > 0.0;
+                let use_flare = adjustments.global.flare_amount > 0.0 && !use_stage4_fast_path;
                 bind_group_entries.push(wgpu::BindGroupEntry {
                     binding: 9 + MAX_MASK_BINDINGS,
                     resource: wgpu::BindingResource::TextureView(if use_flare {
@@ -682,10 +735,52 @@ impl GpuProcessor {
                     entries: &bind_group_entries,
                 });
 
+                let stage_cache_bg = if use_stage4_fast_path {
+                    self.stage4_read_bgl.as_ref().map(|bgl| {
+                        device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("Stage 4 Cache Read BG"),
+                            layout: bgl,
+                            entries: &[wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&self.ping_pong_view),
+                            }],
+                        })
+                    })
+                } else if can_use_stage_cache {
+                    self.stage3_write_bgl.as_ref().map(|bgl| {
+                        device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("Stage 3 Cache Write BG"),
+                            layout: bgl,
+                            entries: &[wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&self.ping_pong_view),
+                            }],
+                        })
+                    })
+                } else {
+                    None
+                };
+
                 {
                     let mut compute_pass = main_encoder.begin_compute_pass(&Default::default());
-                    compute_pass.set_pipeline(&self.main_pipeline);
-                    compute_pass.set_bind_group(0, &bind_group, &[]);
+                    if use_stage4_fast_path
+                        && let (Some(pipe), Some(s_bg)) =
+                            (&self.stage4_cached_pipeline, &stage_cache_bg)
+                    {
+                        compute_pass.set_pipeline(pipe);
+                        compute_pass.set_bind_group(0, &bind_group, &[]);
+                        compute_pass.set_bind_group(1, s_bg, &[]);
+                    } else if can_use_stage_cache
+                        && let (Some(pipe), Some(s_bg)) =
+                            (&self.stage3_caching_pipeline, &stage_cache_bg)
+                    {
+                        compute_pass.set_pipeline(pipe);
+                        compute_pass.set_bind_group(0, &bind_group, &[]);
+                        compute_pass.set_bind_group(1, s_bg, &[]);
+                    } else {
+                        compute_pass.set_pipeline(&self.main_pipeline);
+                        compute_pass.set_bind_group(0, &bind_group, &[]);
+                    }
                     compute_pass.dispatch_workgroups(
                         input_width.div_ceil(8),
                         input_height.div_ceil(8),

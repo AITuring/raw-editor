@@ -7,7 +7,8 @@ use image::{GrayImage, ImageFormat};
 
 use crate::ai_processing::{
     AiDepthMaskParameters, AiForegroundMaskParameters, AiSkyMaskParameters,
-    AiSubjectMaskParameters, CachedDepthMap, generate_image_embeddings, get_or_init_ai_models,
+    AiSubjectMaskParameters, CachedDepthMap, generate_image_embeddings, get_or_init_depth_model,
+    get_or_init_sam_models, get_or_init_sky_seg_model, get_or_init_u2netp_model,
     run_depth_anything_model, run_sam_decoder, run_sky_seg_model, run_u2netp_model,
 };
 use crate::app_state::AppState;
@@ -33,7 +34,7 @@ pub async fn generate_ai_foreground_mask(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<AiForegroundMaskParameters, String> {
-    let models = get_or_init_ai_models(&app_handle, &state.ai_state, &state.ai_init_lock)
+    let u2netp = get_or_init_u2netp_model(&app_handle, &state.ai_state, &state.ai_init_lock)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -41,7 +42,7 @@ pub async fn generate_ai_foreground_mask(
         get_cached_ai_warped_preview(&state, &js_adjustments)?;
 
     let native_mask_image =
-        run_u2netp_model(warped_proxy.as_ref(), &models.u2netp).map_err(|e| e.to_string())?;
+        run_u2netp_model(warped_proxy.as_ref(), &u2netp).map_err(|e| e.to_string())?;
     let base64_data = encode_to_base64_png(&native_mask_image)?;
 
     Ok(AiForegroundMaskParameters {
@@ -65,7 +66,7 @@ pub async fn generate_ai_sky_mask(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<AiSkyMaskParameters, String> {
-    let models = get_or_init_ai_models(&app_handle, &state.ai_state, &state.ai_init_lock)
+    let sky_seg = get_or_init_sky_seg_model(&app_handle, &state.ai_state, &state.ai_init_lock)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -73,7 +74,7 @@ pub async fn generate_ai_sky_mask(
         get_cached_ai_warped_preview(&state, &js_adjustments)?;
 
     let native_mask_image =
-        run_sky_seg_model(warped_proxy.as_ref(), &models.sky_seg).map_err(|e| e.to_string())?;
+        run_sky_seg_model(warped_proxy.as_ref(), &sky_seg).map_err(|e| e.to_string())?;
     let base64_data = encode_to_base64_png(&native_mask_image)?;
 
     Ok(AiSkyMaskParameters {
@@ -104,9 +105,10 @@ pub async fn generate_ai_depth_mask(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<AiDepthMaskParameters, String> {
-    let models = get_or_init_ai_models(&app_handle, &state.ai_state, &state.ai_init_lock)
-        .await
-        .map_err(|e| e.to_string())?;
+    let depth_anything =
+        get_or_init_depth_model(&app_handle, &state.ai_state, &state.ai_init_lock)
+            .await
+            .map_err(|e| e.to_string())?;
 
     let path_hash = {
         let mut hasher = blake3::Hasher::new();
@@ -132,9 +134,8 @@ pub async fn generate_ai_depth_mask(
             } else {
                 let (warped_proxy, full_size) =
                     get_cached_ai_warped_preview(&state, &js_adjustments)?;
-                let depth_img =
-                    run_depth_anything_model(warped_proxy.as_ref(), &models.depth_anything)
-                        .map_err(|e| e.to_string())?;
+                let depth_img = run_depth_anything_model(warped_proxy.as_ref(), &depth_anything)
+                    .map_err(|e| e.to_string())?;
                 let new_cache = CachedDepthMap {
                     path_hash: path_hash.clone(),
                     depth_image: depth_img,
@@ -145,7 +146,7 @@ pub async fn generate_ai_depth_mask(
             }
         } else {
             let (warped_proxy, full_size) = get_cached_ai_warped_preview(&state, &js_adjustments)?;
-            let depth_img = run_depth_anything_model(warped_proxy.as_ref(), &models.depth_anything)
+            let depth_img = run_depth_anything_model(warped_proxy.as_ref(), &depth_anything)
                 .map_err(|e| e.to_string())?;
             let new_cache = CachedDepthMap {
                 path_hash: path_hash.clone(),
@@ -181,7 +182,7 @@ pub async fn generate_full_image_depth_map(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<String, String> {
-    let models = crate::ai_processing::get_or_init_ai_models(
+    let depth_anything = get_or_init_depth_model(
         &app_handle,
         &state.ai_state,
         &state.ai_init_lock,
@@ -191,11 +192,9 @@ pub async fn generate_full_image_depth_map(
 
     let (warped_proxy, _) = crate::get_cached_ai_warped_preview(&state, &js_adjustments)?;
 
-    let depth_img = crate::ai_processing::run_depth_anything_model(
-        warped_proxy.as_ref(),
-        &models.depth_anything,
-    )
-    .map_err(|e| e.to_string())?;
+    let depth_img =
+        crate::ai_processing::run_depth_anything_model(warped_proxy.as_ref(), &depth_anything)
+            .map_err(|e| e.to_string())?;
 
     let mut buf = std::io::Cursor::new(Vec::new());
     depth_img
@@ -220,7 +219,7 @@ pub async fn generate_ai_subject_mask(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<AiSubjectMaskParameters, String> {
-    let models = get_or_init_ai_models(&app_handle, &state.ai_state, &state.ai_init_lock)
+    let models = get_or_init_sam_models(&app_handle, &state.ai_state, &state.ai_init_lock)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -371,7 +370,7 @@ pub async fn precompute_ai_subject_mask(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
-    let models = get_or_init_ai_models(&app_handle, &state.ai_state, &state.ai_init_lock)
+    let models = get_or_init_sam_models(&app_handle, &state.ai_state, &state.ai_init_lock)
         .await
         .map_err(|e| e.to_string())?;
 

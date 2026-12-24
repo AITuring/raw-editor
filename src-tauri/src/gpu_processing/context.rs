@@ -254,6 +254,23 @@ pub fn get_or_init_gpu_context(
             swapchain_caps.alpha_modes[0]
         };
 
+        let present_mode = if swapchain_caps
+            .present_modes
+            .contains(&wgpu::PresentMode::Mailbox)
+        {
+            wgpu::PresentMode::Mailbox
+        } else if cfg!(target_os = "macos")
+            && swapchain_caps
+                .present_modes
+                .contains(&wgpu::PresentMode::Immediate)
+        {
+            // macOS Quartz Compositor composites CAMetalLayer tear-free while
+            // avoiding displaySyncEnabled drawable stalls during >60 Hz drags.
+            wgpu::PresentMode::Immediate
+        } else {
+            wgpu::PresentMode::Fifo
+        };
+
         let size = window
             .inner_size()
             .unwrap_or(tauri::PhysicalSize::new(1280, 720));
@@ -263,7 +280,7 @@ pub fn get_or_init_gpu_context(
             format: swapchain_format,
             color_space: wgpu::SurfaceColorSpace::Srgb,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            present_mode: wgpu::PresentMode::Fifo,
+            present_mode,
             alpha_mode,
             view_formats: vec![],
             desired_maximum_frame_latency: 2,

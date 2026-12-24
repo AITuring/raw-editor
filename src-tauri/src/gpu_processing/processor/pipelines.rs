@@ -403,6 +403,94 @@ impl GpuProcessor {
             cache: None,
         });
 
+        let (
+            stage3_write_bgl,
+            stage3_caching_pipeline,
+            stage4_read_bgl,
+            stage4_cached_pipeline,
+        ) = if float_export {
+            (None, None, None, None)
+        } else {
+            let base_wgsl = include_str!("../../shaders/shader.wgsl");
+            let stage3_wgsl = format!(
+                "{base_wgsl}\n{}",
+                include_str!("../../shaders/stages/stage3_masks.wgsl")
+            );
+            let stage4_wgsl = format!(
+                "{base_wgsl}\n{}",
+                include_str!("../../shaders/stages/stage4_display.wgsl")
+            );
+            let stage3_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("UX.7 Stage 1-3 Cache Writer Shader"),
+                source: wgpu::ShaderSource::Wgsl(stage3_wgsl.into()),
+            });
+            let stage4_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("UX.7 Stage 4 Fast-Path Shader"),
+                source: wgpu::ShaderSource::Wgsl(stage4_wgsl.into()),
+            });
+
+            let write_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("Stage 3 Cache Write BGL"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                }],
+            });
+            let read_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("Stage 4 Cache Read BGL"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                }],
+            });
+
+            let stage3_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("Stage 1-3 Cache Writer Layout"),
+                bind_group_layouts: &[Some(&main_bgl), Some(&write_bgl)],
+                immediate_size: 0,
+            });
+            let stage4_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("Stage 4 Fast-Path Layout"),
+                bind_group_layouts: &[Some(&main_bgl), Some(&read_bgl)],
+                immediate_size: 0,
+            });
+
+            let comp_opts = wgpu::PipelineCompilationOptions {
+                constants: &[("float_export", 0.0)],
+                ..Default::default()
+            };
+            let s3_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("Stage 1-3 Cache Writer Pipeline"),
+                layout: Some(&stage3_layout),
+                module: &stage3_module,
+                entry_point: Some("stage1_to_4_caching_main"),
+                compilation_options: comp_opts.clone(),
+                cache: None,
+            });
+            let s4_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("Stage 4 Fast-Path Pipeline"),
+                layout: Some(&stage4_layout),
+                module: &stage4_module,
+                entry_point: Some("stage4_cached_main"),
+                compilation_options: comp_opts,
+                cache: None,
+            });
+
+            (Some(write_bgl), Some(s3_pipe), Some(read_bgl), Some(s4_pipe))
+        };
+
         let adjustments_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Adjustments Buffer"),
             size: std::mem::size_of::<AllAdjustments>() as u64,
@@ -570,6 +658,10 @@ impl GpuProcessor {
             flare_sampler,
             main_bgl,
             main_pipeline,
+            stage3_write_bgl,
+            stage3_caching_pipeline,
+            stage4_read_bgl,
+            stage4_cached_pipeline,
             adjustments_buffer,
             dummy_blur_view,
             dummy_mask_view,

@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 
 async function uploadBlob(name, data) {
   const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data);
@@ -10,8 +11,28 @@ async function uploadBlob(name, data) {
   if (!res.ok) throw new Error(`Upload ${name} failed: ${res.status}`);
 }
 
+function isWgpuRenderToken(data) {
+  const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data ?? []);
+  if (bytes.byteLength !== 11) return false;
+  return new TextDecoder().decode(bytes) === 'WGPU_RENDER';
+}
+
 export async function testDesktopUx(
-  { paths, exportDir, libraryRoot, consistency, wideGamut, trackA, arch2, trackB, phase, processVersion },
+  {
+    paths,
+    exportDir,
+    libraryRoot,
+    dcpPath,
+    consistency,
+    wideGamut,
+    trackA,
+    arch2,
+    trackB,
+    trackBFull,
+    iqUx,
+    phase,
+    processVersion,
+  },
   { report, sleep },
 ) {
   if (arch2) {
@@ -117,6 +138,716 @@ export async function testDesktopUx(
       },
     });
     await report('done', { phase: 'arch2-gui' });
+    return;
+  }
+  if (trackBFull) {
+    // paths[0]: Nikon_Z7II/唐-光陵石狮-DSC_0734.NEF (8256x5504, 12 GPU tiles of 2048px)
+    // paths[1]: Sony_A7IV/DSC08215.ARW (7008x4672, portrait/outdoor subject for SAM & U2Net)
+    // paths[2]: Sony_A7IV/DSC00704.ARW (7008x4672, for line, reflection & manual clone/heal patches)
+    const [tileRaw, aiRaw, repairRaw] = paths;
+
+    // 1. B.2 High-contrast edge, feather, invert & 2048px GPU tile-boundary seam test
+    const loadedTile = await invoke('load_image', {
+      path: tileRaw,
+      rawProfileOverride: { processVersion: 26 },
+    });
+    const baseTileAdj = { processVersion: 26, exposure: 0.1, contrast: 8 };
+    const makeSeamMasks = (invert) => [
+      {
+        id: 'seam-radial',
+        name: 'Tile Seam Radial',
+        visible: true,
+        invert,
+        opacity: 100,
+        adjustments: { exposure: 1.15, highlights: -35, contrast: 15 },
+        subMasks: [
+          {
+            id: 'seam-sub-radial',
+            type: 'radial',
+            visible: true,
+            mode: 'additive',
+            parameters: {
+              // Centered right across x=2048 & x=4096 and y=2048 & y=4096 tile seams
+              centerX: 3072,
+              centerY: 2560,
+              radiusX: 1850,
+              radiusY: 1450,
+              rotation: 12,
+              feather: 0.65,
+            },
+          },
+          {
+            id: 'seam-sub-brush',
+            type: 'brush',
+            visible: true,
+            mode: 'additive',
+            parameters: {
+              lines: [
+                {
+                  tool: 'brush',
+                  brushSize: 520,
+                  feather: 0.6,
+                  flow: 90,
+                  points: [
+                    { x: 1500, y: 1600 },
+                    { x: 2048, y: 2048 },
+                    { x: 4096, y: 2400 },
+                    { x: 4700, y: 2800 },
+                  ],
+                },
+                {
+                  tool: 'eraser',
+                  brushSize: 220,
+                  feather: 0.55,
+                  flow: 85,
+                  points: [
+                    { x: 1900, y: 2048 },
+                    { x: 2250, y: 2048 },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ];
+    const seamNormalAdj = { ...baseTileAdj, masks: makeSeamMasks(false) };
+    const seamInvertAdj = { ...baseTileAdj, masks: makeSeamMasks(true) };
+    for (const [fname, adj] of [
+      ['b2-seam-base.tiff', baseTileAdj],
+      ['b2-seam-normal.tiff', seamNormalAdj],
+      ['b2-seam-inverted.tiff', seamInvertAdj],
+    ]) {
+      await invoke('export_images', {
+        paths: [tileRaw],
+        outputFolderOrFile: `${exportDir}/${fname}`,
+        outputFormat: 'tiff',
+        baseOriginFolders: [],
+        currentEditPath: tileRaw,
+        currentEditAdjustments: adj,
+        isExplicitFilePath: true,
+        waitForCompletion: true,
+        exportSettings: {
+          bitDepth: 8,
+          jpegQuality: 95,
+          resize: null,
+          keepMetadata: false,
+          stripGps: false,
+          embedColorProfile: true,
+          colorSpace: 'srgb',
+          filenameTemplate: null,
+        },
+      });
+    }
+
+    // 2. B.3 AI Foreground (U2Net) & AI Subject (SAM ViT-B) selection + rotated/zoomed alignment
+    const loadedAi = await invoke('load_image', {
+      path: aiRaw,
+      rawProfileOverride: { processVersion: 26 },
+    });
+    const aiBaseAdj = { processVersion: 26, exposure: 0.0, rotation: 4.0, orientationSteps: 0 };
+    const fgParams = await invoke('generate_ai_foreground_mask', {
+      jsAdjustments: aiBaseAdj,
+      rotation: 4.0,
+      flipHorizontal: false,
+      flipVertical: false,
+      orientationSteps: 0,
+    });
+    const boxStart = [loadedAi.width * 0.25, loadedAi.height * 0.2];
+    const boxEnd = [loadedAi.width * 0.75, loadedAi.height * 0.85];
+    const samParams = await invoke('generate_ai_subject_mask', {
+      jsAdjustments: aiBaseAdj,
+      path: aiRaw,
+      startPoint: boxStart,
+      endPoint: boxEnd,
+      rotation: 4.0,
+      flipHorizontal: false,
+      flipVertical: false,
+      orientationSteps: 0,
+    });
+
+    const aiSubjectAdj = {
+      ...aiBaseAdj,
+      masks: [
+        {
+          id: 'ai-sam-mask',
+          name: 'SAM Subject',
+          visible: true,
+          invert: false,
+          opacity: 100,
+          adjustments: { exposure: 1.1 },
+          subMasks: [
+            {
+              id: 'sub-ai-sam',
+              type: 'ai-subject',
+              visible: true,
+              mode: 'additive',
+              parameters: samParams,
+            },
+          ],
+        },
+      ],
+    };
+    const aiForegroundAdj = {
+      ...aiBaseAdj,
+      masks: [
+        {
+          id: 'ai-fg-mask',
+          name: 'U2Net Foreground',
+          visible: true,
+          invert: false,
+          opacity: 100,
+          adjustments: { exposure: 1.0 },
+          subMasks: [
+            {
+              id: 'sub-ai-fg',
+              type: 'ai-foreground',
+              visible: true,
+              mode: 'additive',
+              parameters: fgParams,
+            },
+          ],
+        },
+      ],
+    };
+
+    const aiPrevBase = await invoke('apply_adjustments', {
+      jsAdjustments: aiBaseAdj,
+      isInteractive: false,
+      targetResolution: 1280,
+      renderTier: 'halfResolutionEdit',
+      roi: null,
+      computeWaveform: false,
+      activeWaveformChannel: null,
+      preferNativeDisplay: false,
+    });
+    const aiPrevSam = await invoke('apply_adjustments', {
+      jsAdjustments: aiSubjectAdj,
+      isInteractive: false,
+      targetResolution: 1280,
+      renderTier: 'halfResolutionEdit',
+      roi: null,
+      computeWaveform: false,
+      activeWaveformChannel: null,
+      preferNativeDisplay: false,
+    });
+    const aiPrevFg = await invoke('apply_adjustments', {
+      jsAdjustments: aiForegroundAdj,
+      isInteractive: false,
+      targetResolution: 1280,
+      renderTier: 'halfResolutionEdit',
+      roi: null,
+      computeWaveform: false,
+      activeWaveformChannel: null,
+      preferNativeDisplay: false,
+    });
+    const aiLongEdge = Math.max(loadedAi.width, loadedAi.height);
+    const aiRoiSam = await invoke('apply_adjustments', {
+      jsAdjustments: aiSubjectAdj,
+      isInteractive: false,
+      targetResolution: aiLongEdge,
+      renderTier: 'fullResolutionRoi',
+      roi: [0.35, 0.35, 0.2, 0.2],
+      computeWaveform: false,
+      activeWaveformChannel: null,
+      preferNativeDisplay: false,
+    });
+    await uploadBlob('b3-ai-prev-base.jpg', aiPrevBase);
+    await uploadBlob('b3-ai-prev-sam.jpg', aiPrevSam);
+    await uploadBlob('b3-ai-prev-fg.jpg', aiPrevFg);
+    await uploadBlob('b3-ai-roi-sam.jpg', aiRoiSam);
+
+    for (const [fname, adj] of [
+      ['b3-ai-base.tiff', aiBaseAdj],
+      ['b3-ai-sam.tiff', aiSubjectAdj],
+      ['b3-ai-fg.tiff', aiForegroundAdj],
+    ]) {
+      await invoke('export_images', {
+        paths: [aiRaw],
+        outputFolderOrFile: `${exportDir}/${fname}`,
+        outputFormat: 'tiff',
+        baseOriginFolders: [],
+        currentEditPath: aiRaw,
+        currentEditAdjustments: adj,
+        isExplicitFilePath: true,
+        waitForCompletion: true,
+        exportSettings: {
+          bitDepth: 8,
+          jpegQuality: 95,
+          resize: null,
+          keepMetadata: false,
+          stripGps: false,
+          embedColorProfile: true,
+          colorSpace: 'srgb',
+          filenameTemplate: null,
+        },
+      });
+    }
+
+    // 3. B.4 Spot/Line/Reflection removal & Manual Clone / Heal brush end-to-end
+    await invoke('load_image', {
+      path: repairRaw,
+      rawProfileOverride: { processVersion: 26 },
+    });
+    const repairBaseAdj = { processVersion: 26, exposure: 0.1 };
+    const lineDef = {
+      id: 'patch-line-1',
+      name: 'Remove Wire',
+      visible: true,
+      invert: false,
+      prompt: '',
+      patchData: null,
+      opacity: 100,
+      subMasks: [
+        {
+          id: 'sub-line-1',
+          type: 'remove-line',
+          visible: true,
+          mode: 'additive',
+          parameters: {
+            lines: [
+              {
+                tool: 'brush',
+                brushSize: 36,
+                feather: 0.4,
+                flow: 100,
+                points: [
+                  { x: 1800, y: 1500 },
+                  { x: 2300, y: 1540 },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const reflDef = {
+      id: 'patch-refl-1',
+      name: 'Reduce Glare',
+      visible: true,
+      invert: false,
+      prompt: '',
+      patchData: null,
+      opacity: 100,
+      subMasks: [
+        {
+          id: 'sub-refl-1',
+          type: 'reduce-reflection',
+          visible: true,
+          mode: 'additive',
+          parameters: {
+            lines: [
+              {
+                tool: 'brush',
+                brushSize: 120,
+                feather: 0.5,
+                flow: 100,
+                points: [
+                  { x: 3200, y: 2100 },
+                  { x: 3450, y: 2220 },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const cloneDef = {
+      id: 'patch-clone-1',
+      name: 'Manual Clone',
+      visible: true,
+      invert: false,
+      prompt: '',
+      patchData: null,
+      opacity: 100,
+      subMasks: [
+        {
+          id: 'sub-clone-1',
+          type: 'clone',
+          visible: true,
+          mode: 'additive',
+          parameters: {
+            lines: [
+              {
+                tool: 'brush',
+                brushSize: 96,
+                feather: 0.45,
+                flow: 100,
+                points: [
+                  { x: 2600, y: 2600 },
+                  { x: 2720, y: 2650 },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const healDef = {
+      id: 'patch-heal-1',
+      name: 'Manual Heal',
+      visible: true,
+      invert: false,
+      prompt: '',
+      patchData: null,
+      opacity: 100,
+      subMasks: [
+        {
+          id: 'sub-heal-1',
+          type: 'heal',
+          visible: true,
+          mode: 'additive',
+          parameters: {
+            lines: [
+              {
+                tool: 'brush',
+                brushSize: 90,
+                feather: 0.5,
+                flow: 100,
+                points: [
+                  { x: 4100, y: 1900 },
+                  { x: 4200, y: 1960 },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const linePatchJson = JSON.parse(
+      await invoke('generate_line_cleanup_patch', {
+        imagePath: repairRaw,
+        patchDefinition: lineDef,
+        currentAdjustments: repairBaseAdj,
+      }),
+    );
+    const reflPatchJson = JSON.parse(
+      await invoke('generate_reflection_cleanup_patch', {
+        imagePath: repairRaw,
+        patchDefinition: reflDef,
+        currentAdjustments: repairBaseAdj,
+      }),
+    );
+    const clonePatchJson = JSON.parse(
+      await invoke('generate_manual_cleanup_patch', {
+        patchDefinition: cloneDef,
+        currentAdjustments: repairBaseAdj,
+        sourcePoint: [2900.0, 2900.0],
+      }),
+    );
+    const healPatchJson = JSON.parse(
+      await invoke('generate_manual_cleanup_patch', {
+        patchDefinition: healDef,
+        currentAdjustments: repairBaseAdj,
+        sourcePoint: [4450.0, 2100.0],
+      }),
+    );
+
+    const activePatches = [];
+    if (linePatchJson) activePatches.push({ ...lineDef, patchData: linePatchJson });
+    if (reflPatchJson) activePatches.push({ ...reflDef, patchData: reflPatchJson });
+    if (clonePatchJson) activePatches.push({ ...cloneDef, patchData: clonePatchJson });
+    if (healPatchJson) activePatches.push({ ...healDef, patchData: healPatchJson });
+
+    const repairedAdj = { ...repairBaseAdj, aiPatches: activePatches };
+    const repPrevBase = await invoke('apply_adjustments', {
+      jsAdjustments: repairBaseAdj,
+      isInteractive: false,
+      targetResolution: 1280,
+      renderTier: 'halfResolutionEdit',
+      roi: null,
+      computeWaveform: false,
+      activeWaveformChannel: null,
+      preferNativeDisplay: false,
+    });
+    const repPrevPatched = await invoke('apply_adjustments', {
+      jsAdjustments: repairedAdj,
+      isInteractive: false,
+      targetResolution: 1280,
+      renderTier: 'halfResolutionEdit',
+      roi: null,
+      computeWaveform: false,
+      activeWaveformChannel: null,
+      preferNativeDisplay: false,
+    });
+    await uploadBlob('b4-repair-prev-base.jpg', repPrevBase);
+    await uploadBlob('b4-repair-prev-patched.jpg', repPrevPatched);
+
+    for (const [fname, adj] of [
+      ['b4-repair-base.tiff', repairBaseAdj],
+      ['b4-repair-patched.tiff', repairedAdj],
+    ]) {
+      await invoke('export_images', {
+        paths: [repairRaw],
+        outputFolderOrFile: `${exportDir}/${fname}`,
+        outputFormat: 'tiff',
+        baseOriginFolders: [],
+        currentEditPath: repairRaw,
+        currentEditAdjustments: adj,
+        isExplicitFilePath: true,
+        waitForCompletion: true,
+        exportSettings: {
+          bitDepth: 8,
+          jpegQuality: 95,
+          resize: null,
+          keepMetadata: false,
+          stripGps: false,
+          embedColorProfile: true,
+          colorSpace: 'srgb',
+          filenameTemplate: null,
+        },
+      });
+    }
+
+    await report('done', {
+      phase: 'track-b-full',
+      tileSize: [loadedTile.width, loadedTile.height],
+      aiSize: [loadedAi.width, loadedAi.height],
+      fgSourceDims: [fgParams.sourceWidth, fgParams.sourceHeight],
+      samSourceDims: [samParams.sourceWidth, samParams.sourceHeight],
+      hasFgMask: Boolean(fgParams.maskDataBase64),
+      hasSamMask: Boolean(samParams.maskDataBase64),
+      patchResults: {
+        line: Boolean(linePatchJson),
+        reflection: Boolean(reflPatchJson),
+        clone: Boolean(clonePatchJson),
+        heal: Boolean(healPatchJson),
+      },
+    });
+    return;
+  }
+  if (iqUx) {
+    // paths: [portraitRaw, tungstenRaw, backlitRaw, fringe60mpRaw, saturatedRaw, ...extraBatchSyncPaths]
+    const [portraitRaw, tungstenRaw, backlitRaw, fringeRaw, saturatedRaw, ...syncBatch] = paths;
+
+    const renderPrev = (jsAdjustments, res = 1280) =>
+      invoke('apply_adjustments', {
+        jsAdjustments,
+        isInteractive: false,
+        targetResolution: res,
+        renderTier: 'halfResolutionEdit',
+        roi: null,
+        computeWaveform: false,
+        activeWaveformChannel: null,
+        preferNativeDisplay: false,
+      });
+
+    const exportTiff = (srcPath, fname, adj, bitDepth = 8, colorSpace = 'srgb') =>
+      invoke('export_images', {
+        paths: [srcPath],
+        outputFolderOrFile: `${exportDir}/${fname}`,
+        outputFormat: 'tiff',
+        baseOriginFolders: [],
+        currentEditPath: srcPath,
+        currentEditAdjustments: adj,
+        isExplicitFilePath: true,
+        waitForCompletion: true,
+        exportSettings: {
+          bitDepth,
+          jpegQuality: 95,
+          resize: null,
+          keepMetadata: false,
+          stripGps: false,
+          embedColorProfile: true,
+          colorSpace,
+          filenameTemplate: null,
+        },
+      });
+
+    // IQ.1 White balance sweep & eyedropper neutral calibration
+    await invoke('load_image', { path: portraitRaw, rawProfileOverride: { processVersion: 26 } });
+    await uploadBlob('iq1-cool.jpg', await renderPrev({ processVersion: 26, temperature: -70, tint: -30 }));
+    await uploadBlob('iq1-as-shot.jpg', await renderPrev({ processVersion: 26, temperature: 0, tint: 0 }));
+    await uploadBlob('iq1-warm.jpg', await renderPrev({ processVersion: 26, temperature: 70, tint: 30 }));
+    const wbPick = await invoke('sample_white_balance', {
+      path: portraitRaw,
+      adjustments: { processVersion: 26 },
+      normalizedX: 0.5,
+      normalizedY: 0.5,
+    });
+    if (wbPick) {
+      await uploadBlob(
+        'iq1-picked.jpg',
+        await renderPrev({ processVersion: 26, temperature: wbPick[0], tint: wbPick[1] }),
+      );
+    }
+
+    // IQ.2 Warm tungsten adaptive dehaze +50 & preview vs 45MP multi-tile export parity
+    await invoke('load_image', { path: tungstenRaw, rawProfileOverride: { processVersion: 26 } });
+    const iq2Base = { processVersion: 26, exposure: 0.2 };
+    const iq2Dehaze = { processVersion: 26, exposure: 0.2, dehaze: 50 };
+    await uploadBlob('iq2-prev-base.jpg', await renderPrev(iq2Base));
+    await uploadBlob('iq2-prev-dehaze50.jpg', await renderPrev(iq2Dehaze));
+    await exportTiff(tungstenRaw, 'iq2-exp-dehaze50.tiff', iq2Dehaze);
+
+    // IQ.3 & IQ.4 Backlit sky highlight -100 / shadow +100 & -2.0 EV highlight reconstruction
+    await invoke('load_image', { path: backlitRaw, rawProfileOverride: { processVersion: 26 } });
+    const iq3Base = { processVersion: 26 };
+    const iq3Tonal = { processVersion: 26, highlights: -100, shadows: 100, clarity: 30 };
+    const iq4Pullback = { processVersion: 26, exposure: -2.0, highlights: -60 };
+    await uploadBlob('iq3-prev-base.jpg', await renderPrev(iq3Base));
+    await uploadBlob('iq3-prev-tonal.jpg', await renderPrev(iq3Tonal));
+    await exportTiff(backlitRaw, 'iq3-exp-tonal.tiff', iq3Tonal);
+    await exportTiff(backlitRaw, 'iq4-exp-pullback.tiff', iq4Pullback);
+
+    // IQ.5 Custom dual-illuminant .dcp profile inspection, cache invalidation & preview/export parity
+    const dcpSummary = await invoke('inspect_dcp_profile', { path: dcpPath });
+    await invoke('load_image', {
+      path: portraitRaw,
+      rawProfileOverride: { processVersion: 26, dcpProfilePath: dcpPath, dcpStyle: 'full' },
+    });
+    const iq5DcpAdj = { processVersion: 26, dcpProfilePath: dcpPath, dcpStyle: 'full' };
+    await uploadBlob('iq5-prev-dcp.jpg', await renderPrev(iq5DcpAdj));
+    await exportTiff(portraitRaw, 'iq5-exp-dcp.tiff', iq5DcpAdj);
+    // Switch back to default built-in profile and verify cache invalidation refreshes output
+    await invoke('load_image', {
+      path: portraitRaw,
+      rawProfileOverride: { processVersion: 26, dcpProfilePath: '' },
+    });
+    await uploadBlob('iq5-prev-default-restored.jpg', await renderPrev({ processVersion: 26, dcpProfilePath: '' }));
+
+    // IQ.6 Saturated +60 wide-gamut Rec.2020 / Display P3 / sRGB 16-bit exports
+    await invoke('load_image', { path: saturatedRaw, rawProfileOverride: { processVersion: 26 } });
+    const iq6SatAdj = { processVersion: 26, saturation: 60, vibrance: 20 };
+    await exportTiff(saturatedRaw, 'iq6-srgb-16.tiff', iq6SatAdj, 16, 'srgb');
+    await exportTiff(saturatedRaw, 'iq6-p3-16.tiff', iq6SatAdj, 16, 'display-p3');
+    await exportTiff(saturatedRaw, 'iq6-rec2020-16.tiff', iq6SatAdj, 16, 'rec2020');
+
+    // IQ.7 Defringe, Alt-drag USM edge mask preview & 8-slot Point Color (< 1 ms frame impact)
+    await invoke('load_image', { path: fringeRaw, rawProfileOverride: { processVersion: 26 } });
+    const iq7Base = { processVersion: 26, sharpness: 55, sharpnessThreshold: 0.25 };
+    const iq7Defringe = { ...iq7Base, defringePurple: 85, defringeGreen: 65 };
+    const iq7SharpMask = { ...iq7Base, showSharpnessMask: true };
+    const pointSwatches = Array.from({ length: 8 }, (_, idx) => ({
+      srcHue: (idx * 45) % 360,
+      srcSat: 0.45,
+      srcLum: 0.45,
+      range: 60.0,
+      hueShift: idx === 0 ? 35.0 : -15.0,
+      satShift: idx === 0 ? 45.0 : -20.0,
+      lumShift: 12.0,
+      enabled: true,
+    }));
+    const iq7PointColor = { ...iq7Base, pointColor: pointSwatches, pointColorPreviewIndex: -1 };
+    const iq7PointRange = { ...iq7Base, pointColor: pointSwatches, pointColorPreviewIndex: 0 };
+    await uploadBlob('iq7-prev-base.jpg', await renderPrev(iq7Base));
+    await uploadBlob('iq7-prev-defringe.jpg', await renderPrev(iq7Defringe));
+    await uploadBlob('iq7-prev-sharpmask.jpg', await renderPrev(iq7SharpMask));
+    await uploadBlob('iq7-prev-pointcolor.jpg', await renderPrev(iq7PointColor));
+    await uploadBlob('iq7-prev-pointrange.jpg', await renderPrev(iq7PointRange));
+
+    // Measure Point Color 60fps native WGPU frame impact (< 1 ms delta)
+    await invoke('apply_adjustments', {
+      jsAdjustments: iq7Base,
+      isInteractive: true,
+      targetResolution: 1280,
+      renderTier: 'rapidPreview',
+      roi: null,
+      computeWaveform: false,
+      activeWaveformChannel: null,
+      preferNativeDisplay: true,
+    });
+    const noPcMs = [];
+    const withPcMs = [];
+    for (let i = 0; i < 12; i++) {
+      const a0 = { ...iq7Base, saturation: -10 + i * 2 };
+      const t0 = performance.now();
+      await invoke('apply_adjustments', {
+        jsAdjustments: a0,
+        isInteractive: true,
+        targetResolution: 1280,
+        renderTier: 'rapidPreview',
+        roi: null,
+        computeWaveform: false,
+        activeWaveformChannel: null,
+        preferNativeDisplay: true,
+      });
+      noPcMs.push(performance.now() - t0);
+    }
+    for (let i = 0; i < 12; i++) {
+      const a1 = { ...iq7PointColor, saturation: -10 + i * 2 };
+      const t1 = performance.now();
+      await invoke('apply_adjustments', {
+        jsAdjustments: a1,
+        isInteractive: true,
+        targetResolution: 1280,
+        renderTier: 'rapidPreview',
+        roi: null,
+        computeWaveform: false,
+        activeWaveformChannel: null,
+        preferNativeDisplay: true,
+      });
+      withPcMs.push(performance.now() - t1);
+    }
+
+    // UX.4 Inline Lensfun database queries & auto-detection without modal
+    const makers = await invoke('get_lensfun_makers');
+    const sonyLenses = await invoke('get_lensfun_lenses_for_maker', { maker: 'Sony' });
+    const exifMap = await invoke('read_exif_for_paths', { paths: [portraitRaw, backlitRaw] });
+    const pExif = exifMap[portraitRaw] || {};
+    const detectedLens = await invoke('autodetect_lens_profile', {
+      maker: pExif.make || 'Sony',
+      model: pExif.lensModel || pExif.lens || sonyLenses[0] || '',
+      focalLength: Number(pExif.focalLength) || 50.0,
+      aperture: Number(pExif.fNumber) || 2.8,
+      distance: null,
+    });
+
+    // UX.5 J clipping warning overlay, `\` original transformed preview, & rotated+cropped pixel/WB sampling
+    await uploadBlob(
+      'ux5-clipping.jpg',
+      await renderPrev({ processVersion: 26, exposure: 2.8, blacks: -95, showClipping: true }),
+    );
+    const origCompare = await invoke('generate_original_transformed_preview', {
+      path: fringeRaw,
+      jsAdjustments: { processVersion: 26, rotation: 6.0 },
+    });
+    await uploadBlob('ux5-orig-compare.jpg', origCompare);
+    const cropRect = { x: 600, y: 600, width: 4800, height: 3200 };
+    await renderPrev({
+      processVersion: 26,
+      rotation: 5.0,
+      crop: cropRect,
+    });
+    const tatSample = await invoke('sample_preview_pixel_rgb', { normalizedX: 0.45, normalizedY: 0.55 });
+    const rotWbPick = await invoke('sample_white_balance', {
+      path: fringeRaw,
+      adjustments: { processVersion: 26, rotation: 5.0, crop: cropRect },
+      normalizedX: 0.45,
+      normalizedY: 0.55,
+    });
+
+    // UX.6 Snapshots persistence & batch sync_adjustments (< 500 ms)
+    const snaps = [
+      { id: 'snap-1', name: 'Clean Base', timestamp: Date.now(), adjustments: { processVersion: 26, exposure: 0.2 } },
+      { id: 'snap-2', name: 'High Contrast B&W', timestamp: Date.now(), adjustments: { processVersion: 26, blackAndWhite: true, contrast: 35 } },
+    ];
+    await invoke('save_editor_snapshots', { path: portraitRaw, snapshots: snaps });
+    const reloadedMeta = await invoke('load_metadata', { path: portraitRaw });
+    const tSync0 = performance.now();
+    await invoke('apply_adjustments_to_paths', {
+      paths: syncBatch,
+      adjustments: { exposure: 0.35, contrast: 12, vibrance: 15 },
+      sourceProcessVersion: 26,
+    });
+    const syncMs = Number((performance.now() - tSync0).toFixed(2));
+
+    await report('done', {
+      phase: 'iq-ux',
+      wbPick,
+      dcpSummary,
+      pointColorNoPcMs: noPcMs.map((v) => Number(v.toFixed(2))),
+      pointColorWithPcMs: withPcMs.map((v) => Number(v.toFixed(2))),
+      lensfunMakerCount: makers.length,
+      sonyLensCount: sonyLenses.length,
+      detectedLens,
+      tatSample,
+      rotWbPick,
+      snapshotCount: reloadedMeta.snapshots?.length ?? 0,
+      batchSyncCount: syncBatch.length,
+      batchSyncMs: syncMs,
+    });
     return;
   }
   if (trackB) {
@@ -638,6 +1369,13 @@ export async function testDesktopUx(
     width: loaded1.width,
     height: loaded1.height,
   });
+  // Let remaining neighbor prefetches settle before interactive frame timing
+  const settleDeadline = performance.now() + 30000;
+  while (performance.now() < settleDeadline) {
+    const restCached = await Promise.all(paths.slice(2).map((p) => invoke('is_image_cached', { path: p })));
+    if (restCached.every(Boolean)) break;
+    await sleep(50);
+  }
 
   // Slider drag benchmark: 20 rapid interactive frames on 60MP RAW
   const baseAdj = {
@@ -649,7 +1387,144 @@ export async function testDesktopUx(
     temperature: 0,
     tint: 0,
   };
-  // Warm up GPU processor once
+  // Native WGPU Surface direct-out slider benchmark (UX.1 / RM.7) + UX.7 4-stage cache speedup
+  let wgpuFrameEvents = 0;
+  const unlistenWgpu = await listen('wgpu-frame-ready', () => {
+    wgpuFrameEvents += 1;
+  });
+
+  // Verify HiDPI / sidebar-collapse / 1:1 pixelated coordinate transform updates on native Surface
+  for (const tf of [
+    { windowWidth: 2880, windowHeight: 1800, x: 320, y: 84, width: 1920, height: 1280, pixelated: false },
+    { windowWidth: 2880, windowHeight: 1800, x: 48, y: 84, width: 2320, height: 1546, pixelated: false },
+    { windowWidth: 2880, windowHeight: 1800, x: 320, y: 84, width: 1920, height: 1280, pixelated: true },
+  ]) {
+    await invoke('update_wgpu_transform', {
+      payload: {
+        ...tf,
+        clipX: tf.x,
+        clipY: tf.y,
+        clipWidth: tf.width,
+        clipHeight: tf.height,
+        bgPrimary: [0.09, 0.09, 0.1, 1.0],
+        bgSecondary: [0.13, 0.13, 0.14, 1.0],
+      },
+    });
+  }
+
+  const warmNative = await invoke('apply_adjustments', {
+    jsAdjustments: baseAdj,
+    isInteractive: true,
+    targetResolution: 1280,
+    renderTier: 'rapidPreview',
+    roi: null,
+    computeWaveform: false,
+    activeWaveformChannel: null,
+    preferNativeDisplay: true,
+  });
+  const nativeSurfaceActive = isWgpuRenderToken(warmNative);
+
+  const nativeRapidMs = [];
+  for (let i = 0; i < 20; i++) {
+    const adj = {
+      ...baseAdj,
+      exposure: Number((-0.5 + i * 0.06).toFixed(2)),
+      temperature: -10 + i,
+    };
+    const t0 = performance.now();
+    const out = await invoke('apply_adjustments', {
+      jsAdjustments: adj,
+      isInteractive: true,
+      targetResolution: 1280,
+      renderTier: 'rapidPreview',
+      roi: null,
+      computeWaveform: false,
+      activeWaveformChannel: null,
+      preferNativeDisplay: true,
+    });
+    nativeRapidMs.push(Number((performance.now() - t0).toFixed(2)));
+    if (nativeSurfaceActive && !isWgpuRenderToken(out)) {
+      throw new Error('Expected native WGPU_RENDER token during interactive slider drag');
+    }
+  }
+
+  // UX.7 Stage 2 full-chain (blurs + flare + masks) vs Stage 4 cached slider benchmark on 60MP RAW
+  const heavyBase = {
+    processVersion: 26,
+    exposure: 0.25,
+    contrast: 15,
+    highlights: -35,
+    shadows: 30,
+    whites: 10,
+    blacks: -8,
+    clarity: 28,
+    structure: 30,
+    dehaze: 22,
+    sharpness: 45,
+    flareAmount: 18,
+    temperature: 10,
+    tint: -4,
+  };
+  await invoke('apply_adjustments', {
+    jsAdjustments: heavyBase,
+    isInteractive: true,
+    targetResolution: 1920,
+    renderTier: 'rapidPreview',
+    roi: null,
+    computeWaveform: false,
+    activeWaveformChannel: null,
+    preferNativeDisplay: true,
+  });
+  const stage2NativeMs = [];
+  for (let i = 0; i < 16; i++) {
+    const adj = { ...heavyBase, exposure: Number((-0.3 + i * 0.05).toFixed(2)), clarity: 20 + i };
+    const t0 = performance.now();
+    await invoke('apply_adjustments', {
+      jsAdjustments: adj,
+      isInteractive: true,
+      targetResolution: 1920,
+      renderTier: 'rapidPreview',
+      roi: null,
+      computeWaveform: false,
+      activeWaveformChannel: null,
+      preferNativeDisplay: true,
+    });
+    stage2NativeMs.push(Number((performance.now() - t0).toFixed(2)));
+  }
+  const fixedStage2 = { ...heavyBase, exposure: Number((-0.3 + 15 * 0.05).toFixed(2)), clarity: 35 };
+  await sleep(60);
+  const stage4NativeMs = [];
+  for (let i = 0; i < 16; i++) {
+    const adj = {
+      ...fixedStage2,
+      saturation: -15 + i * 3,
+      vibrance: 10 + i,
+      vignetteAmount: Number((-0.1 - i * 0.015).toFixed(3)),
+      grainAmount: 10 + i,
+    };
+    const t0 = performance.now();
+    await invoke('apply_adjustments', {
+      jsAdjustments: adj,
+      isInteractive: true,
+      targetResolution: 1920,
+      renderTier: 'rapidPreview',
+      roi: null,
+      computeWaveform: false,
+      activeWaveformChannel: null,
+      preferNativeDisplay: true,
+    });
+    stage4NativeMs.push(Number((performance.now() - t0).toFixed(2)));
+  }
+  unlistenWgpu();
+  await report('slider-native-wgpu', {
+    nativeSurfaceActive,
+    wgpuFrameEvents,
+    samplesMs: nativeRapidMs,
+    stage2SamplesMs: stage2NativeMs,
+    stage4CachedSamplesMs: stage4NativeMs,
+  });
+
+  // WebView JPEG fallback path benchmark (preferNativeDisplay: false)
   await invoke('apply_adjustments', {
     jsAdjustments: baseAdj,
     isInteractive: true,

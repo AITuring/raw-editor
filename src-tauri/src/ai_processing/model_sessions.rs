@@ -12,42 +12,40 @@ use tokenizers::Tokenizer;
 use tokio::sync::Mutex as TokioMutex;
 
 use super::{
-    AiModels, AiState, CLIP_MODEL_FILENAME, CLIP_MODEL_SHA256, CLIP_MODEL_URL,
-    CLIP_TOKENIZER_FILENAME, CLIP_TOKENIZER_URL, ClipModels, DECODER_FILENAME, DECODER_SHA256,
-    DECODER_URL, DENOISE_FILENAME, DENOISE_SHA256, DENOISE_URL, DEPTH_FILENAME, DEPTH_SHA256,
-    DEPTH_URL, ENCODER_FILENAME, ENCODER_SHA256, ENCODER_URL, LAMA_FILENAME, LAMA_SHA256, LAMA_URL,
-    SKYSEG_FILENAME, SKYSEG_SHA256, SKYSEG_URL, U2NETP_FILENAME, U2NETP_SHA256, U2NETP_URL,
-    download_and_verify_model, download_model, ensure_onnx_runtime, get_models_dir,
+    AiState, CLIP_MODEL_FILENAME, CLIP_MODEL_SHA256, CLIP_MODEL_URL, CLIP_TOKENIZER_FILENAME,
+    CLIP_TOKENIZER_URL, ClipModels, DECODER_FILENAME, DECODER_SHA256, DECODER_URL,
+    DENOISE_FILENAME, DENOISE_SHA256, DENOISE_URL, DEPTH_FILENAME, DEPTH_SHA256, DEPTH_URL,
+    ENCODER_FILENAME, ENCODER_SHA256, ENCODER_URL, LAMA_FILENAME, LAMA_SHA256, LAMA_URL,
+    SKYSEG_FILENAME, SKYSEG_SHA256, SKYSEG_URL, SamModels, U2NETP_FILENAME, U2NETP_SHA256,
+    U2NETP_URL, download_and_verify_model, download_model, ensure_onnx_runtime, get_models_dir,
 };
 
-pub async fn get_or_init_ai_models(
+pub async fn get_or_init_sam_models(
     app_handle: &tauri::AppHandle,
     ai_state_mutex: &Mutex<Option<AiState>>,
     ai_init_lock: &TokioMutex<()>,
-) -> Result<Arc<AiModels>> {
-    if let Some(models) = ai_state_mutex
+) -> Result<Arc<SamModels>> {
+    if let Some(sam) = ai_state_mutex
         .lock()
         .unwrap()
         .as_ref()
-        .and_then(|state| state.models.clone())
+        .and_then(|s| s.sam_models.clone())
     {
-        return Ok(models);
+        return Ok(sam);
     }
 
     let _guard = ai_init_lock.lock().await;
-
-    if let Some(models) = ai_state_mutex
+    if let Some(sam) = ai_state_mutex
         .lock()
         .unwrap()
         .as_ref()
-        .and_then(|state| state.models.clone())
+        .and_then(|s| s.sam_models.clone())
     {
-        return Ok(models);
+        return Ok(sam);
     }
 
     let models_dir = get_models_dir(app_handle)?;
     ensure_onnx_runtime(app_handle, &models_dir).await?;
-
     download_and_verify_model(
         app_handle,
         &models_dir,
@@ -66,73 +64,121 @@ pub async fn get_or_init_ai_models(
         "SAM Decoder",
     )
     .await?;
-    download_and_verify_model(
+
+    let _ = ort::init().with_name("AI-SAM").commit();
+    let sam_encoder = Session::builder()?.commit_from_file(models_dir.join(ENCODER_FILENAME))?;
+    let sam_decoder = Session::builder()?.commit_from_file(models_dir.join(DECODER_FILENAME))?;
+    crate::register_exit_handler();
+
+    let sam = Arc::new(SamModels {
+        sam_encoder: Mutex::new(sam_encoder),
+        sam_decoder: Mutex::new(sam_decoder),
+    });
+    let mut lock = ai_state_mutex.lock().unwrap();
+    lock.get_or_insert_with(AiState::default).sam_models = Some(sam.clone());
+    Ok(sam)
+}
+
+async fn get_or_init_single_session(
+    app_handle: &tauri::AppHandle,
+    ai_state_mutex: &Mutex<Option<AiState>>,
+    ai_init_lock: &TokioMutex<()>,
+    filename: &str,
+    url: &str,
+    sha256: &str,
+    display_name: &str,
+    get_slot: fn(&AiState) -> &Option<Arc<Mutex<Session>>>,
+    set_slot: fn(&mut AiState, Arc<Mutex<Session>>),
+) -> Result<Arc<Mutex<Session>>> {
+    if let Some(session) = ai_state_mutex
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|s| get_slot(s).clone())
+    {
+        return Ok(session);
+    }
+
+    let _guard = ai_init_lock.lock().await;
+    if let Some(session) = ai_state_mutex
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|s| get_slot(s).clone())
+    {
+        return Ok(session);
+    }
+
+    let models_dir = get_models_dir(app_handle)?;
+    ensure_onnx_runtime(app_handle, &models_dir).await?;
+    download_and_verify_model(app_handle, &models_dir, filename, url, sha256, display_name).await?;
+
+    let _ = ort::init().with_name("AI").commit();
+    let session = Arc::new(Mutex::new(
+        Session::builder()?.commit_from_file(models_dir.join(filename))?,
+    ));
+    crate::register_exit_handler();
+
+    let mut lock = ai_state_mutex.lock().unwrap();
+    set_slot(lock.get_or_insert_with(AiState::default), session.clone());
+    Ok(session)
+}
+
+pub async fn get_or_init_u2netp_model(
+    app_handle: &tauri::AppHandle,
+    ai_state_mutex: &Mutex<Option<AiState>>,
+    ai_init_lock: &TokioMutex<()>,
+) -> Result<Arc<Mutex<Session>>> {
+    get_or_init_single_session(
         app_handle,
-        &models_dir,
+        ai_state_mutex,
+        ai_init_lock,
         U2NETP_FILENAME,
         U2NETP_URL,
         U2NETP_SHA256,
         "Foreground Model",
+        |s| &s.u2netp_model,
+        |s, m| s.u2netp_model = Some(m),
     )
-    .await?;
-    download_and_verify_model(
+    .await
+}
+
+pub async fn get_or_init_sky_seg_model(
+    app_handle: &tauri::AppHandle,
+    ai_state_mutex: &Mutex<Option<AiState>>,
+    ai_init_lock: &TokioMutex<()>,
+) -> Result<Arc<Mutex<Session>>> {
+    get_or_init_single_session(
         app_handle,
-        &models_dir,
+        ai_state_mutex,
+        ai_init_lock,
         SKYSEG_FILENAME,
         SKYSEG_URL,
         SKYSEG_SHA256,
         "Sky Model",
+        |s| &s.sky_seg_model,
+        |s, m| s.sky_seg_model = Some(m),
     )
-    .await?;
-    download_and_verify_model(
+    .await
+}
+
+pub async fn get_or_init_depth_model(
+    app_handle: &tauri::AppHandle,
+    ai_state_mutex: &Mutex<Option<AiState>>,
+    ai_init_lock: &TokioMutex<()>,
+) -> Result<Arc<Mutex<Session>>> {
+    get_or_init_single_session(
         app_handle,
-        &models_dir,
+        ai_state_mutex,
+        ai_init_lock,
         DEPTH_FILENAME,
         DEPTH_URL,
         DEPTH_SHA256,
         "Depth Model",
+        |s| &s.depth_model,
+        |s, m| s.depth_model = Some(m),
     )
-    .await?;
-
-    let _ = ort::init().with_name("AI").commit();
-
-    let encoder_path = models_dir.join(ENCODER_FILENAME);
-    let decoder_path = models_dir.join(DECODER_FILENAME);
-    let u2netp_path = models_dir.join(U2NETP_FILENAME);
-    let sky_seg_path = models_dir.join(SKYSEG_FILENAME);
-    let depth_path = models_dir.join(DEPTH_FILENAME);
-
-    let sam_encoder = Session::builder()?.commit_from_file(encoder_path)?;
-    let sam_decoder = Session::builder()?.commit_from_file(decoder_path)?;
-    let u2netp = Session::builder()?.commit_from_file(u2netp_path)?;
-    let sky_seg = Session::builder()?.commit_from_file(sky_seg_path)?;
-    let depth_anything = Session::builder()?.commit_from_file(depth_path)?;
-
-    crate::register_exit_handler();
-
-    let models = Arc::new(AiModels {
-        sam_encoder: Mutex::new(sam_encoder),
-        sam_decoder: Mutex::new(sam_decoder),
-        u2netp: Mutex::new(u2netp),
-        sky_seg: Mutex::new(sky_seg),
-        depth_anything: Mutex::new(depth_anything),
-    });
-
-    let mut ai_state_lock = ai_state_mutex.lock().unwrap();
-    if let Some(state) = ai_state_lock.as_mut() {
-        state.models = Some(models.clone());
-    } else {
-        *ai_state_lock = Some(AiState {
-            models: Some(models.clone()),
-            denoise_model: None,
-            clip_models: None,
-            lama_model: None,
-            embeddings: None,
-            depth_map: None,
-        });
-    }
-
-    Ok(models)
+    .await
 }
 
 pub async fn get_or_init_denoise_model(
@@ -180,18 +226,9 @@ pub async fn get_or_init_denoise_model(
     crate::register_exit_handler();
 
     let mut ai_state_lock = ai_state_mutex.lock().unwrap();
-    if let Some(state) = ai_state_lock.as_mut() {
-        state.denoise_model = Some(denoise_model.clone());
-    } else {
-        *ai_state_lock = Some(AiState {
-            models: None,
-            denoise_model: Some(denoise_model.clone()),
-            clip_models: None,
-            lama_model: None,
-            embeddings: None,
-            depth_map: None,
-        });
-    }
+    ai_state_lock
+        .get_or_insert_with(AiState::default)
+        .denoise_model = Some(denoise_model.clone());
 
     Ok(denoise_model)
 }
@@ -253,18 +290,9 @@ pub async fn get_or_init_clip_models(
     let clip_models = Arc::new(ClipModels { model, tokenizer });
 
     let mut ai_state_lock = ai_state_mutex.lock().unwrap();
-    if let Some(state) = ai_state_lock.as_mut() {
-        state.clip_models = Some(clip_models.clone());
-    } else {
-        *ai_state_lock = Some(AiState {
-            models: None,
-            denoise_model: None,
-            clip_models: Some(clip_models.clone()),
-            lama_model: None,
-            embeddings: None,
-            depth_map: None,
-        });
-    }
+    ai_state_lock
+        .get_or_insert_with(AiState::default)
+        .clip_models = Some(clip_models.clone());
 
     Ok(clip_models)
 }
@@ -314,18 +342,9 @@ pub async fn get_or_init_lama_model(
     crate::register_exit_handler();
 
     let mut ai_state_lock = ai_state_mutex.lock().unwrap();
-    if let Some(state) = ai_state_lock.as_mut() {
-        state.lama_model = Some(lama_model.clone());
-    } else {
-        *ai_state_lock = Some(AiState {
-            models: None,
-            denoise_model: None,
-            clip_models: None,
-            lama_model: Some(lama_model.clone()),
-            embeddings: None,
-            depth_map: None,
-        });
-    }
+    ai_state_lock
+        .get_or_insert_with(AiState::default)
+        .lama_model = Some(lama_model.clone());
 
     Ok(lama_model)
 }

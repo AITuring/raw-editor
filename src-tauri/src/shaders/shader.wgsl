@@ -1760,19 +1760,13 @@ fn apply_halation(
     return contrast_reduced + halation_glow * amount * 2.5;
 }
 
-@compute @workgroup_size(8, 8, 1)
-fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-    let out_dims = vec2<u32>(textureDimensions(output_texture));
-    if (id.x >= out_dims.x || id.y >= out_dims.y) { return; }
-
-    const REFERENCE_DIMENSION: f32 = 1080.0;
-    let full_dims = vec2<f32>(textureDimensions(input_texture));
-    let current_ref_dim = min(full_dims.x, full_dims.y);
-    let scale = max(0.1, current_ref_dim / REFERENCE_DIMENSION);
-
-    let absolute_coord = id.xy + vec2<u32>(adjustments.tile_offset_x, adjustments.tile_offset_y);
-    let absolute_coord_i = vec2<i32>(absolute_coord);
-
+fn evaluate_stages_1_to_3(
+    id: vec3<u32>,
+    absolute_coord: vec2<u32>,
+    absolute_coord_i: vec2<i32>,
+    full_dims: vec2<f32>,
+    scale: f32,
+) -> vec4<f32> {
     let ca_rc = adjustments.global.chromatic_aberration_red_cyan;
     let ca_by = adjustments.global.chromatic_aberration_blue_yellow;
     var color_from_texture = textureLoad(input_texture, absolute_coord, 0).rgb;
@@ -1804,10 +1798,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     var t_shadows = adjustments.global.shadows;
     var t_whites = adjustments.global.whites;
     var t_blacks = adjustments.global.blacks;
-    var t_saturation = adjustments.global.saturation;
     var t_temperature = adjustments.global.temperature;
     var t_tint = adjustments.global.tint;
-    var t_vibrance = adjustments.global.vibrance;
     var t_luma_nr = adjustments.global.luma_noise_reduction;
     var t_color_nr = adjustments.global.color_noise_reduction;
     var t_clarity = adjustments.global.clarity;
@@ -1816,17 +1808,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     var t_glow = adjustments.global.glow_amount;
     var t_halation = adjustments.global.halation_amount;
     var t_flare = adjustments.global.flare_amount;
-    var t_sharpness = adjustments.global.sharpness;
-    var t_hue = adjustments.global.hue;
-
-    var h0_h = adjustments.global.hsl[0].hue; var h0_s = adjustments.global.hsl[0].saturation; var h0_l = adjustments.global.hsl[0].luminance;
-    var h1_h = adjustments.global.hsl[1].hue; var h1_s = adjustments.global.hsl[1].saturation; var h1_l = adjustments.global.hsl[1].luminance;
-    var h2_h = adjustments.global.hsl[2].hue; var h2_s = adjustments.global.hsl[2].saturation; var h2_l = adjustments.global.hsl[2].luminance;
-    var h3_h = adjustments.global.hsl[3].hue; var h3_s = adjustments.global.hsl[3].saturation; var h3_l = adjustments.global.hsl[3].luminance;
-    var h4_h = adjustments.global.hsl[4].hue; var h4_s = adjustments.global.hsl[4].saturation; var h4_l = adjustments.global.hsl[4].luminance;
-    var h5_h = adjustments.global.hsl[5].hue; var h5_s = adjustments.global.hsl[5].saturation; var h5_l = adjustments.global.hsl[5].luminance;
-    var h6_h = adjustments.global.hsl[6].hue; var h6_s = adjustments.global.hsl[6].saturation; var h6_l = adjustments.global.hsl[6].luminance;
-    var h7_h = adjustments.global.hsl[7].hue; var h7_s = adjustments.global.hsl[7].saturation; var h7_l = adjustments.global.hsl[7].luminance;
+    let t_sharpness = adjustments.global.sharpness;
 
     for (var i = 0u; i < adjustments.mask_count; i = i + 1u) {
         let influence = get_mask_influence(i, id.xy);
@@ -1841,10 +1823,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             t_whites += m.whites * influence;
             t_blacks += m.blacks * influence;
 
-            t_saturation += m.saturation * influence;
             t_temperature += m.temperature * influence;
             t_tint += m.tint * influence;
-            t_vibrance += m.vibrance * influence;
 
             t_luma_nr += m.luma_noise_reduction * influence;
             t_color_nr += m.color_noise_reduction * influence;
@@ -1855,25 +1835,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             t_glow += m.glow_amount * influence;
             t_halation += m.halation_amount * influence;
             t_flare += m.flare_amount * influence;
-            t_hue += m.hue * influence;
-
-            h0_h += m.hsl[0].hue * influence; h0_s += m.hsl[0].saturation * influence; h0_l += m.hsl[0].luminance * influence;
-            h1_h += m.hsl[1].hue * influence; h1_s += m.hsl[1].saturation * influence; h1_l += m.hsl[1].luminance * influence;
-            h2_h += m.hsl[2].hue * influence; h2_s += m.hsl[2].saturation * influence; h2_l += m.hsl[2].luminance * influence;
-            h3_h += m.hsl[3].hue * influence; h3_s += m.hsl[3].saturation * influence; h3_l += m.hsl[3].luminance * influence;
-            h4_h += m.hsl[4].hue * influence; h4_s += m.hsl[4].saturation * influence; h4_l += m.hsl[4].luminance * influence;
-            h5_h += m.hsl[5].hue * influence; h5_s += m.hsl[5].saturation * influence; h5_l += m.hsl[5].luminance * influence;
-            h6_h += m.hsl[6].hue * influence; h6_s += m.hsl[6].saturation * influence; h6_l += m.hsl[6].luminance * influence;
-            h7_h += m.hsl[7].hue * influence; h7_s += m.hsl[7].saturation * influence; h7_l += m.hsl[7].luminance * influence;
         }
     }
-
-    let final_hsl = array<HslColor, 8>(
-        HslColor(h0_h, h0_s, h0_l, 0.0), HslColor(h1_h, h1_s, h1_l, 0.0),
-        HslColor(h2_h, h2_s, h2_l, 0.0), HslColor(h3_h, h3_s, h3_l, 0.0),
-        HslColor(h4_h, h4_s, h4_l, 0.0), HslColor(h5_h, h5_s, h5_l, 0.0),
-        HslColor(h6_h, h6_s, h6_l, 0.0), HslColor(h7_h, h7_s, h7_l, 0.0)
-    );
 
     initial_linear_rgb = apply_noise_reduction(
         initial_linear_rgb, absolute_coord_i,
@@ -1890,7 +1853,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let thresh = adjustments.global.sharpness_threshold;
         let edge_mask = smoothstep(thresh * 0.5, thresh * 1.5, edge_mag);
         textureStore(output_texture, id.xy, vec4<f32>(vec3<f32>(edge_mask), original_alpha));
-        return;
+        return vec4<f32>(0.0);
     }
     let tonal_blurred = textureLoad(tonal_blur_texture, id.xy, 0).rgb;
     let clarity_blurred = textureLoad(clarity_blur_texture, id.xy, 0).rgb;
@@ -1980,6 +1943,62 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     composite_rgb_linear = apply_tonal_adjustments(composite_rgb_linear, tonal_blurred, is_raw, t_contrast, t_shadows, t_whites, t_blacks);
     composite_rgb_linear = apply_highlights_adjustment(composite_rgb_linear, tonal_blurred, is_raw, t_highlights);
     composite_rgb_linear = apply_color_calibration(composite_rgb_linear, adjustments.global.color_calibration);
+
+    return vec4<f32>(composite_rgb_linear, original_alpha);
+}
+
+fn evaluate_stage_4_display(
+    stage3_linear: vec3<f32>,
+    original_alpha: f32,
+    id: vec3<u32>,
+    absolute_coord: vec2<u32>,
+    absolute_coord_i: vec2<i32>,
+    full_dims: vec2<f32>,
+    scale: f32,
+) {
+    let is_raw = adjustments.global.is_raw_image;
+    var composite_rgb_linear = stage3_linear;
+
+    var t_saturation = adjustments.global.saturation;
+    var t_vibrance = adjustments.global.vibrance;
+    var t_hue = adjustments.global.hue;
+
+    var h0_h = adjustments.global.hsl[0].hue; var h0_s = adjustments.global.hsl[0].saturation; var h0_l = adjustments.global.hsl[0].luminance;
+    var h1_h = adjustments.global.hsl[1].hue; var h1_s = adjustments.global.hsl[1].saturation; var h1_l = adjustments.global.hsl[1].luminance;
+    var h2_h = adjustments.global.hsl[2].hue; var h2_s = adjustments.global.hsl[2].saturation; var h2_l = adjustments.global.hsl[2].luminance;
+    var h3_h = adjustments.global.hsl[3].hue; var h3_s = adjustments.global.hsl[3].saturation; var h3_l = adjustments.global.hsl[3].luminance;
+    var h4_h = adjustments.global.hsl[4].hue; var h4_s = adjustments.global.hsl[4].saturation; var h4_l = adjustments.global.hsl[4].luminance;
+    var h5_h = adjustments.global.hsl[5].hue; var h5_s = adjustments.global.hsl[5].saturation; var h5_l = adjustments.global.hsl[5].luminance;
+    var h6_h = adjustments.global.hsl[6].hue; var h6_s = adjustments.global.hsl[6].saturation; var h6_l = adjustments.global.hsl[6].luminance;
+    var h7_h = adjustments.global.hsl[7].hue; var h7_s = adjustments.global.hsl[7].saturation; var h7_l = adjustments.global.hsl[7].luminance;
+
+    let mask_tile_coord = id.xy;
+    for (var i = 0u; i < adjustments.mask_count; i = i + 1u) {
+        let influence = get_mask_influence(i, mask_tile_coord);
+        if (influence > 0.001) {
+            let m = adjustments.mask_adjustments[i];
+            t_saturation += m.saturation * influence;
+            t_vibrance += m.vibrance * influence;
+            t_hue += m.hue * influence;
+
+            h0_h += m.hsl[0].hue * influence; h0_s += m.hsl[0].saturation * influence; h0_l += m.hsl[0].luminance * influence;
+            h1_h += m.hsl[1].hue * influence; h1_s += m.hsl[1].saturation * influence; h1_l += m.hsl[1].luminance * influence;
+            h2_h += m.hsl[2].hue * influence; h2_s += m.hsl[2].saturation * influence; h2_l += m.hsl[2].luminance * influence;
+            h3_h += m.hsl[3].hue * influence; h3_s += m.hsl[3].saturation * influence; h3_l += m.hsl[3].luminance * influence;
+            h4_h += m.hsl[4].hue * influence; h4_s += m.hsl[4].saturation * influence; h4_l += m.hsl[4].luminance * influence;
+            h5_h += m.hsl[5].hue * influence; h5_s += m.hsl[5].saturation * influence; h5_l += m.hsl[5].luminance * influence;
+            h6_h += m.hsl[6].hue * influence; h6_s += m.hsl[6].saturation * influence; h6_l += m.hsl[6].luminance * influence;
+            h7_h += m.hsl[7].hue * influence; h7_s += m.hsl[7].saturation * influence; h7_l += m.hsl[7].luminance * influence;
+        }
+    }
+
+    let final_hsl = array<HslColor, 8>(
+        HslColor(h0_h, h0_s, h0_l, 0.0), HslColor(h1_h, h1_s, h1_l, 0.0),
+        HslColor(h2_h, h2_s, h2_l, 0.0), HslColor(h3_h, h3_s, h3_l, 0.0),
+        HslColor(h4_h, h4_s, h4_l, 0.0), HslColor(h5_h, h5_s, h5_l, 0.0),
+        HslColor(h6_h, h6_s, h6_l, 0.0), HslColor(h7_h, h7_s, h7_l, 0.0)
+    );
+
     composite_rgb_linear = apply_hsl_panel(composite_rgb_linear, final_hsl, absolute_coord_i);
     composite_rgb_linear = apply_point_color(composite_rgb_linear);
     if (adjustments.global.black_and_white == 1u) {
@@ -2057,7 +2076,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     if (adjustments.global.vignette_amount != 0.0) {
-        let full_dims_f = vec2<f32>(textureDimensions(input_texture));
+        let full_dims_f = full_dims;
         let coord_f = vec2<f32>(absolute_coord);
         let v_amount = adjustments.global.vignette_amount;
         let v_mid = adjustments.global.vignette_midpoint;
@@ -2237,4 +2256,24 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     final_rgb += dither(id.xy) * dither_amount;
 
     textureStore(output_texture, id.xy, vec4<f32>(clamp(final_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), original_alpha));
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    let out_dims = vec2<u32>(textureDimensions(output_texture));
+    if (id.x >= out_dims.x || id.y >= out_dims.y) { return; }
+
+    const REFERENCE_DIMENSION: f32 = 1080.0;
+    let full_dims = vec2<f32>(textureDimensions(input_texture));
+    let current_ref_dim = min(full_dims.x, full_dims.y);
+    let scale = max(0.1, current_ref_dim / REFERENCE_DIMENSION);
+
+    let absolute_coord = id.xy + vec2<u32>(adjustments.tile_offset_x, adjustments.tile_offset_y);
+    let absolute_coord_i = vec2<i32>(absolute_coord);
+
+    let stage3 = evaluate_stages_1_to_3(id, absolute_coord, absolute_coord_i, full_dims, scale);
+    if (adjustments.global.show_sharpness_mask == 1u) {
+        return;
+    }
+    evaluate_stage_4_display(stage3.rgb, stage3.a, id, absolute_coord, absolute_coord_i, full_dims, scale);
 }

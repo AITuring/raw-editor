@@ -14,11 +14,30 @@ use crate::image_processing::{AllAdjustments, GpuContext};
 
 #[test]
 fn bundled_wgsl_modules_parse_and_validate() {
+    let base_shader = include_str!("../shaders/shader.wgsl");
+    let stage3_caching = format!(
+        "{base_shader}\n{}",
+        include_str!("../shaders/stages/stage3_masks.wgsl")
+    );
+    let stage4_cached = format!(
+        "{base_shader}\n{}",
+        include_str!("../shaders/stages/stage4_display.wgsl")
+    );
     for (name, source) in [
         ("display", include_str!("../shaders/display.wgsl")),
         ("blur", include_str!("../shaders/blur.wgsl")),
         ("flare", include_str!("../shaders/flare.wgsl")),
-        ("image-processing", include_str!("../shaders/shader.wgsl")),
+        ("image-processing", base_shader),
+        (
+            "stage1-optical",
+            include_str!("../shaders/stages/stage1_optical.wgsl"),
+        ),
+        (
+            "stage2-tonal",
+            include_str!("../shaders/stages/stage2_tonal.wgsl"),
+        ),
+        ("stage3-caching-entry", stage3_caching.as_str()),
+        ("stage4-cached-entry", stage4_cached.as_str()),
     ] {
         let module = naga::front::wgsl::parse_str(source)
             .unwrap_or_else(|error| panic!("{name} WGSL failed to parse: {error}"));
@@ -737,4 +756,353 @@ fn gpu_srgb_and_raw_color_transfer_match_cpu_reference() {
             );
         }
     }
+}
+
+#[test]
+fn stage4_fast_path_matches_full_pipeline_and_cuts_gpu_time() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: None,
+        ..Default::default()
+    })) else {
+        return;
+    };
+    let limits = adapter.limits();
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("UX.7 Stage Cache Test Device"),
+        required_features: wgpu::Features::empty(),
+        required_limits: limits.clone(),
+        experimental_features: wgpu::ExperimentalFeatures::default(),
+        memory_hints: wgpu::MemoryHints::Performance,
+        trace: wgpu::Trace::Off,
+    }))
+    .expect("request local GPU device for stage cache parity");
+    let context = GpuContext {
+        device: Arc::new(device),
+        queue: Arc::new(queue),
+        limits,
+        display: Arc::new(Mutex::new(None)),
+    };
+
+    let width = 1280_u32;
+    let height = 853_u32;
+    let processor =
+        GpuProcessor::new(context.clone(), width, height, false).expect("create preview processor");
+    let cold_processor =
+        GpuProcessor::new(context.clone(), width, height, false).expect("create cold processor");
+
+    let make_input = |seed: f32, label: &str| {
+        let mut texels = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let fx = x as f32 / width as f32;
+                let fy = y as f32 / height as f32;
+                let r = (0.04 + 1.35 * fx + 0.15 * (fy * 19.0).sin() + seed).max(0.0);
+                let g = (0.05 + 1.10 * fy + 0.12 * (fx * 23.0).cos() + seed * 0.5).max(0.0);
+                let b = (0.06 + 0.95 * (1.0 - fx * 0.7) + 0.1 * ((fx + fy) * 17.0).sin()).max(0.0);
+                texels.extend([
+                    f16::from_f32(r),
+                    f16::from_f32(g),
+                    f16::from_f32(b),
+                    f16::ONE,
+                ]);
+            }
+        }
+        let texture = context.device.create_texture_with_data(
+            &context.queue,
+            &wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            TextureDataOrder::MipMajor,
+            bytemuck::cast_slice(&texels),
+        );
+        texture.create_view(&Default::default())
+    };
+
+    let view_a = make_input(0.0, "Stage Cache Input A");
+    let view_b = make_input(0.18, "Stage Cache Input B");
+
+    let mask_a = Arc::new(GrayImage::from_fn(width, height, |x, y| {
+        let dx = (x as f32 / width as f32) - 0.5;
+        let dy = (y as f32 / height as f32) - 0.5;
+        let w = (1.0 - (dx * dx + dy * dy).sqrt() * 2.2).clamp(0.0, 1.0);
+        Luma([(w * 255.0).round() as u8])
+    }));
+    let mask_b = Arc::new(GrayImage::from_fn(width, height, |x, _y| {
+        Luma([((x as f32 / width as f32) * 255.0).round() as u8])
+    }));
+    let masks_a = [Arc::clone(&mask_a)];
+    let masks_b = [Arc::clone(&mask_b)];
+
+    let mut base_adj = AllAdjustments::default();
+    base_adj.global.is_raw_image = 1;
+    base_adj.global.process_version = 26;
+    base_adj.global.temperature = 0.14;
+    base_adj.global.tint = -0.06;
+    base_adj.global.defringe_purple = 0.35;
+    base_adj.global.exposure = 0.45;
+    base_adj.global.contrast = 0.18;
+    base_adj.global.highlights = -0.45;
+    base_adj.global.shadows = 0.35;
+    base_adj.global.whites = 0.12;
+    base_adj.global.blacks = -0.08;
+    base_adj.global.clarity = 0.28;
+    base_adj.global.structure = 0.32;
+    base_adj.global.dehaze = 0.22;
+    base_adj.global.dehaze_airlight_r = 0.96;
+    base_adj.global.dehaze_airlight_g = 0.97;
+    base_adj.global.dehaze_airlight_b = 0.99;
+    base_adj.global.sharpness = 0.4;
+    base_adj.global.sharpening_radius = 1.2;
+    base_adj.global.luma_noise_reduction = 0.2;
+    base_adj.global.color_noise_reduction = 0.25;
+    base_adj.global.flare_amount = 0.15;
+    base_adj.mask_count = 1;
+    base_adj.mask_adjustments[0].exposure = 0.35;
+    base_adj.mask_adjustments[0].contrast = 0.12;
+    base_adj.mask_adjustments[0].saturation = 0.15;
+
+    // Frame 1: Full build (Stages 1..4)
+    let (_f1, ..) = processor
+        .run(
+            &view_a,
+            width,
+            height,
+            RenderRequest {
+                adjustments: base_adj,
+                mask_layers: MaskLayerProvider::CachedFull(&masks_a),
+                lut: None,
+                roi: None,
+            },
+            GpuRenderOutput::CpuImage,
+        )
+        .expect("frame 1 full build");
+    assert_eq!(processor.stage_cache.lock().unwrap().stage4_fast_hits, 0);
+    assert_eq!(processor.stage_cache.lock().unwrap().stage3_full_builds, 1);
+
+    // Frame 2: Modify Stage 4 parameters only (saturation, vibrance, vignette, grain, color grading)
+    let mut stage4_adj = base_adj;
+    stage4_adj.global.saturation = 0.24;
+    stage4_adj.global.vibrance = 0.18;
+    stage4_adj.global.vignette_amount = -0.28;
+    stage4_adj.global.vignette_midpoint = 0.5;
+    stage4_adj.global.vignette_feather = 0.5;
+    stage4_adj.global.grain_amount = 0.18;
+    stage4_adj.global.grain_size = 0.35;
+    stage4_adj.global.grain_roughness = 0.5;
+    stage4_adj.global.color_grading_shadows.hue = 215.0;
+    stage4_adj.global.color_grading_shadows.saturation = 0.16;
+    stage4_adj.global.color_grading_blending = 0.5;
+
+    let (cached_pixels, ..) = processor
+        .run(
+            &view_a,
+            width,
+            height,
+            RenderRequest {
+                adjustments: stage4_adj,
+                mask_layers: MaskLayerProvider::CachedFull(&masks_a),
+                lut: None,
+                roi: None,
+            },
+            GpuRenderOutput::CpuImage,
+        )
+        .expect("frame 2 stage4 fast path");
+    assert_eq!(processor.stage_cache.lock().unwrap().stage4_fast_hits, 1);
+    assert_eq!(processor.stage_cache.lock().unwrap().stage3_full_builds, 1);
+
+    // Compare against cold full-build preview AND unsplit StreamRows `main` pipeline
+    let (cold_pixels, ..) = cold_processor
+        .run(
+            &view_a,
+            width,
+            height,
+            RenderRequest {
+                adjustments: stage4_adj,
+                mask_layers: MaskLayerProvider::CachedFull(&masks_a),
+                lut: None,
+                roi: None,
+            },
+            GpuRenderOutput::CpuImage,
+        )
+        .expect("cold full build");
+    let cold_max_diff = cached_pixels
+        .iter()
+        .zip(cold_pixels.iter())
+        .map(|(&a, &b)| a.abs_diff(b))
+        .max()
+        .unwrap_or(0);
+    let cold_nonzero = cached_pixels
+        .iter()
+        .zip(cold_pixels.iter())
+        .filter(|&(a, b)| a != b)
+        .count();
+    println!(
+        "[UX.7 Parity] cached vs cold max_diff={cold_max_diff} LSB, differing samples={cold_nonzero}/{}",
+        cached_pixels.len()
+    );
+    assert!(
+        cold_max_diff <= 1,
+        "Stage 4 cached fast-path must match cold preview build within <= 1 LSB, got {cold_max_diff}"
+    );
+
+    let mut unsplit_streamed = Vec::with_capacity(cached_pixels.len());
+    cold_processor
+        .run(
+            &view_a,
+            width,
+            height,
+            RenderRequest {
+                adjustments: stage4_adj,
+                mask_layers: MaskLayerProvider::CachedFull(&masks_a),
+                lut: None,
+                roi: None,
+            },
+            GpuRenderOutput::StreamRows(&mut |row| {
+                unsplit_streamed.extend_from_slice(row);
+                Ok(())
+            }),
+        )
+        .expect("unsplit main_pipeline stream");
+    let max_diff = cached_pixels
+        .iter()
+        .zip(unsplit_streamed.iter())
+        .map(|(&a, &b)| a.abs_diff(b))
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max_diff <= 1,
+        "Stage 4 cached output must match unsplit main shader within <= 1 LSB, got {max_diff}"
+    );
+
+    // Changing mask bitmap Arc (e.g. moving a mask without changing sliders) must rebuild Stage 3
+    let (_mask_moved, ..) = processor
+        .run(
+            &view_a,
+            width,
+            height,
+            RenderRequest {
+                adjustments: stage4_adj,
+                mask_layers: MaskLayerProvider::CachedFull(&masks_b),
+                lut: None,
+                roi: None,
+            },
+            GpuRenderOutput::CpuImage,
+        )
+        .expect("mask moved rebuild");
+    assert_eq!(processor.stage_cache.lock().unwrap().stage3_full_builds, 2);
+
+    // Switching input TextureView with identical dimensions & adjustments must rebuild Stage 1..3
+    let (other_photo, ..) = processor
+        .run(
+            &view_b,
+            width,
+            height,
+            RenderRequest {
+                adjustments: stage4_adj,
+                mask_layers: MaskLayerProvider::CachedFull(&masks_b),
+                lut: None,
+                roi: None,
+            },
+            GpuRenderOutput::CpuImage,
+        )
+        .expect("input view switch rebuild");
+    assert_eq!(processor.stage_cache.lock().unwrap().stage3_full_builds, 3);
+    assert_ne!(other_photo, cached_pixels);
+
+    // Benchmark GPU compute time (NativeDisplay mode skips CPU readback to isolate GPU execution):
+    // 10 Stage-2 dirty dispatches vs 10 Stage-4 cached dispatches.
+    let bench_proc = GpuProcessor::new(context.clone(), width, height, true)
+        .expect("create display bench processor");
+    let _ = bench_proc
+        .run(
+            &view_a,
+            width,
+            height,
+            RenderRequest {
+                adjustments: stage4_adj,
+                mask_layers: MaskLayerProvider::CachedFull(&masks_a),
+                lut: None,
+                roi: None,
+            },
+            GpuRenderOutput::NativeDisplay,
+        )
+        .expect("warmup display bench");
+    let _ = context.device.poll(wgpu::PollType::Wait {
+        submission_index: None,
+        timeout: Some(std::time::Duration::from_secs(2)),
+    });
+
+    let t_stage2 = std::time::Instant::now();
+    for i in 0..12 {
+        let mut adj = stage4_adj;
+        adj.global.exposure = 0.2 + (i as f32) * 0.04;
+        bench_proc
+            .run(
+                &view_a,
+                width,
+                height,
+                RenderRequest {
+                    adjustments: adj,
+                    mask_layers: MaskLayerProvider::CachedFull(&masks_a),
+                    lut: None,
+                    roi: None,
+                },
+                GpuRenderOutput::NativeDisplay,
+            )
+            .expect("stage2 bench frame");
+        let _ = context.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(std::time::Duration::from_secs(2)),
+        });
+    }
+    let stage2_ms = t_stage2.elapsed().as_secs_f64() * 1000.0 / 12.0;
+
+    let t_stage4 = std::time::Instant::now();
+    for i in 0..12 {
+        let mut adj = stage4_adj;
+        adj.global.exposure = 0.2 + 11.0 * 0.04;
+        adj.global.saturation = -0.2 + (i as f32) * 0.05;
+        adj.global.grain_amount = 0.05 + (i as f32) * 0.02;
+        bench_proc
+            .run(
+                &view_a,
+                width,
+                height,
+                RenderRequest {
+                    adjustments: adj,
+                    mask_layers: MaskLayerProvider::CachedFull(&masks_a),
+                    lut: None,
+                    roi: None,
+                },
+                GpuRenderOutput::NativeDisplay,
+            )
+            .expect("stage4 bench frame");
+        let _ = context.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(std::time::Duration::from_secs(2)),
+        });
+    }
+    let stage4_ms = t_stage4.elapsed().as_secs_f64() * 1000.0 / 12.0;
+    let reduction = 1.0 - (stage4_ms / stage2_ms);
+    println!(
+        "[UX.7 GPU Benchmark 1280x853] Stage 2 full chain: {stage2_ms:.3} ms/frame, Stage 4 cached: {stage4_ms:.3} ms/frame (reduction {:.1}%)",
+        reduction * 100.0
+    );
+    assert!(
+        stage4_ms <= stage2_ms * 0.5,
+        "Expected Stage 4 GPU compute time ({stage4_ms:.3} ms) to drop >= 50% vs Stage 2 ({stage2_ms:.3} ms)"
+    );
 }

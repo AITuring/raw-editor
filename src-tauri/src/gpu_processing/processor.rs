@@ -55,6 +55,10 @@ pub struct GpuProcessor {
 
     pub(super) main_bgl: wgpu::BindGroupLayout,
     pub(super) main_pipeline: wgpu::ComputePipeline,
+    pub(super) stage3_write_bgl: Option<wgpu::BindGroupLayout>,
+    pub(super) stage3_caching_pipeline: Option<wgpu::ComputePipeline>,
+    pub(super) stage4_read_bgl: Option<wgpu::BindGroupLayout>,
+    pub(super) stage4_cached_pipeline: Option<wgpu::ComputePipeline>,
     pub(super) adjustments_buffer: wgpu::Buffer,
     pub(super) dummy_blur_view: wgpu::TextureView,
     pub(super) dummy_mask_view: wgpu::TextureView,

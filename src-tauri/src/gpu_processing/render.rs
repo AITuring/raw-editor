@@ -128,6 +128,11 @@ pub(super) fn lock_gpu_resources<'a>(
     };
 
     if needs_new_cache {
+        if let Some(processor_state) = processor_lock.as_ref()
+            && let Ok(mut stage_cache) = processor_state.processor.stage_cache.lock()
+        {
+            stage_cache.invalidate();
+        }
         drop(cache_lock.take());
         if output_to_display {
             let _ = device.poll(wgpu::PollType::Poll);
@@ -697,6 +702,9 @@ impl PreparedStream<'_> {
         // tile processor, but release this input before the next full RAW decode.
         // Drop it under the same lock so a newer preview cannot be evicted.
         if release_input {
+            if let Ok(mut stage_cache) = processor_state.processor.stage_cache.lock() {
+                stage_cache.invalidate();
+            }
             drop(cache_lock.take());
         }
         let (_, out_width, out_height, _, _) = rendered?;

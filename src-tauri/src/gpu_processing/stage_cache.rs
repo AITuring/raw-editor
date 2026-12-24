@@ -34,6 +34,7 @@ pub struct StagePlan {
 struct StageFingerprints {
     width: u32,
     height: u32,
+    roi: [u32; 4],
     stage1_optical: u64,
     stage2_tonal: u64,
     stage3_masks: u64,
@@ -43,6 +44,9 @@ struct StageFingerprints {
 #[derive(Debug, Default)]
 pub struct PipelineStageCache {
     last: Option<StageFingerprints>,
+    last_input_view: Option<wgpu::TextureView>,
+    pub stage4_fast_hits: u64,
+    pub stage3_full_builds: u64,
 }
 
 struct Fnv1a64(u64);
@@ -91,6 +95,10 @@ fn hash_stage1_optical(g: &GlobalAdjustments) -> u64 {
     h.write_f32(g.chromatic_aberration_blue_yellow);
     h.write_f32(g.defringe_purple);
     h.write_f32(g.defringe_green);
+    h.write_f32(g.defringe_purple_hue_lo);
+    h.write_f32(g.defringe_purple_hue_hi);
+    h.write_f32(g.defringe_green_hue_lo);
+    h.write_f32(g.defringe_green_hue_hi);
     h.write_f32(g.temperature);
     h.write_f32(g.tint);
     h.write_bytes(bytemuck::bytes_of(&g.color_calibration));
@@ -115,43 +123,61 @@ fn hash_stage2_tonal(g: &GlobalAdjustments) -> u64 {
     h.write_f32(g.centré);
     h.write_f32(g.sharpness);
     h.write_f32(g.sharpness_threshold);
+    h.write_f32(g.sharpening_radius);
+    h.write_f32(g.sharpening_detail);
+    h.write_u32(g.raw_details);
     h.write_u32(g.show_sharpness_mask);
     h.write_f32(g.luma_noise_reduction);
+    h.write_f32(g.luma_nr_detail);
+    h.write_f32(g.luma_nr_contrast);
     h.write_f32(g.color_noise_reduction);
+    h.write_f32(g.color_nr_detail);
+    h.write_f32(g.color_nr_smoothness);
     h.write_f32(g.glow_amount);
+    h.write_u32(g.glow_style);
     h.write_f32(g.halation_amount);
     h.write_f32(g.flare_amount);
     h.finish()
 }
 
-fn hash_stage3_masks(adj: &AllAdjustments, mask_count: u32) -> u64 {
+fn hash_stage3_masks(adj: &AllAdjustments, mask_count: u32, mask_bitmaps_hash: u64) -> u64 {
     let mut h = Fnv1a64::new();
+    h.write_u32(adj.mask_count);
     h.write_u32(mask_count);
-    let active = (mask_count as usize).min(adj.mask_adjustments.len());
+    h.write_bytes(&mask_bitmaps_hash.to_le_bytes());
+    let active = (adj.mask_count.max(mask_count) as usize).min(adj.mask_adjustments.len());
     for mask in &adj.mask_adjustments[..active] {
         h.write_bytes(bytemuck::bytes_of(mask));
     }
     h.finish()
 }
 
-fn hash_stage4_display(g: &GlobalAdjustments) -> u64 {
+fn hash_stage4_display(g: &GlobalAdjustments, lut_identity: u64) -> u64 {
     let mut h = Fnv1a64::new();
     h.write_f32(g.hue);
     h.write_f32(g.saturation);
     h.write_f32(g.vibrance);
+    h.write_u32(g.black_and_white);
     h.write_u32(g.tonemapper_mode);
     h.write_u32(g.process_version);
+    h.write_bytes(bytemuck::bytes_of(&g.agx_pipe_to_rendering_matrix));
+    h.write_bytes(bytemuck::bytes_of(&g.agx_rendering_to_pipe_matrix));
+    h.write_u32(g.camera_profile_mode);
+    h.write_f32(g.camera_profile_amount);
     h.write_u32(g.hdr_mode);
     h.write_u32(g.hdr_sdr_preview);
     h.write_u32(g.hdr_visualize_ranges);
     h.write_f32(g.hdr_sdr_rendition_gain);
     h.write_u32(g.show_clipping);
     h.write_u32(g.has_lut);
+    h.write_bytes(&lut_identity.to_le_bytes());
     h.write_f32(g.lut_intensity);
     h.write_f32(g.vignette_amount);
     h.write_f32(g.vignette_midpoint);
     h.write_f32(g.vignette_roundness);
     h.write_f32(g.vignette_feather);
+    h.write_u32(g.vignette_style);
+    h.write_f32(g.vignette_highlights);
     h.write_f32(g.grain_amount);
     h.write_f32(g.grain_size);
     h.write_f32(g.grain_roughness);
@@ -178,11 +204,12 @@ fn hash_stage4_display(g: &GlobalAdjustments) -> u64 {
 
 impl PipelineStageCache {
     pub fn new() -> Self {
-        Self { last: None }
+        Self::default()
     }
 
     pub fn invalidate(&mut self) {
         self.last = None;
+        self.last_input_view = None;
     }
 
     pub fn plan_and_update(
@@ -192,13 +219,49 @@ impl PipelineStageCache {
         mask_count: u32,
         adjustments: &AllAdjustments,
     ) -> StagePlan {
+        self.plan_and_update_with_resources(
+            None,
+            width,
+            height,
+            [0, 0, width, height],
+            mask_count,
+            0,
+            0,
+            adjustments,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn plan_and_update_with_resources(
+        &mut self,
+        input_view: Option<&wgpu::TextureView>,
+        width: u32,
+        height: u32,
+        roi: [u32; 4],
+        mask_count: u32,
+        mask_bitmaps_hash: u64,
+        lut_identity: u64,
+        adjustments: &AllAdjustments,
+    ) -> StagePlan {
+        if let Some(view) = input_view {
+            let input_changed = self
+                .last_input_view
+                .as_ref()
+                .is_none_or(|prev| prev != view);
+            if input_changed {
+                self.last = None;
+                self.last_input_view = Some(view.clone());
+            }
+        }
+
         let next = StageFingerprints {
             width,
             height,
+            roi,
             stage1_optical: hash_stage1_optical(&adjustments.global),
             stage2_tonal: hash_stage2_tonal(&adjustments.global),
-            stage3_masks: hash_stage3_masks(adjustments, mask_count),
-            stage4_display: hash_stage4_display(&adjustments.global),
+            stage3_masks: hash_stage3_masks(adjustments, mask_count, mask_bitmaps_hash),
+            stage4_display: hash_stage4_display(&adjustments.global, lut_identity),
         };
 
         let plan = match self.last {
@@ -207,11 +270,17 @@ impl PipelineStageCache {
                 reuse_up_to: None,
                 needs_blur_and_flare: true,
             },
-            Some(prev) if prev.width != next.width || prev.height != next.height => StagePlan {
-                first_dirty: Some(PipelineStage::InputOptical),
-                reuse_up_to: None,
-                needs_blur_and_flare: true,
-            },
+            Some(prev)
+                if prev.width != next.width
+                    || prev.height != next.height
+                    || prev.roi != next.roi =>
+            {
+                StagePlan {
+                    first_dirty: Some(PipelineStage::InputOptical),
+                    reuse_up_to: None,
+                    needs_blur_and_flare: true,
+                }
+            }
             Some(prev) if prev.stage1_optical != next.stage1_optical => StagePlan {
                 first_dirty: Some(PipelineStage::InputOptical),
                 reuse_up_to: None,

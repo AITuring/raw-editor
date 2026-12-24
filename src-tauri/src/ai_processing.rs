@@ -48,12 +48,9 @@ const DEPTH_FILENAME: &str = "depth_anything_v2_vits.onnx";
 const DEPTH_INPUT_SIZE: u32 = 518;
 const DEPTH_SHA256: &str = "d2b11a11c1d4a12b47608fa65a17ee9a4c605b55ee1730c8e3b526304f2562be";
 
-pub struct AiModels {
+pub struct SamModels {
     pub sam_encoder: Mutex<Session>,
     pub sam_decoder: Mutex<Session>,
-    pub u2netp: Mutex<Session>,
-    pub sky_seg: Mutex<Session>,
-    pub depth_anything: Mutex<Session>,
 }
 
 pub struct ClipModels {
@@ -75,8 +72,12 @@ pub struct CachedDepthMap {
     pub original_size: (u32, u32),
 }
 
+#[derive(Default)]
 pub struct AiState {
-    pub models: Option<Arc<AiModels>>,
+    pub sam_models: Option<Arc<SamModels>>,
+    pub u2netp_model: Option<Arc<Mutex<Session>>>,
+    pub sky_seg_model: Option<Arc<Mutex<Session>>>,
+    pub depth_model: Option<Arc<Mutex<Session>>>,
     pub denoise_model: Option<Arc<Mutex<Session>>>,
     pub clip_models: Option<Arc<ClipModels>>,
     pub lama_model: Option<Arc<Mutex<Session>>>,
@@ -93,8 +94,9 @@ use model_files::{
 mod model_sessions;
 
 pub use model_sessions::{
-    get_or_init_ai_models, get_or_init_clip_models, get_or_init_denoise_model,
-    get_or_init_lama_model,
+    get_or_init_clip_models, get_or_init_denoise_model, get_or_init_depth_model,
+    get_or_init_lama_model, get_or_init_sam_models, get_or_init_sky_seg_model,
+    get_or_init_u2netp_model,
 };
 
 mod denoise;
