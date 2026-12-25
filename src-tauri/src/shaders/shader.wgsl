@@ -454,7 +454,8 @@ fn apply_tonal_adjustments(
     con: f32,
     sh: f32,
     wh: f32,
-    bl: f32
+    bl: f32,
+    tonal_scale: f32
 ) -> vec3<f32> {
     var rgb = color;
 
@@ -479,23 +480,19 @@ fn apply_tonal_adjustments(
     let safe_blurred_luma = max(blurred_luma, 0.0001);
 
     if (sh != 0.0 || bl != 0.0) {
-        let t_pixel = pow(safe_pixel_luma, 0.4545);
-        let t_blurred = pow(safe_blurred_luma, 0.4545);
+        let scaled_pixel_luma = safe_pixel_luma * tonal_scale;
+        let scaled_blurred_luma = safe_blurred_luma * tonal_scale;
+        let t_pixel = pow(scaled_pixel_luma, 0.4545);
+        let t_blurred = pow(scaled_blurred_luma, 0.4545);
 
-        let shadow_lift = sh * 2.6 * t_pixel * pow(max(1.0 - t_pixel, 0.0), 2.5);
-        let black_lift = bl * 1.8 * t_pixel * pow(max(1.0 - t_pixel, 0.0), 6.0);
+        let shadow_lift = sh * 1.55 * t_pixel * pow(max(1.0 - t_pixel, 0.0), 3.5);
+        let black_lift = bl * 1.45 * t_pixel * pow(max(1.0 - t_pixel, 0.0), 6.0);
         let lift_amount = max(shadow_lift + black_lift, 0.0);
 
-        let t_pixel_curved = max(t_pixel + shadow_lift + black_lift, 0.0);
-
-        let shadow_pivot = 0.2;
-        let stretch_factor = 1.0 + (lift_amount * 1.3);
-        let contrasted_t = shadow_pivot + (t_pixel_curved - shadow_pivot) * stretch_factor;
-
-        let final_t = max(mix(t_pixel_curved, contrasted_t, 0.85), 0.0);
+        let final_t = max(t_pixel + shadow_lift + black_lift, 0.0);
         let curved_luma = pow(final_t, 2.2);
 
-        let luma_ratio = curved_luma / safe_pixel_luma;
+        let luma_ratio = curved_luma / scaled_pixel_luma;
         rgb *= luma_ratio;
 
         let detail = t_pixel / max(t_blurred, 0.0001);
@@ -539,7 +536,8 @@ fn apply_highlights_adjustment(
     color_in: vec3<f32>,
     blurred_color_input_space: vec3<f32>,
     is_raw: u32,
-    highlights_adj: f32
+    highlights_adj: f32,
+    tonal_scale: f32
 ) -> vec3<f32> {
     if (highlights_adj == 0.0) { return color_in; }
 
@@ -555,9 +553,11 @@ fn apply_highlights_adjustment(
     let base_luma = max(get_luma(max(blurred_linear, vec3<f32>(0.0))), 0.0001);
 
     // Blend pixel and edge-preserving bilateral illumination base for smooth highlight gating.
-    let guided_luma = mix(safe_pixel_luma, base_luma, 0.65);
-    let mask_input = tanh(guided_luma * 1.5);
-    let highlight_mask = smoothstep(0.28, 0.92, mask_input);
+    // Gate in display-referred perceptual luma above middle grey (0.18 linear ≈ 0.46 perceptual)
+    // so highlights recover bright sky/stone cleanly without fighting shadow lift in the lower midtones.
+    let guided_luma = mix(safe_pixel_luma, base_luma, 0.65) * tonal_scale;
+    let guided_perceptual = pow(max(guided_luma, 0.0), 0.4545);
+    let highlight_mask = smoothstep(0.48, 0.82, guided_perceptual);
 
     if (highlight_mask < 0.001) {
         return color_in;
@@ -568,22 +568,14 @@ fn apply_highlights_adjustment(
     var final_adjusted_color: vec3<f32>;
 
     if (highlights_adj < 0.0) {
-        var new_base_luma: f32;
-        if (base_luma <= 1.0) {
-            let gamma = 1.0 - highlights_adj * 1.65;
-            new_base_luma = pow(base_luma, gamma);
-        } else {
-            let luma_excess = base_luma - 1.0;
-            let compression_strength = -highlights_adj * 5.5;
-            let compressed_excess = luma_excess / (1.0 + luma_excess * compression_strength);
-            new_base_luma = 1.0 + compressed_excess;
-        }
-
-        // Preserve local micro-contrast in recovered highlights (clouds, skin, paper)
-        // while letting extreme speculars > 2.0 roll off cleanly.
-        let specular_fade = 1.0 - smoothstep(1.5, 4.0, safe_pixel_luma);
-        let detail_exp = 1.0 + clamp(-highlights_adj, 0.0, 1.0) * 0.22 * specular_fade;
-        let new_luma = new_base_luma * pow(detail_ratio, detail_exp);
+        let s = max(-highlights_adj, 0.0);
+        // Smooth monotonic highlight attenuation across both [0, 1] and > 1.0 (no pinch point at 1.0).
+        // Evaluated from the edge-preserving bilateral illumination base so local cloud/paper
+        // detail ratios are preserved without halos and negative highlights never brighten pixels.
+        let atten = 1.0 / (
+            1.0 + s * (1.25 * pow(max(guided_luma, 0.0), 0.75) + 0.55 * max(guided_luma - 1.0, 0.0))
+        );
+        let new_luma = min(safe_pixel_luma, safe_pixel_luma * atten);
         let tonally_adjusted_color = color_in * (new_luma / safe_pixel_luma);
         let desaturation_amount = smoothstep(1.5, 10.0, safe_pixel_luma) * 0.65;
         let white_point = vec3<f32>(new_luma);
@@ -1655,7 +1647,7 @@ fn apply_glow_bloom(
 
     blurred_linear = apply_linear_exposure(blurred_linear, exp);
     blurred_linear = apply_filmic_exposure(blurred_linear, bright);
-    blurred_linear = apply_tonal_adjustments(blurred_linear, blurred_color_input_space, is_raw, 0.0, 0.0, wh, 0.0);
+    blurred_linear = apply_tonal_adjustments(blurred_linear, blurred_color_input_space, is_raw, 0.0, 0.0, wh, 0.0, 1.0);
 
     let linear_luma = get_luma(max(blurred_linear, vec3<f32>(0.0)));
 
@@ -1723,7 +1715,7 @@ fn apply_halation(
 
     blurred_linear = apply_linear_exposure(blurred_linear, exp);
     blurred_linear = apply_filmic_exposure(blurred_linear, bright);
-    blurred_linear = apply_tonal_adjustments(blurred_linear, blurred_color_input_space, is_raw, 0.0, 0.0, wh, 0.0);
+    blurred_linear = apply_tonal_adjustments(blurred_linear, blurred_color_input_space, is_raw, 0.0, 0.0, wh, 0.0, 1.0);
 
     let linear_luma = get_luma(max(blurred_linear, vec3<f32>(0.0)));
 
@@ -1940,8 +1932,18 @@ fn evaluate_stages_1_to_3(
     composite_rgb_linear = apply_white_balance(composite_rgb_linear, t_temperature, t_tint);
     composite_rgb_linear = apply_centre_tonal_and_color(composite_rgb_linear, adjustments.global.centre, absolute_coord_i);
     composite_rgb_linear = apply_filmic_exposure(composite_rgb_linear, t_brightness);
-    composite_rgb_linear = apply_tonal_adjustments(composite_rgb_linear, tonal_blurred, is_raw, t_contrast, t_shadows, t_whites, t_blacks);
-    composite_rgb_linear = apply_highlights_adjustment(composite_rgb_linear, tonal_blurred, is_raw, t_highlights);
+    let tonal_scale = select(
+        1.0,
+        2.0,
+        is_raw == 1u && adjustments.global.tonemapper_mode == 0u
+            && adjustments.global.hdr_mode == 0u && adjustments.global.process_version >= 4u
+    );
+    let tonal_blurred_linear = apply_linear_exposure(
+        select(srgb_to_linear(tonal_blurred), tonal_blurred, is_raw == 1u),
+        t_exposure
+    );
+    composite_rgb_linear = apply_tonal_adjustments(composite_rgb_linear, tonal_blurred_linear, 1u, t_contrast, t_shadows, t_whites, t_blacks, tonal_scale);
+    composite_rgb_linear = apply_highlights_adjustment(composite_rgb_linear, tonal_blurred_linear, 1u, t_highlights, tonal_scale);
     composite_rgb_linear = apply_color_calibration(composite_rgb_linear, adjustments.global.color_calibration);
 
     return vec4<f32>(composite_rgb_linear, original_alpha);
@@ -2238,7 +2240,7 @@ fn evaluate_stage_4_display(
     if (clipping_warnings != 0u) {
         let HIGHLIGHT_WARNING_COLOR = vec3<f32>(1.0, 0.0, 0.0);
         let SHADOW_WARNING_COLOR = vec3<f32>(0.0, 0.0, 1.0);
-        let HIGHLIGHT_CLIP_THRESHOLD = 0.998;
+        let HIGHLIGHT_CLIP_THRESHOLD = 0.994;
         let SHADOW_CLIP_THRESHOLD = 0.002;
         if ((clipping_warnings & 2u) != 0u && any(final_rgb > vec3<f32>(HIGHLIGHT_CLIP_THRESHOLD))) {
             final_rgb = HIGHLIGHT_WARNING_COLOR;

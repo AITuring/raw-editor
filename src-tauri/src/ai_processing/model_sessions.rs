@@ -79,6 +79,7 @@ pub async fn get_or_init_sam_models(
     Ok(sam)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn get_or_init_single_session(
     app_handle: &tauri::AppHandle,
     ai_state_mutex: &Mutex<Option<AiState>>,

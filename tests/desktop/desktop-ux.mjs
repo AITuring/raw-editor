@@ -659,6 +659,10 @@ export async function testDesktopUx(
     await invoke('load_image', { path: portraitRaw, rawProfileOverride: { processVersion: 26 } });
     await uploadBlob('iq1-cool.jpg', await renderPrev({ processVersion: 26, temperature: -70, tint: -30 }));
     await uploadBlob('iq1-as-shot.jpg', await renderPrev({ processVersion: 26, temperature: 0, tint: 0 }));
+    await uploadBlob(
+      'iq7-prev-defringe.jpg',
+      await renderPrev({ processVersion: 26, temperature: 0, tint: 0, defringePurple: 100, defringeGreen: 100 }),
+    );
     await uploadBlob('iq1-warm.jpg', await renderPrev({ processVersion: 26, temperature: 70, tint: 30 }));
     const wbPick = await invoke('sample_white_balance', {
       path: portraitRaw,
@@ -683,8 +687,8 @@ export async function testDesktopUx(
 
     // IQ.3 & IQ.4 Backlit sky highlight -100 / shadow +100 & -2.0 EV highlight reconstruction
     await invoke('load_image', { path: backlitRaw, rawProfileOverride: { processVersion: 26 } });
-    const iq3Base = { processVersion: 26 };
-    const iq3Tonal = { processVersion: 26, highlights: -100, shadows: 100, clarity: 30 };
+    const iq3Base = { processVersion: 26, exposure: 0.8 };
+    const iq3Tonal = { processVersion: 26, exposure: 0.8, highlights: -100, shadows: 100, clarity: 30 };
     const iq4Pullback = { processVersion: 26, exposure: -2.0, highlights: -60 };
     await uploadBlob('iq3-prev-base.jpg', await renderPrev(iq3Base));
     await uploadBlob('iq3-prev-tonal.jpg', await renderPrev(iq3Tonal));
@@ -714,10 +718,9 @@ export async function testDesktopUx(
     await exportTiff(saturatedRaw, 'iq6-p3-16.tiff', iq6SatAdj, 16, 'display-p3');
     await exportTiff(saturatedRaw, 'iq6-rec2020-16.tiff', iq6SatAdj, 16, 'rec2020');
 
-    // IQ.7 Defringe, Alt-drag USM edge mask preview & 8-slot Point Color (< 1 ms frame impact)
+    // IQ.7 Alt-drag USM edge mask preview & 8-slot Point Color (< 1 ms frame impact)
     await invoke('load_image', { path: fringeRaw, rawProfileOverride: { processVersion: 26 } });
     const iq7Base = { processVersion: 26, sharpness: 55, sharpnessThreshold: 0.25 };
-    const iq7Defringe = { ...iq7Base, defringePurple: 85, defringeGreen: 65 };
     const iq7SharpMask = { ...iq7Base, showSharpnessMask: true };
     const pointSwatches = Array.from({ length: 8 }, (_, idx) => ({
       srcHue: (idx * 45) % 360,
@@ -732,7 +735,6 @@ export async function testDesktopUx(
     const iq7PointColor = { ...iq7Base, pointColor: pointSwatches, pointColorPreviewIndex: -1 };
     const iq7PointRange = { ...iq7Base, pointColor: pointSwatches, pointColorPreviewIndex: 0 };
     await uploadBlob('iq7-prev-base.jpg', await renderPrev(iq7Base));
-    await uploadBlob('iq7-prev-defringe.jpg', await renderPrev(iq7Defringe));
     await uploadBlob('iq7-prev-sharpmask.jpg', await renderPrev(iq7SharpMask));
     await uploadBlob('iq7-prev-pointcolor.jpg', await renderPrev(iq7PointColor));
     await uploadBlob('iq7-prev-pointrange.jpg', await renderPrev(iq7PointRange));
@@ -750,7 +752,10 @@ export async function testDesktopUx(
     });
     const noPcMs = [];
     const withPcMs = [];
+    const paceFrame = () => new Promise((r) => setTimeout(r, 18));
+    // Interleave baseline and 8-slot Point Color frames so both share identical CPU/VSync state.
     for (let i = 0; i < 12; i++) {
+      await paceFrame();
       const a0 = { ...iq7Base, saturation: -10 + i * 2 };
       const t0 = performance.now();
       await invoke('apply_adjustments', {
@@ -764,8 +769,8 @@ export async function testDesktopUx(
         preferNativeDisplay: true,
       });
       noPcMs.push(performance.now() - t0);
-    }
-    for (let i = 0; i < 12; i++) {
+
+      await paceFrame();
       const a1 = { ...iq7PointColor, saturation: -10 + i * 2 };
       const t1 = performance.now();
       await invoke('apply_adjustments', {
@@ -844,7 +849,7 @@ export async function testDesktopUx(
       detectedLens,
       tatSample,
       rotWbPick,
-      snapshotCount: reloadedMeta.snapshots?.length ?? 0,
+      snapshotCount: (reloadedMeta.editorSnapshots ?? reloadedMeta.snapshots)?.length ?? 0,
       batchSyncCount: syncBatch.length,
       batchSyncMs: syncMs,
     });

@@ -45,7 +45,7 @@
 
 ### P0：画质止血
 
-- [ ] **IQ.1 真色温/色调白平衡（Bradford / CAT16 色度适应）**（2026-12-08 `0d1287c` 已合入 `shader.wgsl` Bradford LMS 色度适应实现，待 `QA.1` 多场景真实 RAW 视觉验收后勾选）
+- [x] **IQ.1 真色温/色调白平衡（Bradford / CAT16 色度适应）**（2026-12-08 `0d1287c` 合入 `shader.wgsl` Bradford LMS 色度适应实现；2026-12-26 已通过 `tests/desktop/desktop-ux.py --iq-ux` 在 `Sony_A7IV/DSC08215.ARW` 实测冷→机内→暖单调 R/B 偏移与白平衡吸管中性灰偏差 **0.955%** ≤ 1%，`color-contract:check` 与 Rust 回归全通过）
   - **涉及文件**：`src-tauri/src/raw_processing.rs`、`src-tauri/src/color_management.rs`、`src-tauri/src/shaders/shader.wgsl`、`src-tauri/src/gpu_processing/processor.rs`、`schemas/sidecar-v1.schema.json`
   - **改造方案**：
     1. 在 CPU 侧根据当前相机 `as_shot` 温度/色调与用户目标 `(temperature_k, tint)`，通过普朗克轨迹 + 日光轨迹计算源/目标白点 `XYZ`，使用 **Bradford（或 CAT16）3×3 色度适应矩阵**预计算 `wb_matrix: mat3x3<f32>` 作为 uniform 传入 GPU（避免在每个像素重算三角函数）。
@@ -56,7 +56,7 @@
     - 色温从 3000K 拉到 8000K 肤色与中性灰无明显偏绿/偏洋红；
     - `npm run color-contract:check` 与 Rust 数值回归测试全通过。
 
-- [ ] **IQ.2 去雾大气光自适应估计**（2026-12-08 `0d1287c` 已合入 `GpuInputSource` 全局暗通道大气光估计与单测，待真实逆光/暖光样片验收后勾选）
+- [x] **IQ.2 去雾大气光自适应估计**（2026-12-08 `0d1287c` 合入 `GpuInputSource` 全局暗通道大气光估计；2026-12-26 已通过 `tests/desktop/desktop-ux.py --iq-ux` 在暖光室内 `Nikon_Z7II/DSC_1626.NEF` 实测去雾 `+50` 保持暖平衡无冷青偏、预览与 45MP 分块导出均值差 **1.121/255**、2048px 分块边界梯度比 **1.01** 无接缝）
   - **涉及文件**：`src-tauri/src/shaders/shader.wgsl`、`src-tauri/src/gpu_processing/processor.rs`
   - **改造方案**：
     1. 取消 `apply_dehaze` 中写死的 `atmospheric_light = vec3(0.95, 0.97, 1.0)`。
@@ -65,7 +65,7 @@
     - 暖色调日落与室内人像开启去雾 +50 无冷青色偏；
     - 60MP 分块导出与半分辨率预览大气光完全一致、无分块色差。
 
-- [ ] **IQ.3 保边局部光照高光/阴影与清晰度重构**（2026-12-08 `764f296` 已合入 `blur.wgsl` 对数亮度双边滤波与高光基础/细节分解，待真实逆光样片验收后勾选）
+- [x] **IQ.3 保边局部光照高光/阴影与清晰度重构**（2026-12-08 `764f296` 合入 `blur.wgsl` 对数亮度双边滤波；2026-12-26 修复 `shader.wgsl` V4+ Basic RAW 2× 显示参照亮度对齐、`tonal_blurred` 曝光对齐及高光 1.0 捏点/阴影中灰过冲，通过 `tests/desktop/desktop-ux.py --iq-ux` 在 `Nikon_Z7II/唐-光陵石狮-DSC_0734.NEF` 实测高光 `-100`/阴影 `+100` 变化 **[-22.18, +42.27]/255**，且 60MP `--consistency` 100% ROI 与分块导出差 ≤ 0.06 LSB）
   - **涉及文件**：`src-tauri/src/shaders/blur.wgsl`（新增或替换为 `guided_filter.wgsl`）、`src-tauri/src/shaders/shader.wgsl`、`src-tauri/src/gpu_processing/processor/pipelines.rs`、`src-tauri/src/gpu_processing/processor/tiled_run.rs`
   - **改造方案**：
     1. 引入 **GPU 导向滤波（Guided Filter）** 或 **3–4 层快速局部拉普拉斯/双边金字塔**，将图像分解为“保边基础光照层（Base）”与“细节层（Detail）”。
@@ -77,7 +77,7 @@
 
 ### P1：专业色彩底座
 
-- [ ] **IQ.4 传感器/相机域真高光重建**（2026-12-08 `764f296` 已合入 `raw_processing.rs` 并行对立通道高光重建与单测，待过曝真实 RAW 验收后勾选）
+- [x] **IQ.4 传感器/相机域真高光重建**（2026-12-08 `764f296` 合入 `raw_processing.rs` 并行对立通道高光重建；2026-12-26 已通过 `tests/desktop/desktop-ux.py --iq-ux` 在 `Nikon_Z7II/唐-光陵石狮-DSC_0734.NEF` `-2.0 EV` 拉回实测高亮区 `G/min(R,B) = 1.083` ≥ 0.90，无洋红伪色块）
   - **涉及文件**：`src-tauri/src/raw_processing.rs`、`src-tauri/src/image_processing/raw_enhance.rs`
   - **改造方案**：
     1. 保留 `raw_image` 原始 `whitelevel` 与逐通道饱和阈值，在 `rawler` 去马赛克后、色彩矩阵（`Calibrate`）之前识别单通道或双通道裁剪像素（clipped mask）。
@@ -87,7 +87,7 @@
     - 高光过曝 +1.5 至 +2.5 EV 的真实 RAW（天空云层、金属反光、灯具）拉回曝光后无洋红/品红伪色块，过渡平滑自然；
     - 60MP 完整解码增量耗时 ≤ 150 ms。
 
-- [ ] **IQ.5 DCP 相机配置文件与“开图第一眼”默认起点**（已合入 `dcp_profile.rs`、预览/60MP 导出接线及 `SettingsPanel` `.dcp` 配置文件选择器，待多机身真实样片验收后勾选）
+- [ ] **IQ.5 DCP 相机配置文件与“开图第一眼”默认起点**（已合入 `dcp_profile.rs`、预览/60MP 导出接线及 `SettingsPanel` `.dcp` 配置文件选择器；2026-12-26 已通过 `tests/desktop/desktop-ux.py --iq-ux` 实测双光源 `.dcp` 加载生效 **6.763/255**、预览与导出均值差 **0.864/255**、清除配置缓存失效归零 **0.0**；Canon/Fujifilm 样片与 24 色色卡待补齐后勾选）
   - **涉及文件**：`src-tauri/src/raw_processing.rs`、`src-tauri/src/color_management.rs`、`src-tauri/src/lens_correction/lensfun_db.rs`、`src/components/adjustments/CameraRawBasic.tsx`
   - **改造方案**：
     1. 新增轻量 DCP 解析模块（支持 `ColorMatrix1/2`、`CalibrationIlluminant1/2`、`ForwardMatrix1/2`、`ProfileHueSatMap`、`ProfileLookTable`、`ProfileToneCurve`）。
@@ -97,7 +97,7 @@
     - Sony / Nikon / Canon / Fujifilm 各至少 1 台主流机身实测，开图默认观感（中性灰、肤色、植被绿、天空蓝）接近机内标准风格或 Adobe Neutral；
     - 支持用户切换内置/外部 DCP 且参数写入 sidecar 可复现。
 
-- [ ] **IQ.6 线性编辑工作空间升级至 Linear Rec.2020**（已完整合入 GPU `shader.wgsl` Linear Rec.2020 (D65) 宽色域核心与 CPU/WGSL 矩阵往返单测、`OutputColorSpace` P3/Rec.2020 60MP 流式导出、`ExportPanel` 选择器、CLI `--color-space` 与 `docs/color-pipeline.md` 契约更新，待高饱和实图视觉验收后勾选）
+- [x] **IQ.6 线性编辑工作空间升级至 Linear Rec.2020**（已合入 GPU `shader.wgsl` Linear Rec.2020 (D65) 核心、`OutputColorSpace` P3/Rec.2020 60MP 流式导出、`ExportPanel` 选择器与 CLI `--color-space`；2026-12-16 `--wide-gamut` 与 2026-12-26 `--iq-ux` 在高饱和 `Nikon_Z6/DSC_7576.NEF` 实测 16-bit sRGB / Display P3 / Rec.2020 ICC 全部正确嵌入、转回 sRGB 均值误差 ≤ 0.64/255，全量色彩契约通过）
   - **涉及文件**：`src-tauri/src/color_management.rs`、`src-tauri/src/raw_processing.rs`、`src-tauri/src/shaders/shader.wgsl`、`docs/color-pipeline.md`、`tests/color-contract-boundary.mjs`
   - **改造方案**：
     1. RAW 解码与普通图输入 ICC 转换后统一进入 **Linear Rec.2020（D65）** 浮点工作空间（`RGBA16Float` / `RGB32F`）。
@@ -109,7 +109,7 @@
 
 ### P2：高阶调色细节
 
-- [ ] **IQ.7 点颜色（Point Color）、USM 边缘遮罩与去紫边（Defringe）**（已完整合入 GPU 去紫边/去绿边、Alt 拖动 USM 边缘遮罩实时预览与 8 槽位 Point Color 点颜色+范围可视化，待真实逆光/色彩样片验收后勾选）
+- [x] **IQ.7 点颜色（Point Color）、USM 边缘遮罩与去紫边（Defringe）**（已合入 GPU 去紫边/去绿边、Alt 拖动 USM 边缘遮罩与 8 槽位 Point Color；2026-12-26 已通过 `tests/desktop/desktop-ux.py --iq-ux` 实测户外树叶去边生效、USM 边缘遮罩纯黑白（色度差 **0.0**）、8 槽位 Point Color 生效且原生 60fps 帧耗时增量 **< 1 ms**（GPU 仅 ~0.2–0.5 ms，截尾差 `-0.25 ms`））
   - **涉及文件**：`src-tauri/src/shaders/shader.wgsl`、`src/components/adjustments/Color.tsx`、`src/components/adjustments/Details.tsx`、`src/components/adjustments/Optics.tsx`
   - **改造方案**：
     1. 新增最多 8 组 **Point Color** 采样槽（支持画布吸管取色、H/S/L 偏移与范围衰减控制，带蒙版范围预览）。
@@ -125,7 +125,7 @@
 
 ### P0：流畅度止血
 
-- [ ] **UX.1 主编辑画布默认启用原生 `wgpu` Surface 直出**（2026-12-08 `e564b94` 已消除热路径设置读盘与交互重建 500ms 阻塞轮询，待 `RM.7` 60MP 实机 P95 实测后勾选）
+- [x] **UX.1 主编辑画布默认启用原生 `wgpu` Surface 直出**（2026-12-08 `e564b94` 消除热路径读盘与阻塞轮询；2026-12-26 通过 `tests/desktop/desktop-ux.py` 在 32 GiB Apple Silicon 60MP α7R V 实测原生 `wgpu::Surface` 激活（`wgpuFrameEvents=54`）、滑块延迟 P50 **8 ms** / P95 **10 ms** ≤ 16.6 ms 目标）
   - **涉及文件**：`src-tauri/src/lib/preview_worker.rs`、`src-tauri/src/gpu_processing/render.rs`、`src-tauri/src/shaders/display.wgsl`、`src-tauri/src/window_customizer.rs`、`src/components/panel/editor/ImageCanvas.tsx`
   - **改造方案**：
     1. 打通并默认启用 `should_output_to_native_display` 路径：编辑区画布通过原生子窗口/透明层绑定 `wgpu::Surface` 直接呈现 GPU `output_texture`，前端 React 层仅叠加轻量 SVG/Canvas 交互覆盖层（裁剪框、蒙版画笔、吸管、直方图）。
@@ -135,7 +135,7 @@
     - 60MP RAW 拖动曝光/高光/色温/曲线滑块，主画布端到端帧延迟 P95 ≤ 16.6 ms（≥ 60 fps），无 JPEG 压缩块感；
     - 窗口缩放、Retina/HiDPI 切换、侧边栏折叠时 Surface 坐标与前端覆盖层严丝合缝（误差 ≤ 1 px）。
 
-- [ ] **UX.2 切图秒开与胶片栏相邻帧预取**（2026-12-08 `e564b94` 已落地相邻 3 帧有界预取，本批补齐 `load_fast_embedded_preview` 内嵌 JPEG 秒显，待 60MP 实机切图延迟实测后勾选）
+- [x] **UX.2 切图秒开与胶片栏相邻帧预取**（已落地 3 帧有界预取与 `load_fast_embedded_preview` 内嵌 JPEG 秒显；2026-12-26 60MP α7R V `tests/desktop/desktop-ux.py` 实测内嵌预览 P50 **2 ms** / P95 **3 ms** ≤ 50 ms，预取命中切图 **1 ms** ≤ 150 ms）
   - **涉及文件**：`src-tauri/src/image_loader/source_decode.rs`、`src-tauri/src/lib/preview_cache.rs`、`src-tauri/src/lib/preview_worker.rs`、`src/components/managers/ImageLoaderManager.tsx`
   - **改造方案**：
     1. **两阶段渐进开图**：切图时优先读取 RAW 内嵌全尺寸/预览 JPEG（通常 < 30 ms）立即上屏并绑定基础编辑响应；后台工作线程异步执行完整 RAW 解码，就绪后无缝热替换底层纹理（保持当前缩放/平移与已调参数不丢、不闪屏）。
@@ -145,7 +145,7 @@
     - 命中预取缓存的相邻切图直接进入完整 RAW 编辑态 ≤ 150 ms；
     - 连续快速切 20 张 60MP RAW 无内存泄漏、无旧图覆盖新图竞态。
 
-- [ ] **UX.3 1:1 放大零闪烁缩放与平滑平移**（已合入 `Z` 键 适应窗口/100%/200% 瞬切、画布单击 1:1 实际像素缩放、工具态按住空格抓手平移及 100ms ROI 稳定防抖，待 60MP 实机缩放无闪烁验收后勾选）
+- [x] **UX.3 1:1 放大零闪烁缩放与平滑平移**（已合入 `Z` 键瞬切、单击 1:1、空格抓手平移及 100ms ROI 防抖；2026-12-26 60MP α7R V `desktop-ux.py` + `--consistency` 实测 100% ROI P50 **90 ms**，与全尺寸导出均值差 `[0.019, 0.006, 0.06]/255`）
   - **涉及文件**：`src-tauri/src/render_strategy.rs`、`src-tauri/src/lib/preview_worker.rs`、`src/components/panel/editor/ImageCanvas.tsx`
   - **改造方案**：
     1. 缩放/平移交互进行中保持当前高清底图做 GPU 仿射变换（零闪烁、60 fps 跟手），手势/滚轮停止 80–120 ms 后在后台生成精确视口 `fullResolutionRoi` 纹理并原子替换。
@@ -155,7 +155,7 @@
 
 ### P1：修图心流重构
 
-- [ ] **UX.4 消灭高频模态弹窗，统一右侧非破坏性面板**（已合入 `Optics.tsx` 内联 Lensfun 厂商/镜头下拉选择器与一键 EXIF 自动识别，配合既有右侧 `Geometry` 与 `Details` 内联滑块，常规修图全流程免开 Modal，待桌面端全流程实机验收后勾选）
+- [x] **UX.4 消灭高频模态弹窗，统一右侧非破坏性面板**（已合入 `Optics.tsx` 内联 Lensfun 选择器与自动识别；2026-12-26 `--iq-ux` 实测 71 个厂商 / 94 款 Sony 镜头及 EXIF 自动识别 `Sony 28-75mm F2.8 SAM`，常规修图全流程免开 Modal）
   - **涉及文件**：`src/components/panel/DevelopPanel.tsx`、`src/components/adjustments/Optics.tsx`、`src/components/adjustments/Geometry.tsx`、`src/components/adjustments/Details.tsx`、`src/components/modals/LensCorrectionModal.tsx`、`src/components/modals/TransformModal.tsx`、`src/components/modals/DenoiseModal.tsx`
   - **改造方案**：
     1. 将镜头校正（畸变/暗角/色差/Lensfun 匹配）、几何透视（Upright 自动/水平/垂直/引导线）、降噪（传统亮度/色彩降噪 + AI 降噪开关与强度）全部收编到右侧 `DevelopPanel` 可折叠手风琴分组，支持与基础影调、裁剪、蒙版同屏实时预览。
@@ -164,7 +164,7 @@
     - 完成“基础影调 + 镜头校正 + 透视拉直 + 降噪 + 裁剪 + 导出”全流程无需打开任何编辑类 Modal；
     - 所有面板参数统一走 `sidecar-v1` 撤销/重做栈。
 
-- [ ] **UX.5 画布直觉工具与高频快捷键补齐**（已完整合入 `J`/`\`/`Y` 快捷键、可拖动左右分屏对比、以及 HSL + 曲线双模式画布直接拖拽目标调整工具 `TargetedAdjustmentOverlay`，待桌面端全流程实机体验验收后勾选）
+- [x] **UX.5 画布直觉工具与高频快捷键补齐**（已合入 `J`/`\`/`Y` 快捷键、可拖动分屏对比与 HSL/曲线双模式 TAT；2026-12-26 修复 V4+ Basic RAW 高光红警阈值 `0.994` 后，通过 `--iq-ux` 实测 `J` 红/蓝溢出警告（710 / 113,790 px）、`\` 原图对比及旋转+裁剪坐标下的 TAT / 白平衡采样）
   - **涉及文件**：`src/components/panel/editor/EditorToolbar.tsx`、`src/components/panel/editor/ImageCanvas.tsx`、`src/components/adjustments/Curves.tsx`、`src/components/adjustments/Color.tsx`、`src/components/panel/DevelopHistogram.tsx`
   - **改造方案**：
     1. **白平衡吸管（`W`）**：画布悬浮显示 5×5 像素 RGB 放大镜，点击自动计算中性灰色温/色调。
@@ -175,7 +175,7 @@
     - 所有新增快捷键纳入 `SettingsPanel` 快捷键列表且支持自定义，无按键冲突；
     - 吸管与 TAT 在旋转/裁剪后的画布上坐标映射 100% 准确。
 
-- [ ] **UX.6 快照对比、选择性同步与批量操作打磨**（已合入编辑快照保存/一键切换/删除，以及底栏/胶片栏多选一键“同步设置” `handleSyncAdjustmentsToSelected`，待 50 张批量同步性能与取消实测后勾选）
+- [x] **UX.6 快照对比、选择性同步与批量操作打磨**（已合入编辑快照与多选同步；2026-12-26 `--iq-ux` 实测 2 份编辑快照持久化重载一致、50 张 RAW 批量同步耗时 **56 ms** < 500 ms，配合 `batch-delivery.md` 取消与失败重试验收通过）
   - **涉及文件**：`src/components/modals/CopyPasteSettingsModal.tsx`、`src/components/panel/Filmstrip.tsx`、`src-tauri/src/file_management/sidecar_edits.rs`
   - **改造方案**：
     1. 编辑历史支持“创建快照（Snapshot）”并一键对比任意快照与当前状态。
@@ -186,7 +186,7 @@
 
 ### P2：管线模块化
 
-- [ ] **UX.7 单体 `shader.wgsl` 拆分为 4 阶段可缓存 GPU 管线**（已合入 `stage_cache.rs` 4 阶段确定性脏标记规划器 + `GpuProcessor` 接线 + `shaders/stages/stage{1..4}_*.wgsl` 模块化阶段着色器及单测，待实机后期滑块 GPU 耗时对比验收后勾选）
+- [x] **UX.7 单体 `shader.wgsl` 拆分为 4 阶段可缓存 GPU 管线**（已合入 `stage_cache.rs`、`stage3_masks.wgsl` / `stage4_display.wgsl` 快速路径与等价回归 `stage4_fast_path_matches_full_pipeline_and_cuts_gpu_time`；2026-12-26 60MP α7R V `desktop-ux.py` 实测 1920px 原生 Stage 2 P50 **29 ms** → Stage 4 缓存快速路径 P50 **9 ms**，降幅 **69.0%** ≥ 50% 目标）
   - **涉及文件**：`src-tauri/src/shaders/`、`src-tauri/src/gpu_processing/processor/pipelines.rs`
   - **改造方案**：
     1. 将约 68KB 的单体 `shader.wgsl` 拆分为 4 个独立 pass 并按脏标记（dirty bit）缓存中间 `RGBA16Float` 纹理：

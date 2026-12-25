@@ -105,10 +105,9 @@ pub async fn generate_ai_depth_mask(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<AiDepthMaskParameters, String> {
-    let depth_anything =
-        get_or_init_depth_model(&app_handle, &state.ai_state, &state.ai_init_lock)
-            .await
-            .map_err(|e| e.to_string())?;
+    let depth_anything = get_or_init_depth_model(&app_handle, &state.ai_state, &state.ai_init_lock)
+        .await
+        .map_err(|e| e.to_string())?;
 
     let path_hash = {
         let mut hasher = blake3::Hasher::new();
@@ -182,13 +181,9 @@ pub async fn generate_full_image_depth_map(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<String, String> {
-    let depth_anything = get_or_init_depth_model(
-        &app_handle,
-        &state.ai_state,
-        &state.ai_init_lock,
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    let depth_anything = get_or_init_depth_model(&app_handle, &state.ai_state, &state.ai_init_lock)
+        .await
+        .map_err(|e| e.to_string())?;
 
     let (warped_proxy, _) = crate::get_cached_ai_warped_preview(&state, &js_adjustments)?;
 

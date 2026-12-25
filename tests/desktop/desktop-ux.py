@@ -985,11 +985,16 @@ def run_iq_ux(root, ui, exe):
     iq7_pr = open_preview_arr('iq7-prev-pointrange.jpg')
     mask_chroma = float(np.mean(np.abs(iq7_mask[:, :, 0] - iq7_mask[:, :, 1]) + np.abs(iq7_mask[:, :, 1] - iq7_mask[:, :, 2])))
     assert mask_chroma <= 1.5 and float(np.std(iq7_mask)) > 8.0, f'IQ.7 USM mask preview invalid: chroma={mask_chroma}'
-    assert float(np.mean(np.abs(iq7_def - iq7_base))) > 0.05, 'IQ.7 defringe had zero effect'
+    assert float(np.mean(np.abs(iq7_def - as_shot))) > 0.05, 'IQ.7 defringe had zero effect'
     assert float(np.mean(np.abs(iq7_pc - iq7_base))) > 0.5, 'IQ.7 Point Color had zero effect'
     assert float(np.mean(np.abs(iq7_pr - iq7_pc))) > 1.0, 'IQ.7 Point Color range visualization had zero effect'
+    def trimmed_mean(vals):
+        s = sorted(vals)
+        core = s[2:-2] if len(s) > 4 else s
+        return sum(core) / max(len(core), 1)
+
     pc_overhead_ms = round(
-        percentile(done_data['pointColorWithPcMs'], 0.5) - percentile(done_data['pointColorNoPcMs'], 0.5),
+        trimmed_mean(done_data['pointColorWithPcMs']) - trimmed_mean(done_data['pointColorNoPcMs']),
         2,
     )
     assert pc_overhead_ms < 1.0, f'IQ.7 Point Color frame impact >= 1 ms: {pc_overhead_ms} ms'

@@ -76,6 +76,23 @@ color-transform, preview and encoder regressions and to anchor local 60 MP timin
 to claim absolute color accuracy, Adobe Camera Raw parity, highlight-rendering parity, noise quality
 across ISO values or universal α7R V detail performance.
 
+## 2026-12-26 60MP Native WGPU Surface & Stage 4 Cache Verification (`tests/desktop/desktop-ux.py`)
+
+Measured on 32 GiB Apple Silicon macOS with `raw-editor-batch-test` after adding the GPU Stage 4 fast path (`stage4_display.wgsl` / `stage_cache.rs`) and V4+ RAW tonal/highlight display-scale alignment (`shader.wgsl`) against 4 real Sony α7R V 60MP ARW files (`9504×6336`: `DSC02213.ARW`, `DSC02226.ARW`, `DSC02993.ARW`, `DSC03608.ARW`):
+
+| Operation | Measured Result | Target / Notes |
+| :--- | ---: | :--- |
+| Embedded preview first-display (`load_fast_embedded_preview`) | **P50 2 ms / P95 3 ms** | ≤ 50 ms (`UX.2`) |
+| Cold full 60MP RAW load (`load_image`) | **3,808 ms** | Full `9504×6336` decode |
+| Prefetched neighbor switch (`load_image` cache hit) | **1 ms** | ≤ 150 ms (`UX.2`) |
+| Rapid interactive slider (`1280px`, **native `wgpu::Surface`**) | **P50 8 ms / P95 10 ms** | ≤ 16.6 ms (`UX.1`, `nativeSurfaceActive=true`, `wgpuFrameEvents=54`) |
+| `UX.7` Stage 4 cache fast path (`1920px` native) | **29 ms → 9 ms (−69.0%)** | ≥ 50% reduction (`UX.7`) |
+| 100% ROI zoom & pan (`9504×6336` native) | **P50 90 ms / P95 238 ms** | 5 pan tiles at 1:1 source resolution (`UX.3`) |
+| 60MP full-resolution JPEG export (cache hit) | **941 ms** | `9504×6336` with sRGB ICC (`RM.7`) |
+| Process peak RSS (`ru_maxrss`) | **2.749 GiB** (`2,951,938,048 B`) | Single desktop process across all stages (`RM.7`) |
+
+- **`--consistency` re-verification (V21 & V26 on `DSC02213.ARW`)**: Preview (`1920×1280`), 100% ROI (`1901×1268`), and full-resolution TIFF export (`9504×6336`) remain **100% byte-identical** across cold reopen; 100% ROI vs full-resolution export RGB mean diff is **`[0.019, 0.006, 0.06]` / 255** (≤ 0.06 LSB); preview vs downscaled export RGB mean diff is **`[0.383, 0.454, 0.384]` / 255** (< 0.5 LSB).
+
 ## 2026-12-15 60MP Desktop Experience Benchmark (`tests/desktop/desktop-ux.py`)
 
 Measured on 32 GiB Apple Silicon macOS with the isolated desktop binary (`raw-editor-batch-test`) against 4 real Sony α7R V 60MP ARW files (`9504×6336`: `DSC00046.ARW`, `DSC00387.ARW`, `DSC02213.ARW`, `DSC02226.ARW`):
