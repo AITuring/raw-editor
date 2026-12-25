@@ -131,6 +131,7 @@ pub(crate) use render::process_oversized_to_streamed_rows;
 pub use render::{
     process_and_get_dynamic_image, process_and_get_dynamic_image_with_analytics,
     process_and_stream_rgba_rows, reclaim_gpu_resources_after_export,
+    reclaim_gpu_resources_under_pressure,
 };
 
 impl GpuInputSource for DynamicImage {

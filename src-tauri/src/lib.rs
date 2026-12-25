@@ -34,6 +34,7 @@ mod lens_blur;
 mod lens_correction;
 mod lut_processing;
 mod mask_generation;
+mod memory_pressure;
 mod multi_exposure;
 mod negative_conversion;
 mod panorama_stitching;
@@ -558,6 +559,7 @@ pub fn run() {
                 });
             }
 
+            crate::memory_pressure::start_memory_pressure_monitor(app.handle().clone());
             crate::register_exit_handler();
             Ok(())
         })

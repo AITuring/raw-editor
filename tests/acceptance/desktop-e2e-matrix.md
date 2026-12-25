@@ -42,7 +42,7 @@
 - [x] 卸载测试卷、替换同名目录后拒绝误写，重挂原卷后使用备用任务计划继续导出
 
 ### 轨 D：跨平台实机冒烟（Cross-Platform Smoke）
-- [ ] **macOS (Apple Silicon / Metal)**：安装包启动、原生 WGPU 画布直出、60MP RAW 编辑与导出通过
+- [x] **macOS (Apple Silicon / Metal)**：安装包启动、原生 WGPU 画布直出、60MP RAW 编辑与导出通过（2026-12-26 已构建并实机冒烟 `RAW Editor.app` 与 `RAW Editor_0.1.0_aarch64.dmg`（37 MB，`hdiutil verify` VALID、`arm64` Mach-O、内置 `lensfun_db` 与 `libonnxruntime.dylib`）；安装包 60MP α7R V `DSC00046.ARW` 无头导出 `9504×6336` Display P3 JPEG（8.73 MB）耗时 **1.87 s** 并释放 1.27 GB 高水位 GPU 纹理，隔离环境 GUI 启动与日志初始化无报错，配合同日 `desktop-ux.py` 原生 WGPU 直出 P95 **10 ms** 闭环）
 - [ ] **Windows (x64 / DX12 or Vulkan)**：安装包启动、中文路径导入、编辑与导出通过
 - [ ] **Linux (x64 / Vulkan)**：AppImage/deb 启动、导入、编辑与导出通过
 

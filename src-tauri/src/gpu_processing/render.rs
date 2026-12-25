@@ -724,6 +724,17 @@ impl PreparedStream<'_> {
 /// joined. The native display bind group owns its last presented output view,
 /// so the visible frame remains valid until the next preview replaces it.
 pub fn reclaim_gpu_resources_after_export(context: &GpuContext, state: &AppState) -> usize {
+    reclaim_gpu_resources_internal(context, state, false)
+}
+
+/// Unconditionally drop cached GPU processor and input textures under critical
+/// OS/driver memory pressure. Keeps the native display surface's last presented
+/// view valid until the next preview frame replaces it.
+pub fn reclaim_gpu_resources_under_pressure(context: &GpuContext, state: &AppState) -> usize {
+    reclaim_gpu_resources_internal(context, state, true)
+}
+
+fn reclaim_gpu_resources_internal(context: &GpuContext, state: &AppState, force: bool) -> usize {
     let mut processor_lock = state.gpu_processor.lock().unwrap();
     let processor_bytes = processor_lock
         .as_ref()
@@ -749,7 +760,7 @@ pub fn reclaim_gpu_resources_after_export(context: &GpuContext, state: &AppState
         })
         .unwrap_or(0);
 
-    if !should_reclaim_gpu_resources(processor_bytes, input_bytes) {
+    if !force && !should_reclaim_gpu_resources(processor_bytes, input_bytes) {
         return 0;
     }
 
@@ -765,8 +776,13 @@ pub fn reclaim_gpu_resources_after_export(context: &GpuContext, state: &AppState
             timeout: Some(std::time::Duration::from_millis(500)),
         });
         log::info!(
-            "Released {} logical bytes of export GPU high-water resources",
-            released_bytes
+            "Released {} logical bytes of {} GPU resources",
+            released_bytes,
+            if force {
+                "memory-pressure"
+            } else {
+                "export high-water"
+            }
         );
     }
     released_bytes

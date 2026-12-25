@@ -133,8 +133,7 @@ impl<K: Eq, V> BudgetedCache<K, V> {
         self.items.len()
     }
 
-    #[cfg(test)]
-    fn current_bytes(&self) -> usize {
+    pub fn current_bytes(&self) -> usize {
         self.current_bytes
     }
 }
@@ -414,6 +413,10 @@ impl DecodedImageCache {
     pub fn clear(&mut self) {
         self.items.clear();
         self.current_bytes = 0;
+    }
+
+    pub fn current_bytes(&self) -> usize {
+        self.current_bytes
     }
 
     pub fn insert(
