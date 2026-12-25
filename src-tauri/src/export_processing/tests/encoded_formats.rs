@@ -376,3 +376,28 @@ fn bounded_webp_honors_embed_color_profile_flag() {
         WebPDecoder::new(Cursor::new(std::fs::read(&without_icc).unwrap())).unwrap();
     assert_eq!(dec_without.icc_profile().unwrap(), None);
 }
+
+#[test]
+fn avif_direct_ravif_encodes_opaque_rgb_without_alpha_and_rgba_with_alpha() {
+    let rgb_img = DynamicImage::ImageRgb8(fixture_image(32, 24).to_rgb8());
+    let rgb_avif = encode_image_to_bytes_with_profile(&rgb_img, "avif", 80, true, 8)
+        .expect("encode opaque RGB AVIF");
+    assert!(
+        rgb_avif.windows(4).any(|w| w == b"ftyp") && rgb_avif.windows(4).any(|w| w == b"avif"),
+        "expected valid AVIF ftyp header"
+    );
+    assert!(
+        !rgb_avif.windows(4).any(|w| w == b"auxC"),
+        "opaque RGB AVIF must not carry an auxiliary alpha plane"
+    );
+
+    let mut rgba_buf = fixture_image(32, 24).to_rgba8();
+    rgba_buf.get_pixel_mut(0, 0).0[3] = 128;
+    let rgba_img = DynamicImage::ImageRgba8(rgba_buf);
+    let rgba_avif = encode_image_to_bytes_with_profile(&rgba_img, "avif", 80, true, 8)
+        .expect("encode transparent RGBA AVIF");
+    assert!(
+        rgba_avif.windows(4).any(|w| w == b"avif") && rgba_avif.windows(4).any(|w| w == b"auxC"),
+        "expected transparent RGBA AVIF to include auxiliary alpha plane"
+    );
+}

@@ -9,7 +9,6 @@ use image::GenericImageView;
 use image::GrayImage;
 use image::ImageEncoder;
 use image::ImageFormat;
-use image::codecs::avif::AvifEncoder;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::codecs::tiff::TiffEncoder;
@@ -211,11 +210,38 @@ pub(super) fn encode_image_to_bytes_with_icc(
             .map_err(|e| e.to_string())?;
         }
         "avif" => {
-            let quality = jpeg_quality.clamp(1, 100);
-            let encoder = AvifEncoder::new_with_speed_quality(&mut cursor, 4, quality);
-            image
-                .write_with_encoder(encoder)
-                .map_err(|e| e.to_string())?;
+            let quality = jpeg_quality.clamp(1, 100) as f32;
+            let (width, height) = image.dimensions();
+            let encoder = ravif::Encoder::new()
+                .with_quality(quality)
+                .with_alpha_quality(quality)
+                .with_speed(4);
+            let encoded = if image.color().has_alpha() {
+                let owned_rgba;
+                let rgba = if let Some(buf) = image.as_rgba8() {
+                    buf
+                } else {
+                    owned_rgba = image.to_rgba8();
+                    &owned_rgba
+                };
+                let pixels: &[rgb::RGBA8] = rgb::FromSlice::as_rgba(rgba.as_raw().as_slice());
+                encoder
+                    .encode_rgba(imgref::Img::new(pixels, width as usize, height as usize))
+                    .map_err(|e| format!("Failed to encode RGBA AVIF: {e}"))?
+            } else {
+                let owned_rgb;
+                let rgb_img = if let Some(buf) = image.as_rgb8() {
+                    buf
+                } else {
+                    owned_rgb = image.to_rgb8();
+                    &owned_rgb
+                };
+                let pixels: &[rgb::RGB8] = rgb::FromSlice::as_rgb(rgb_img.as_raw().as_slice());
+                encoder
+                    .encode_rgb(imgref::Img::new(pixels, width as usize, height as usize))
+                    .map_err(|e| format!("Failed to encode RGB AVIF: {e}"))?
+            };
+            return Ok(encoded.avif_file);
         }
         _ => return Err(format!("Unsupported file format: {}", output_format)),
     };
