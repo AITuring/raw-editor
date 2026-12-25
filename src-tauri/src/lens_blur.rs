@@ -216,6 +216,10 @@ mod bokeh;
 
 use bokeh::{blur_layer_bokeh, build_bokeh_kernel};
 
+mod streaming;
+
+pub use streaming::LensBlurRows;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -53,6 +53,7 @@ pub(super) enum PreparedExportSource<'a> {
     Materialized(Cow<'a, DynamicImage>),
     StreamedGeometry(Box<GeometryWarpRows<'a>>),
     StreamedCompositeGeometry(Box<CompositeGeometryRows<'a>>),
+    StreamedLensBlur(Box<crate::lens_blur::LensBlurRows<'a>>),
 }
 
 impl PreparedExportSource<'_> {
@@ -61,6 +62,7 @@ impl PreparedExportSource<'_> {
             Self::Materialized(image) => image.dimensions(),
             Self::StreamedGeometry(rows) => rows.dimensions(),
             Self::StreamedCompositeGeometry(rows) => rows.dimensions(),
+            Self::StreamedLensBlur(rows) => rows.dimensions(),
         }
     }
 
@@ -69,6 +71,7 @@ impl PreparedExportSource<'_> {
             Self::Materialized(image) => image.as_ref(),
             Self::StreamedGeometry(rows) => rows.as_ref(),
             Self::StreamedCompositeGeometry(rows) => rows.as_ref(),
+            Self::StreamedLensBlur(rows) => rows.as_ref(),
         }
     }
 }
@@ -139,6 +142,31 @@ pub(super) fn can_stream_geometry_output(
         || flip_horizontal
         || flip_vertical
         || has_crop
+}
+
+pub(super) fn can_stream_lens_blur_output(
+    adjustments: &Value,
+    geometry_params: &crate::image_processing::GeometryParams,
+) -> bool {
+    let lens_blur_enabled = adjustments["lensBlurEnabled"].as_bool().unwrap_or(false);
+    if !lens_blur_enabled {
+        return false;
+    }
+    let has_fine_rotation = adjustments["rotation"]
+        .as_f64()
+        .unwrap_or(0.0)
+        .rem_euclid(360.0)
+        != 0.0;
+    let orientation_steps = adjustments["orientationSteps"].as_u64().unwrap_or(0) as u8;
+    let flip_horizontal = adjustments["flipHorizontal"].as_bool().unwrap_or(false);
+    let flip_vertical = adjustments["flipVertical"].as_bool().unwrap_or(false);
+    let has_crop = adjustments.get("crop").is_some_and(|v| !v.is_null());
+    is_geometry_identity(geometry_params)
+        && !has_fine_rotation
+        && !matches!(orientation_steps, 1..=3)
+        && !flip_horizontal
+        && !flip_vertical
+        && !has_crop
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -216,6 +244,24 @@ fn prepare_export_render<'a>(
             PreparedExportSource::StreamedGeometry(Box::new(rows)),
             crop_offset,
         )
+    } else if can_stream_lens_blur_output(js_adjustments, &geometry_params) {
+        if let Some(rows) = crate::lens_blur::LensBlurRows::try_new(base_image, js_adjustments) {
+            log::info!(
+                "[{}] streaming lens blur bands directly to GPU input (avoiding {} B full-frame CPU planes; working={} B)",
+                debug_tag,
+                rows.avoided_full_frame_bytes(),
+                rows.retained_working_bytes(),
+            );
+            (
+                PreparedExportSource::StreamedLensBlur(Box::new(rows)),
+                (0.0, 0.0),
+            )
+        } else {
+            (
+                PreparedExportSource::Materialized(Cow::Borrowed(base_image)),
+                (0.0, 0.0),
+            )
+        }
     } else {
         let (image, crop_offset) =
             apply_all_transformations(Cow::Borrowed(base_image), js_adjustments);
