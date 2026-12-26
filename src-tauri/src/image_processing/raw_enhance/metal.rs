@@ -60,6 +60,7 @@ struct Params {
     wavelet: f32,
     version: u32,
     profile: [f32; 7],
+    v27_profile: [f32; 7],
 }
 
 impl Engine {
@@ -424,10 +425,12 @@ impl Detail {
         iso: u32,
         sharp: f32,
         profile: Option<&super::adaptive::Profile>,
+        v27_profile: Option<&super::adaptive::Profile>,
     ) -> Self {
         let mut filter = Filter::new(version);
         filter.enabled &= (19..=27).contains(&version);
         let weight = (iso as f32 / 1600.).log2().min(1.);
+        let base_profile = profile.map_or([1.; 7], |v| v.0);
         Self(
             filter,
             Params {
@@ -436,7 +439,8 @@ impl Detail {
                 grain: weight,
                 scale: (iso as f32 / 6400.).min(2.) * (1. - 0.24 * weight),
                 fine: (iso as f32 / 3200.).log2().clamp(0., 1.),
-                profile: profile.map_or([1.; 7], |v| v.0),
+                profile: base_profile,
+                v27_profile: v27_profile.map_or(base_profile, |v| v.0),
                 ..Default::default()
             },
         )
@@ -498,14 +502,18 @@ mod tests {
             let v = 0.9 * y0 + 0.0001 * ((x + 3 * y) % 13) as f32;
             Rgb([v, v + 0.02, if x == y { 1.3 } else { v - 0.004 }])
         });
-        for version in 19..=28 {
+        let high_prior = Some(super::super::SensorNoisePrior {
+            read: 0.000004,
+            shot: 0.00210,
+        });
+        for (version, prior) in (19..=28).map(|v| (v, None)).chain([(27, high_prior)]) {
             let mut cpu = frame.clone();
             let mut gpu = frame.clone();
             let mut guide = Guide::new(&frame, 128);
             let iso = if version == 23 { 5000 } else { 6400 };
-            spatial::refine(&mut cpu, &mut guide, &original, iso, 0.27, version);
+            spatial::refine(&mut cpu, &mut guide, &original, iso, 0.27, version, prior);
             let session = Session::start(Instant::now());
-            spatial::refine(&mut gpu, &mut guide, &original, iso, 0.27, version);
+            spatial::refine(&mut gpu, &mut guide, &original, iso, 0.27, version, prior);
             let profile = session.finish(Instant::now());
             assert_eq!(
                 profile.metal_detail_strips,
@@ -513,7 +521,7 @@ mod tests {
             );
             assert!(!profile.rgb_fallback);
             let first = cpu.iter().zip(gpu.iter()).position(|(a, b)| a != b);
-            assert_eq!(first, None, "V{version}");
+            assert_eq!(first, None, "V{version} prior={prior:?}");
         }
     }
 

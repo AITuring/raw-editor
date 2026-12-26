@@ -64,6 +64,7 @@ pub(super) fn enhance(
     iso: u32,
     version: u32,
     rows: usize,
+    noise_prior: Option<super::SensorNoisePrior>,
 ) {
     let (w, h) = (buffer.width() as usize, buffer.height() as usize);
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -171,7 +172,7 @@ pub(super) fn enhance(
     drop(luma_time);
     if version >= 19 && iso > 1600 {
         let detail = crate::export_timing::Stage::Detail.enter();
-        spatial::refine(buffer, &mut guide, &luma, iso, sharp, version);
+        spatial::refine(buffer, &mut guide, &luma, iso, sharp, version, noise_prior);
         drop(detail);
         drop(luma);
         if version >= 23 {
@@ -193,17 +194,22 @@ mod tests {
                     0.009 + 0.00004 * ((x * 13 + y * 7 + c as u32 * 79 + x * y) % 947) as f32
                 }))
             });
-            for (iso, version, nr) in [
-                (800, 5, 0.5),
-                (1600, 13, 0.3),
-                (2500, 19, 0.),
-                (5000, 26, 0.5),
-                (6400, 27, 0.75),
+            let high_prior = Some(super::super::SensorNoisePrior {
+                read: 0.000004,
+                shot: 0.00210,
+            });
+            for (iso, version, nr, prior) in [
+                (800, 5, 0.5, None),
+                (1600, 13, 0.3, None),
+                (2500, 19, 0., None),
+                (5000, 26, 0.5, None),
+                (6400, 27, 0.75, None),
+                (6400, 27, 0.75, high_prior),
             ] {
                 let mut whole = original.clone();
                 let mut striped = original.clone();
-                enhance(&mut whole, nr, 0.35, iso, version, 512);
-                enhance(&mut striped, nr, 0.35, iso, version, 32);
+                enhance(&mut whole, nr, 0.35, iso, version, 512, prior);
+                enhance(&mut striped, nr, 0.35, iso, version, 32, prior);
                 for (i, (a, b)) in whole.iter().zip(striped.iter()).enumerate() {
                     assert_eq!(
                         a.to_bits(),

@@ -88,6 +88,7 @@ pub fn develop_profiled_raw(
             color_nr: 0.5,
             sharpening: 0.35,
             style,
+            noise_prior: sensor.noise_prior,
         }
         .apply(&mut image, dcp_profile);
     }
@@ -101,6 +102,7 @@ pub(crate) struct SensorEnhancement {
     pub color_nr: f32,
     pub sharpening: f32,
     pub style: DcpStyle,
+    pub noise_prior: Option<crate::image_processing::SensorNoisePrior>,
 }
 
 impl SensorEnhancement {
@@ -112,12 +114,13 @@ impl SensorEnhancement {
             && (self.color_nr > 0. || self.sharpening > 0. || (self.version >= 6 && self.iso > 400))
         {
             let _stage = crate::export_timing::Stage::RgbDenoise.enter();
-            crate::image_processing::enhance_sensor_rgb(
+            crate::image_processing::enhance_sensor_rgb_with_prior(
                 rgb,
                 self.color_nr,
                 self.sharpening,
                 self.iso,
                 self.version,
+                self.noise_prior,
             );
         }
         // Never feed a creative curve into the noise estimator. Fast previews
@@ -413,18 +416,25 @@ fn apply_dcp_matrix_rgb32f(pixels: &mut [[f32; 3]], matrix: &Matrix3<f32>) {
 // The post-filter must only compensate for neural denoising if it actually
 // ran. A non-Bayer decoder, fast path or rejected model has the V16 noise
 // distribution even when the recipe asks for V17 or above.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SensorOutput {
     pub iso: u32,
     pub enhancement_version: u32,
+    pub noise_prior: Option<crate::image_processing::SensorNoisePrior>,
 }
 
 impl SensorOutput {
-    fn new(iso: u32, version: u32, neural_version: Option<u32>) -> Self {
+    fn new(
+        iso: u32,
+        version: u32,
+        neural_version: Option<u32>,
+        noise_prior: Option<crate::image_processing::SensorNoisePrior>,
+    ) -> Self {
         Self {
             iso,
             // Match the residual correction to the predictor actually used.
             enhancement_version: version.min(neural_version.unwrap_or(16)),
+            noise_prior: neural_version.and(noise_prior),
         }
     }
 }
@@ -433,17 +443,17 @@ impl SensorOutput {
 fn v17_preserves_the_classic_rgb_filter_when_the_network_was_skipped() {
     for version in 5..=16 {
         assert_eq!(
-            SensorOutput::new(3200, version, None).enhancement_version,
+            SensorOutput::new(3200, version, None, None).enhancement_version,
             version
         );
     }
     for version in 17..=crate::image_processing::MAX_PROCESS_VERSION {
         assert_eq!(
-            SensorOutput::new(6400, version, None),
-            SensorOutput::new(6400, 16, None)
+            SensorOutput::new(6400, version, None, None),
+            SensorOutput::new(6400, 16, None, None)
         );
         assert_eq!(
-            SensorOutput::new(6400, version, Some(version)).enhancement_version,
+            SensorOutput::new(6400, version, Some(version), None).enhancement_version,
             version
         );
     }
@@ -573,7 +583,7 @@ pub(crate) fn develop_for_render_with_wb(
     };
     let mut sensor_output = sensor
         .as_ref()
-        .map(|_| SensorOutput::new(iso, sensor_version, None));
+        .map(|_| SensorOutput::new(iso, sensor_version, None, None));
     // Do not silently substitute the legacy profile curve for V15 calibration
     // when the sensor cannot provide normalized three-channel camera data.
     if sensor_version >= 15 && sensor.is_none() && dcp_profile.is_some() {
@@ -619,9 +629,14 @@ pub(crate) fn develop_for_render_with_wb(
     let mut developed_intermediate =
         if sensor_version >= 8 && !fast_demosaic && sensor.is_some() && bayer::supports(&raw_image)
         {
-            let (rgb, neural_version) =
+            let (rgb, neural_version, noise_prior) =
                 bayer::develop(&mut raw_image, rescale_factor, iso, sensor_version)?;
-            sensor_output = Some(SensorOutput::new(iso, sensor_version, neural_version));
+            sensor_output = Some(SensorOutput::new(
+                iso,
+                sensor_version,
+                neural_version,
+                noise_prior,
+            ));
             rescale_factor = 1.;
             Intermediate::ThreeColor(rgb)
         } else {

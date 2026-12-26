@@ -373,7 +373,7 @@ pub(super) fn prefilter(
     noise: Noise,
     iso: u32,
     version: u32,
-) -> Option<u32> {
+) -> Option<(u32, Noise)> {
     let (w, h) = (active.d.w, active.d.h);
     if iso <= 1600 || w <= 8 || h <= 8 {
         return None;
@@ -416,11 +416,14 @@ pub(super) fn prefilter(
         "Neural RAW denoise: {:?}, ISO {iso}, {w}x{h}, {band} rows per strip",
         filter.backend
     );
-    Some(if weights.len() == WIDE {
-        version
-    } else {
-        version.min(19)
-    })
+    Some((
+        if weights.len() == WIDE {
+            version
+        } else {
+            version.min(19)
+        },
+        filter.noise,
+    ))
 }
 
 #[cfg(test)]

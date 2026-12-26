@@ -143,14 +143,14 @@ fn v20_small_frames_use_the_matching_legacy_postfilter() {
             .collect::<Vec<_>>();
         let mut baseline = data.clone();
         let active = frame(0, 0, w, h);
-        let actual = prefilter(&mut data, w, active, RGGB, noise, 6400, 20);
+        let actual = prefilter(&mut data, w, active, RGGB, noise, 6400, 20).map(|(v, _)| v);
         assert_eq!(actual, Some(19));
         assert_eq!(
-            crate::raw_processing::SensorOutput::new(6400, 20, actual).enhancement_version,
+            crate::raw_processing::SensorOutput::new(6400, 20, actual, None).enhancement_version,
             19
         );
         assert_eq!(
-            prefilter(&mut baseline, w, active, RGGB, noise, 6400, 19),
+            prefilter(&mut baseline, w, active, RGGB, noise, 6400, 19).map(|(v, _)| v),
             Some(19)
         );
         assert_eq!(data, baseline);
@@ -540,6 +540,7 @@ fn render(
     use super::super::Mosaic;
     let active = frame(0, 0, w, w);
     let mut data = observed.to_vec();
+    let mut noise_prior = None;
     if version == 16 {
         super::super::denoise::prefilter(&mut data, w, active, RGGB, net.noise);
     } else {
@@ -553,6 +554,13 @@ fn render(
             net.adaptive = true;
             net.noise = net.noise.measured(&data, w, active, RGGB);
         }
+        noise_prior = Some(
+            crate::image_processing::SensorNoisePrior::from_measured_cfa(
+                net.noise.read,
+                net.noise.shot,
+                iso,
+            ),
+        );
         net.apply(&mut data, w, active, 39);
     }
     let sensor = Mosaic {
@@ -567,7 +575,14 @@ fn render(
         let p = decoded.data[y as usize * w + x as usize];
         image::Rgb(std::array::from_fn(|c| p[c] * gains[c]))
     });
-    crate::image_processing::enhance_sensor_rgb(&mut rgb, 0.5, 0.35, iso, version);
+    crate::image_processing::enhance_sensor_rgb_with_prior(
+        &mut rgb,
+        0.5,
+        0.35,
+        iso,
+        version,
+        noise_prior,
+    );
 
     rgb
 }
@@ -1315,7 +1330,8 @@ fn v27_a7rv_five_crops_noise_vs_direction_ablation() {
         ("rot270", 317412, 263703, [1.8, 1., 1.65], [5000, 12500]),
     ];
     let modes = [
-        ("v27_base", V27Ablation::Baseline),
+        ("v27_prior", V27Ablation::Baseline),
+        ("v27_round8", V27Ablation::LegacyGenericPrior),
         ("noise_1.0", V27Ablation::FixedNoiseRatio(1.0)),
         ("noise_2.0", V27Ablation::FixedNoiseRatio(2.0)),
         ("unclamped_prof", V27Ablation::UnclampedProfile),
@@ -1424,4 +1440,137 @@ fn v27_a7rv_five_crops_noise_vs_direction_ablation() {
             100.0 * cw as f64 / tot.max(1) as f64
         );
     }
+}
+
+#[test]
+#[ignore = "requires RAW_EDITOR_FOUR_CAMERA_DIR and RAW_EDITOR_EXTRA_CAMERA_DIR"]
+fn v27_four_camera_34_high_iso_real_raw_audit() {
+    use crate::dcp_profile::DcpStyle;
+    use crate::image_processing::{V27Ablation, set_v27_ablation};
+    use crate::raw_processing::{SensorEnhancement, develop_for_render};
+
+    let primary_dir =
+        std::path::PathBuf::from(std::env::var_os("RAW_EDITOR_FOUR_CAMERA_DIR").unwrap());
+    let extra_dir =
+        std::path::PathBuf::from(std::env::var_os("RAW_EDITOR_EXTRA_CAMERA_DIR").unwrap());
+    let out_dir = std::env::var_os("RAW_EDITOR_REAL_AUDIT_OUT").map(std::path::PathBuf::from);
+    if let Some(dir) = &out_dir {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+
+    let basic_srgb_u8 = |rgb: [f32; 3]| -> [u8; 3] {
+        let luma = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]).max(0.);
+        let t = (luma.sqrt() / 0.32).clamp(0., 1.);
+        let toe = t * t * (3. - 2. * t);
+        let gain = 1.32 + (2.0 - 1.32) * toe;
+        let mut exposed = rgb.map(|c| (c * gain).max(0.));
+        let peak = exposed[0].max(exposed[1]).max(exposed[2]);
+        if peak > 0.38 {
+            let excess = peak - 0.38;
+            let mapped = 0.38 + excess / (1.0 + excess / (0.98 - 0.38));
+            let s = mapped / peak;
+            exposed = exposed.map(|c| c * s);
+        }
+        exposed.map(|v| {
+            let x = v.clamp(0., 1.);
+            let s = if x <= 0.0031308 {
+                12.92 * x
+            } else {
+                1.055 * x.powf(1.0 / 2.4) - 0.055
+            };
+            (s.clamp(0., 1.) * 255. + 0.5) as u8
+        })
+    };
+
+    let mut count = 0usize;
+    for (manifest, root) in [
+        (
+            include_str!("../../../../../tests/acceptance/four-camera-raw.json"),
+            &primary_dir,
+        ),
+        (
+            include_str!("../../../../../tests/acceptance/four-camera-extra-40.json"),
+            &extra_dir,
+        ),
+    ] {
+        let samples: serde_json::Value = serde_json::from_str(manifest).unwrap();
+        for item in samples["samples"].as_array().unwrap() {
+            let iso = item["iso"].as_u64().unwrap() as u32;
+            if iso <= 1600 {
+                continue;
+            }
+            let key = item["id"].as_str().unwrap();
+            let model = item["model"].as_str().unwrap();
+            let rel = item["relativePath"].as_str().unwrap();
+            let bytes = std::fs::read(root.join(rel)).unwrap();
+
+            set_v27_ablation(V27Ablation::Baseline);
+            let (mut img_v26, sensor_26) =
+                develop_for_render(&bytes, false, 1.01, "none".into(), None, None, 26).unwrap();
+            let sensor_26 = sensor_26.unwrap();
+            SensorEnhancement {
+                version: sensor_26.enhancement_version,
+                iso: sensor_26.iso,
+                fast: false,
+                color_nr: 0.5,
+                sharpening: 0.35,
+                style: DcpStyle::Calibration,
+                noise_prior: sensor_26.noise_prior,
+            }
+            .apply(&mut img_v26, None);
+
+            let (base_v27, sensor_27) =
+                develop_for_render(&bytes, false, 1.01, "none".into(), None, None, 27).unwrap();
+            let sensor_27 = sensor_27.unwrap();
+            let prior = sensor_27
+                .noise_prior
+                .expect("V27 high-ISO must have measured SensorNoisePrior");
+            assert!(prior.read.is_finite() && prior.shot.is_finite() && prior.shot > 0.0002);
+
+            let mut img_r8 = base_v27.clone();
+            set_v27_ablation(V27Ablation::LegacyGenericPrior);
+            SensorEnhancement {
+                version: sensor_27.enhancement_version,
+                iso: sensor_27.iso,
+                fast: false,
+                color_nr: 0.5,
+                sharpening: 0.35,
+                style: DcpStyle::Calibration,
+                noise_prior: sensor_27.noise_prior,
+            }
+            .apply(&mut img_r8, None);
+
+            let mut img_r9 = base_v27;
+            set_v27_ablation(V27Ablation::Baseline);
+            SensorEnhancement {
+                version: sensor_27.enhancement_version,
+                iso: sensor_27.iso,
+                fast: false,
+                color_nr: 0.5,
+                sharpening: 0.35,
+                style: DcpStyle::Calibration,
+                noise_prior: sensor_27.noise_prior,
+            }
+            .apply(&mut img_r9, None);
+
+            let (w, h) = (img_v26.width(), img_v26.height());
+            let (x0, y0) = (w / 2 - 320, h / 2 - 320);
+            if let Some(dir) = &out_dir {
+                for (tag, im) in [("v26", &img_v26), ("r8", &img_r8), ("r9", &img_r9)] {
+                    let src = im.as_rgb32f().unwrap();
+                    let crop = image::RgbImage::from_fn(640, 640, |dx, dy| {
+                        image::Rgb(basic_srgb_u8(src.get_pixel(x0 + dx, y0 + dy).0))
+                    });
+                    crop.save(dir.join(format!("{key}-{tag}.png"))).unwrap();
+                }
+            }
+            println!(
+                "REAL_PRIOR,{key},{model},{iso},{:.7},{:.6}",
+                prior.read, prior.shot
+            );
+            count += 1;
+        }
+    }
+    set_v27_ablation(V27Ablation::Baseline);
+    assert_eq!(count, 34);
 }

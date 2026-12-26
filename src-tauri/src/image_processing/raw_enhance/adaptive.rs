@@ -47,6 +47,57 @@ impl Profile {
         }))
     }
 
+    // Calibrate the valid residual-noise ceiling, clamp headroom, and texture-rejection
+    // fallback using the measured CFA sensor prior (`Noise::measured`) for V27+.
+    // When `prior == SensorNoisePrior::GENERIC`, this reduces algebraically to `estimate`.
+    pub(super) fn estimate_with_prior(
+        src: &[f32],
+        w: usize,
+        scale: f32,
+        weight: f32,
+        prior: super::SensorNoisePrior,
+    ) -> Self {
+        let h = src.len() / w;
+        let step = w.max(h).div_ceil(384).max(3);
+        let mut bands: [Vec<f32>; BANDS] = Default::default();
+        for y in (0..h.saturating_sub(2)).step_by(step) {
+            for x in (0..w.saturating_sub(2)).step_by(step) {
+                let i = y * w + x;
+                let [a, b, c, d] = [i, i + 2, i + 2 * w, i + 2 * w + 2].map(|j| src[j]);
+                let m = (a + b + c + d) * 0.25;
+                if !(0.002..0.256).contains(&m) || a.min(b).min(c).min(d) <= 0. {
+                    continue;
+                }
+                let variance = scale * (0.000004 + 0.00085 * m);
+                let z = 0.5 * ((a - b) - (c - d)).abs() / variance.sqrt();
+                bands[((m * 500.).log2() as usize).min(BANDS - 1)].push(z);
+            }
+        }
+        let mut ratios = [1.; BANDS];
+        for (idx, mut bin) in bands.into_iter().enumerate() {
+            let s = SIGNALS[idx];
+            let prior_ratio =
+                ((prior.read + prior.shot * s) / (0.000004 + 0.00085 * s)).clamp(0.55, 3.0);
+            let fallback = 1. + (1. - 0.35 * weight) * (prior_ratio - 1.);
+            let ceiling_scale = prior_ratio.max(1.);
+            let n = bin.len();
+            if n < 192 {
+                ratios[idx] = fallback;
+                continue;
+            }
+            let (_, median, _) = bin.select_nth_unstable_by(n / 2, f32::total_cmp);
+            let power = (*median / 0.67449).powi(2);
+            if !(0.12..1.8 * ceiling_scale).contains(&power) {
+                ratios[idx] = fallback;
+                continue;
+            }
+            let confidence = ((n - 192) as f32 / 640.).min(1.);
+            let target = (power / 0.65).clamp(0.55, 1.45 * ceiling_scale);
+            ratios[idx] = fallback + confidence * (target - fallback);
+        }
+        Self(ratios)
+    }
+
     #[cfg(test)]
     pub(super) fn estimate_unclamped(src: &[f32], w: usize, scale: f32) -> (Self, [f32; BANDS]) {
         let h = src.len() / w;
@@ -287,5 +338,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn v27_prior_calibrated_profile_matches_generic_and_preserves_high_shot_noise_bins() {
+        use super::super::SensorNoisePrior;
+        let w = 256;
+        let mut seed = 91823_u32;
+        let mut next_gauss = || -> f32 {
+            (0..12)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    (seed >> 8) as f32 / 16777216. - 0.5
+                })
+                .sum()
+        };
+        let src: Vec<f32> = (0..w * w)
+            .map(|i| {
+                let (m, power) = if i % w < w / 2 {
+                    (0.024, 2.25)
+                } else {
+                    (0.048, 8.5)
+                };
+                m + next_gauss() * (power * 0.5_f32 * (0.000004 + m * 0.00085)).sqrt()
+            })
+            .collect();
+
+        let legacy = Profile::estimate(&src, w, 0.5);
+        let generic = Profile::estimate_with_prior(&src, w, 0.5, 1.0, SensorNoisePrior::GENERIC);
+        for (a, b) in legacy.0.iter().zip(generic.0.iter()) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+
+        let a7rv_prior = SensorNoisePrior::from_measured_cfa(0.000002, 0.00210, 6400);
+        assert_eq!(a7rv_prior.read, 0.000004);
+        assert_eq!(a7rv_prior.shot, 0.00210);
+        let calibrated = Profile::estimate_with_prior(&src, w, 0.5, 0.64, a7rv_prior);
+        // Legacy rejects `power ≈ 2.25 >= 1.8` back to 1.0; prior-calibrated V27 keeps it > 2.0.
+        assert_eq!(legacy.relative(0.024), 1.0);
+        assert!(calibrated.relative(0.024) > 2.0, "{:?}", calibrated.0);
+        // Heavy texture (`power ≈ 8.5`) is still rejected, falling back to sensor residual prior (> 1.6) rather than 1.0.
+        assert!(
+            (1.6..2.5).contains(&calibrated.relative(0.048)),
+            "{:?}",
+            calibrated.0
+        );
     }
 }

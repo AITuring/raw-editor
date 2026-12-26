@@ -9,6 +9,7 @@ use rayon::prelude::*;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum V27Ablation {
     Baseline,
+    LegacyGenericPrior,
     FixedNoiseRatio(f32),
     UnclampedProfile,
     NoDirectionalRecovery,
@@ -201,6 +202,7 @@ pub(super) fn refine(
     iso: u32,
     sharpening: f32,
     version: u32,
+    noise_prior: Option<super::SensorNoisePrior>,
 ) {
     let (w, h) = (buffer.width() as usize, buffer.height() as usize);
     if w <= 2 * RADIUS || h <= 2 * RADIUS || iso <= 1600 {
@@ -212,20 +214,50 @@ pub(super) fn refine(
     #[cfg(test)]
     let ablation = V27_ABLATION.with(|cell| cell.get());
     #[cfg(test)]
-    let profile = (version >= 23).then(|| {
-        let base = super::adaptive::Profile::estimate(original, w, variance_scale);
-        let (unclamped, raw_powers) =
-            super::adaptive::Profile::estimate_unclamped(original, w, variance_scale);
-        LAST_PROFILE_DIAG.with(|cell| *cell.borrow_mut() = (base.0, raw_powers));
-        if matches!(ablation, V27Ablation::UnclampedProfile) {
-            unclamped
+    let (profile, v27_profile) = {
+        let base = (version >= 23)
+            .then(|| super::adaptive::Profile::estimate(original, w, variance_scale));
+        let v27 = (version >= 27).then(|| {
+            let calibrated = if matches!(ablation, V27Ablation::LegacyGenericPrior) {
+                super::adaptive::Profile::estimate(original, w, variance_scale)
+            } else {
+                super::adaptive::Profile::estimate_with_prior(
+                    original,
+                    w,
+                    variance_scale,
+                    weight,
+                    noise_prior.unwrap_or(super::SensorNoisePrior::GENERIC),
+                )
+            };
+            let (unclamped, raw_powers) =
+                super::adaptive::Profile::estimate_unclamped(original, w, variance_scale);
+            LAST_PROFILE_DIAG.with(|cell| *cell.borrow_mut() = (calibrated.0, raw_powers));
+            if matches!(ablation, V27Ablation::UnclampedProfile) {
+                unclamped
+            } else {
+                calibrated
+            }
+        });
+        let base = if matches!(ablation, V27Ablation::UnclampedProfile) && version >= 27 {
+            v27.as_ref().map(|p| super::adaptive::Profile(p.0))
         } else {
             base
-        }
-    });
+        };
+        (base, v27)
+    };
     #[cfg(not(test))]
     let profile =
         (version >= 23).then(|| super::adaptive::Profile::estimate(original, w, variance_scale));
+    #[cfg(not(test))]
+    let v27_profile = (version >= 27).then(|| {
+        super::adaptive::Profile::estimate_with_prior(
+            original,
+            w,
+            variance_scale,
+            weight,
+            noise_prior.unwrap_or(super::SensorNoisePrior::GENERIC),
+        )
+    });
     let row = 3 * w;
     let mut low_pass = Vec::new();
     // Keep experimental recipes on their CPU reference until their filters stabilize.
@@ -235,7 +267,15 @@ pub(super) fn refine(
         let use_metal = ablation == V27Ablation::Baseline;
         #[cfg(not(test))]
         let use_metal = true;
-        use_metal.then(|| super::metal::Detail::new(version, iso, sharpening, profile.as_ref()))
+        use_metal.then(|| {
+            super::metal::Detail::new(
+                version,
+                iso,
+                sharpening,
+                profile.as_ref(),
+                v27_profile.as_ref(),
+            )
+        })
     };
     // Include the three extra rows needed for the border taper.
     bands.visit(
@@ -281,6 +321,7 @@ pub(super) fn refine(
                     sharpening,
                     version,
                     profile.as_ref(),
+                    v27_profile.as_ref(),
                     |j| low_pass[j / 3],
                     #[cfg(test)]
                     ablation,
@@ -295,6 +336,7 @@ pub(super) fn refine(
                     sharpening,
                     version,
                     profile.as_ref(),
+                    None,
                     |j| src[j - row + 2] + src[j + 2] + src[j + row + 2],
                     #[cfg(test)]
                     ablation,
@@ -335,6 +377,7 @@ fn refine_band(
     sharpening: f32,
     version: u32,
     profile: Option<&super::adaptive::Profile>,
+    v27_profile: Option<&super::adaptive::Profile>,
     low: impl Fn(usize) -> f32 + Sync + Copy,
     #[cfg(test)] ablation: V27Ablation,
 ) {
@@ -611,6 +654,23 @@ fn refine_band(
                                     change += gain * (line + weave - overshoot)
                                         - unsupported * (grain + clump);
                                     if version >= 27 {
+                                        #[cfg(test)]
+                                        let v27_ratio = match ablation {
+                                            V27Ablation::FixedNoiseRatio(r)
+                                            | V27Ablation::FixedNoiseAndNoDirection(r) => r,
+                                            _ => v27_profile
+                                                .map_or(noise_ratio, |p| p.relative(mean)),
+                                        };
+                                        #[cfg(not(test))]
+                                        let v27_ratio =
+                                            v27_profile.map_or(noise_ratio, |p| p.relative(mean));
+                                        let excess_noise = (v27_ratio - noise_ratio).max(0.);
+                                        let excess_gate = excess_noise / (excess_noise + 1.);
+                                        let v27_variance = noise * v27_ratio;
+                                        let v27_support = strength / (strength + 0.5 * v27_ratio);
+                                        let v27_dir =
+                                            directional_support(inner, outer, v27_variance);
+
                                         // A clump changes the mean across the two outer rings. Correct
                                         // only its projection on the remaining deviation, and taper at
                                         // coherent edges. All taps still fit inside the 7px halo.
@@ -626,7 +686,7 @@ fn refine_band(
                                         let wide = mean - far;
                                         let projection = (wide * (mid + fine + change)).max(0.);
                                         let clump = wide
-                                            * (projection / (projection + 0.05 * variance))
+                                            * (projection / (projection + 0.05 * v27_variance))
                                             * (1. - coherence);
 
                                         // On a ramp the gradient grows with radius. A repeated stroke
@@ -635,12 +695,12 @@ fn refine_band(
                                         let repeat = gradient_turn(
                                             [right - left, bottom - top],
                                             [r - l, d - u],
-                                            variance,
+                                            v27_variance,
                                         );
                                         let strokes = gain
                                             * mid
                                             * repeat
-                                            * support
+                                            * v27_support
                                             * shadow
                                             * (1. - coherence * 0.6);
                                         let weave = gain
@@ -650,14 +710,14 @@ fn refine_band(
                                             * (1. - coherence);
                                         let taper = 1. / (1. + 0.8 * power_ratio + 0.4 * relative);
                                         let grain =
-                                            flat * fine * fine_gate * weak * (1. - dir.ridge);
+                                            flat * fine * fine_gate * weak * (1. - v27_dir.ridge);
                                         let balance = flat * mid * (isolated - 0.7 * gain * weak);
                                         let overshoot = gain * coherence * dir.edge * halo;
                                         let across = stroke_correction(
                                             |offset| low(i.wrapping_add_signed(offset)),
                                             row as isize,
                                             local,
-                                            variance,
+                                            v27_variance,
                                             gain,
                                         );
                                         // Protect textured areas with several directions,
@@ -666,16 +726,16 @@ fn refine_band(
                                         let texture = energy / (energy + 0.75) * (1. - coherence);
                                         let along = across * (1. - coherence)
                                             / (1. + 0.03 * power_ratio + 0.08 * relative);
-                                        let correction =
-                                            -0.11 * clump - 0.06 * grain - 0.03 * balance
-                                                + (0.17 * strokes + 0.15 * weave)
-                                                    * taper
-                                                    * (1. + 0.15 * faint_weight);
+                                        let grain_corr = -0.06 * grain - 0.03 * balance;
+                                        let ring_corr = -0.11 * clump
+                                            + (0.17 * strokes + 0.15 * weave)
+                                                * taper
+                                                * (1. + 0.15 * faint_weight);
                                         // Separate shorter variations from the broader ring
                                         // response. Limit recovery to supported shadows and
                                         // trim overshoot on single, coherent edges.
                                         let short =
-                                            0.037 * support * (mid - 1.6 * inner_band) * shadow;
+                                            0.037 * v27_support * (mid - 1.6 * inner_band) * shadow;
                                         let trim = 0.011 * mid * coherence * coherence;
                                         let bands = gain * (short - trim)
                                             / (1. + 0.2 * relative + 0.2 * power_ratio);
@@ -685,18 +745,22 @@ fn refine_band(
                                         let floor = 0.016 * dark.powi(7);
                                         let noise_weight =
                                             shadow_noise_weight(power, trace / 32., variance);
+                                        let sensor_weight =
+                                            shadow_noise_weight(power, trace / 32., v27_variance);
                                         let peaks = flat
                                             * (floor * mid * isolated
                                                 + 0.02 * isolated_peak(mid, variance));
                                         // Leave supported contours close to V26. Still undo
                                         // overshoot from the earlier sharpening pass, even
                                         // where the structure outweighs the noise.
-                                        let delta = noise_weight
-                                            * ((1. - texture) * correction + along + bands - peaks)
+                                        let delta = sensor_weight
+                                            * ((1. - texture) * grain_corr + along - peaks)
+                                            + noise_weight * ((1. - texture) * ring_corr + bands)
                                             - 0.06 * (1. - texture) * overshoot;
                                         // Recover contrast from the inner ring where a line
                                         // persists at both scales. Keep it off flat patches.
-                                        let axial = dir.ridge * (1. - coherence) * shadow * gain;
+                                        let axial =
+                                            v27_dir.ridge * (1. - coherence) * shadow * gain;
                                         let ridge = 0.025 * (1. - flat) * axial * inner_band;
                                         let spot = radial_peak(inner, outer, mid, variance);
                                         // Include the current pass when checking for extra
@@ -706,66 +770,63 @@ fn refine_band(
                                         let excess =
                                             gain * coherence * dir.edge * applied * projection
                                                 / (projection + 0.05 * variance);
-                                        let proposed = delta + noise_weight * (ridge - 0.13 * spot)
+                                        let spot_scale = 0.13 + 0.22 * excess_gate;
+                                        let proposed = delta
+                                            + sensor_weight * (ridge - spot_scale * spot)
                                             - 0.024 * excess;
                                         // Recover only a loss projected onto the middle band.
                                         // A narrow line has a consistent normal but opposite
                                         // flank gradients. Reject steps and crossing texture.
                                         let applied = prior + change + proposed;
                                         let lost = (-applied * mid).max(0.);
-                                        let recover = -applied * lost / (lost + 0.04 * variance);
-                                        let reliable =
-                                            coherence * coherence * dir.ridge * (1. - dir.edge);
+                                        let recover =
+                                            -applied * lost / (lost + 0.04 * v27_variance);
+                                        let reliable = coherence
+                                            * coherence
+                                            * v27_dir.ridge
+                                            * (1. - v27_dir.edge);
                                         let detail = 0.5 * reliable * coherence * coherence;
                                         // Correct broad overshoot away from the noise floor.
                                         // In deep shadows keep only the short-scale correction
                                         // on crossing ridges confirmed by both rings.
                                         let previous = contrast_change(src, i, row);
                                         let structure = 1. - noise_weight;
+                                        let sensor_structure = 1. - sensor_weight;
                                         let crossing =
-                                            dir.ridge * (1. - coherence) * (1. - dir.edge);
-                                        let short = 0.024 * structure * (mid - inner_band)
+                                            v27_dir.ridge * (1. - coherence) * (1. - v27_dir.edge);
+                                        let short = 0.024 * sensor_structure * (mid - inner_band)
                                             + 0.04 * previous.fine;
-                                        let broad = 0.036
+                                        let broad = (0.036 + 0.024 * excess_gate)
                                             * structure
                                             * (1. - 0.5 * dark)
                                             * previous.excess(mid, variance);
                                         #[cfg(test)]
-                                        let v27_delta = match ablation {
+                                        match ablation {
                                             V27Ablation::NoDirectionalRecovery
                                             | V27Ablation::FixedNoiseAndNoDirection(_) => {
-                                                // Keep isotropic clump/grain/balance/peak/spot/overshoot/broad suppression,
-                                                // zero directional recovery terms (strokes/weave/along/ridge/recover/crossing).
-                                                let iso_corr =
-                                                    -0.11 * clump - 0.06 * grain - 0.03 * balance;
-                                                let iso_delta = noise_weight
-                                                    * ((1. - texture) * iso_corr - peaks)
+                                                let iso_delta = sensor_weight
+                                                    * ((1. - texture) * grain_corr - peaks)
+                                                    + noise_weight
+                                                        * ((1. - texture) * (-0.11 * clump))
                                                     - 0.06 * (1. - texture) * overshoot;
-                                                iso_delta
-                                                    - noise_weight * 0.13 * spot
+                                                change += iso_delta
+                                                    - sensor_weight * (spot_scale * spot)
                                                     - 0.024 * excess
-                                                    - gain * broad
+                                                    - gain * broad;
                                             }
                                             V27Ablation::NoCoarseOvershoot => {
-                                                proposed
-                                                    + gain * detail * recover
-                                                    + gain * (crossing * dark * short)
+                                                change += proposed + gain * detail * recover;
+                                                change += gain * (crossing * dark * short);
                                             }
                                             _ => {
-                                                proposed
-                                                    + gain * detail * recover
-                                                    + gain * (crossing * dark * short - broad)
+                                                change += proposed + gain * detail * recover;
+                                                change += gain * (crossing * dark * short - broad);
                                             }
-                                        };
-                                        #[cfg(test)]
-                                        {
-                                            change += v27_delta;
                                         }
                                         #[cfg(not(test))]
                                         {
-                                            change += proposed
-                                                + gain * detail * recover
-                                                + gain * (crossing * dark * short - broad);
+                                            change += proposed + gain * detail * recover;
+                                            change += gain * (crossing * dark * short - broad);
                                         }
                                     }
                                 }
@@ -819,7 +880,7 @@ mod tests {
             .map(|p| rgb_to_yc_only(p[0], p[1], p[2]).0)
             .collect();
         let mut guide = super::super::bands::Guide::new(input, 32);
-        refine(&mut output, &mut guide, &src, iso, sharp, version);
+        refine(&mut output, &mut guide, &src, iso, sharp, version, None);
         output
     }
 
@@ -943,7 +1004,7 @@ mod tests {
         let render = |rows| {
             let mut out = input.clone();
             let mut guide = super::super::bands::Guide::new(&input, rows);
-            refine(&mut out, &mut guide, &original, 6400, 0.35, 27);
+            refine(&mut out, &mut guide, &original, 6400, 0.35, 27, None);
             out
         };
         let full = render(input.height() as usize);

@@ -99,6 +99,17 @@ inline float relativeNoise(constant Params &p, float signal) {
     }
     return p.profile[6];
 }
+inline float relativeV27Noise(constant Params &p, float signal) {
+    const float bins[] = {0.003f,0.006f,0.012f,0.024f,0.048f,0.096f,0.192f};
+    if (signal<=bins[0]) return p.v27_profile[0];
+    for(int j=1;j<7;j++) {
+        if(signal<=bins[j]) {
+            float t=quotient(signal-bins[j-1],bins[j-1]);
+            return p.v27_profile[j-1]+t*(p.v27_profile[j]-p.v27_profile[j-1]);
+        }
+    }
+    return p.v27_profile[6];
+}
 
 kernel void detail_pass(Guide g [[buffer(0)]], device packed_float3* out [[buffer(1)]],
                         constant Params &p [[buffer(2)]], uint2 pos [[thread_position_in_grid]]) {
@@ -213,33 +224,43 @@ kernel void detail_pass(Guide g [[buffer(0)]], device packed_float3* out [[buffe
                     float clump=0.12f*(mid+fine+change)*fourth(dark)+0.1f*mid*(isolated-gain*weak);
                     change+=gain*(line+weave-overshoot)-unsupported*(0.22f*fine*fineGate*weak+clump);
                     if(p.version>=27) {
+                        float v27Ratio=relativeV27Noise(p,mean);
+                        float excessNoise=max(v27Ratio-ratio,0.0f);
+                        float excessGate=quotient(excessNoise,excessNoise+1.0f);
+                        float v27Variance=noise*v27Ratio;
+                        float v27Support=quotient(strength,strength+0.5f*v27Ratio);
+                        float v27Step=agreement(right-left,bottom-top,r-l,d-u,v27Variance);
+                        float v27RidgeDir=agreement((left+right-top-bottom)*0.25f,(a+e-b-c)*0.25f,
+                            (l+r-u-d)*0.25f,(nw+se-ne-sw)*0.25f,0.15f*v27Variance);
                         float farVal=(box3(g,i-6,w)+box3(g,i+6,w)+box3(g,i-6*w,w)+box3(g,i+6*w,w)
                                      +box3(g,i-4*w-4,w)+box3(g,i-4*w+4,w)+box3(g,i+4*w-4,w)+box3(g,i+4*w+4,w))*0.125f;
                         float wide=mean-farVal;
                         float v27Proj=max(wide*(mid+fine+change),0.0f);
-                        float v27Clump=wide*quotient(v27Proj,v27Proj+0.05f*variance)*(1.0f-coherence);
-                        float repeat=gradientTurn(right-left,bottom-top,r-l,d-u,variance);
-                        float strokes=gain*mid*repeat*support*shadow*(1.0f-coherence*0.6f);
+                        float v27Clump=wide*quotient(v27Proj,v27Proj+0.05f*v27Variance)*(1.0f-coherence);
+                        float repeat=gradientTurn(right-left,bottom-top,r-l,d-u,v27Variance);
+                        float strokes=gain*mid*repeat*v27Support*shadow*(1.0f-coherence*0.6f);
                         float v27Weave=gain*shadow*support*(inner-0.32f*mid)*(1.0f-coherence);
                         float taper=quotient(1.0f,1.0f+0.8f*powerRatio+0.4f*relative);
-                        float v27Grain=flatness*fine*fineGate*weak*(1.0f-ridge);
+                        float v27Grain=flatness*fine*fineGate*weak*(1.0f-v27RidgeDir);
                         float v27Balance=flatness*mid*(isolated-0.7f*gain*weak);
                         float v27Overshoot=gain*coherence*step*halo;
-                        float across=strokeCorrection(g,i,w,center,variance,gain);
+                        float across=strokeCorrection(g,i,w,center,v27Variance,gain);
                         float energy=powerRatio*powerRatio;
                         float v27Texture=quotient(energy,energy+0.75f)*(1.0f-coherence);
                         float v27Along=quotient(across*(1.0f-coherence),1.0f+0.03f*powerRatio+0.08f*relative);
-                        float correction=-0.11f*v27Clump-0.06f*v27Grain-0.03f*v27Balance
-                            +(0.17f*strokes+0.15f*v27Weave)*taper*(1.0f+0.15f*p.fine);
-                        float shortTerm=0.037f*support*(mid-1.6f*inner)*shadow;
+                        float grainCorr=-0.06f*v27Grain-0.03f*v27Balance;
+                        float ringCorr=-0.11f*v27Clump+(0.17f*strokes+0.15f*v27Weave)*taper*(1.0f+0.15f*p.fine);
+                        float shortTerm=0.037f*v27Support*(mid-1.6f*inner)*shadow;
                         float v27Trim=0.011f*mid*coherence*coherence;
                         float bands=quotient(gain*(shortTerm-v27Trim),1.0f+0.2f*relative+0.2f*powerRatio);
                         float v27Floor=0.016f*pow7(dark);
                         float noiseWeight=shadowNoiseWeight(power,quotient(trace,32.0f),variance);
+                        float sensorWeight=shadowNoiseWeight(power,quotient(trace,32.0f),v27Variance);
                         float peaks=flatness*(v27Floor*mid*isolated+0.02f*isolatedPeak(mid,variance));
-                        float v27Delta=noiseWeight*((1.0f-v27Texture)*correction+v27Along+bands-peaks)
+                        float v27Delta=sensorWeight*((1.0f-v27Texture)*grainCorr+v27Along-peaks)
+                            +noiseWeight*((1.0f-v27Texture)*ringCorr+bands)
                             -0.06f*(1.0f-v27Texture)*v27Overshoot;
-                        float axial=ridge*(1.0f-coherence)*shadow*gain;
+                        float axial=v27RidgeDir*(1.0f-coherence)*shadow*gain;
                         float v27Ridge=0.025f*(1.0f-flatness)*axial*inner;
                         float innerRing[8]={left,right,top,bottom,a,b,c,e};
                         float outerRing[8]={l,r,u,d,nw,ne,sw,se};
@@ -247,18 +268,20 @@ kernel void detail_pass(Guide g [[buffer(0)]], device packed_float3* out [[buffe
                         float applied1=prior+change+v27Delta;
                         float proj1=max(applied1*mid,0.0f);
                         float excess=quotient(gain*coherence*step*applied1*proj1,proj1+0.05f*variance);
-                        float proposed=v27Delta+noiseWeight*(v27Ridge-0.13f*spot)-0.024f*excess;
+                        float spotScale=0.13f+0.22f*excessGate;
+                        float proposed=v27Delta+sensorWeight*(v27Ridge-spotScale*spot)-0.024f*excess;
                         float applied2=prior+change+proposed;
                         float lost=max(-applied2*mid,0.0f);
-                        float recover=quotient(-applied2*lost,lost+0.04f*variance);
-                        float reliable=coherence*coherence*ridge*(1.0f-step);
+                        float recover=quotient(-applied2*lost,lost+0.04f*v27Variance);
+                        float reliable=coherence*coherence*v27RidgeDir*(1.0f-v27Step);
                         float v27Detail=0.5f*reliable*coherence*coherence;
                         change+=proposed+gain*v27Detail*recover;
                         ContrastChange prev=contrastChange(g,i,w);
                         float structure=1.0f-noiseWeight;
-                        float crossing=ridge*(1.0f-coherence)*(1.0f-step);
-                        float shortCorr=0.024f*structure*(mid-inner)+0.04f*prev.fine;
-                        float broadCorr=0.036f*structure*(1.0f-0.5f*dark)*contrastExcess(prev.coarse,mid,variance);
+                        float sensorStructure=1.0f-sensorWeight;
+                        float crossing=v27RidgeDir*(1.0f-coherence)*(1.0f-v27Step);
+                        float shortCorr=0.024f*sensorStructure*(mid-inner)+0.04f*prev.fine;
+                        float broadCorr=(0.036f+0.024f*excessGate)*structure*(1.0f-0.5f*dark)*contrastExcess(prev.coarse,mid,variance);
                         change+=gain*(crossing*dark*shortCorr-broadCorr);
                     }
                 }

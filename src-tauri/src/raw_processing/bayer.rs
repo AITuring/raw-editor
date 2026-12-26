@@ -26,7 +26,11 @@ pub(super) fn develop(
     scale: f32,
     iso: u32,
     version: u32,
-) -> Result<(RgbF32, Option<u32>)> {
+) -> Result<(
+    RgbF32,
+    Option<u32>,
+    Option<crate::image_processing::SensorNoisePrior>,
+)> {
     let full = Rect::new(Point::new(0, 0), raw.dim());
     let active = raw.active_area.unwrap_or(full).intersection(&full);
     let crop = raw
@@ -51,12 +55,22 @@ pub(super) fn develop(
     };
     mosaic.par_iter_mut().for_each(|v| *v *= scale);
     let mut neural_version = None;
+    let mut noise_prior = None;
     if version >= 11 && iso > 800 {
         let _stage = crate::export_timing::Stage::BayerDenoise.enter();
         let noise = denoise::Noise::new(&raw.make, &raw.model, iso);
-        if version >= 17 {
-            neural_version =
-                neural::prefilter(mosaic, raw.width, active, pattern, noise, iso, version);
+        if version >= 17
+            && let Some((ver, measured)) =
+                neural::prefilter(mosaic, raw.width, active, pattern, noise, iso, version)
+        {
+            neural_version = Some(ver);
+            noise_prior = Some(
+                crate::image_processing::SensorNoisePrior::from_measured_cfa(
+                    measured.read,
+                    measured.shot,
+                    iso,
+                ),
+            );
         }
         if neural_version.is_none() {
             denoise::prefilter(mosaic, raw.width, active, pattern, noise);
@@ -74,7 +88,7 @@ pub(super) fn develop(
     } else {
         sensor.interpolate(active, crop)
     };
-    Ok((rgb, neural_version))
+    Ok((rgb, neural_version, noise_prior))
 }
 
 struct Mosaic<'a> {

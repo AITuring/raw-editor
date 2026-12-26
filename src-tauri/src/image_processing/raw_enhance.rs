@@ -17,6 +17,27 @@ mod nonlocal;
 mod spatial;
 mod wavelet;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SensorNoisePrior {
+    pub read: f32,
+    pub shot: f32,
+}
+
+impl SensorNoisePrior {
+    pub const GENERIC: Self = Self {
+        read: 0.000004,
+        shot: 0.00085,
+    };
+
+    pub fn from_measured_cfa(read: f32, shot: f32, iso: u32) -> Self {
+        let gain = (iso.clamp(100, 12800) as f32 / 6400.).max(1e-6);
+        Self {
+            read: (2.0 * read / gain).clamp(0.000001, 0.000032),
+            shot: (shot / gain).clamp(0.00020, 0.00450),
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) use spatial::{V27Ablation, last_profile_diag, set_v27_ablation};
 
@@ -56,9 +77,10 @@ pub(super) fn enhance_rgb32f_buffer(
     color_nr_inv_sigma: f32,
     sharpening_amount: f32,
 ) {
-    enhance_buffer(buffer, color_nr_inv_sigma, sharpening_amount, None, 0);
+    enhance_buffer(buffer, color_nr_inv_sigma, sharpening_amount, None, 0, None);
 }
 
+#[cfg(test)]
 pub(crate) fn enhance_sensor_rgb(
     buffer: &mut Rgb32FImage,
     amount: f32,
@@ -66,12 +88,24 @@ pub(crate) fn enhance_sensor_rgb(
     iso: u32,
     version: u32,
 ) {
+    enhance_sensor_rgb_with_prior(buffer, amount, sharpening, iso, version, None);
+}
+
+pub(crate) fn enhance_sensor_rgb_with_prior(
+    buffer: &mut Rgb32FImage,
+    amount: f32,
+    sharpening: f32,
+    iso: u32,
+    version: u32,
+    noise_prior: Option<SensorNoisePrior>,
+) {
     enhance_buffer(
         buffer,
         amount.clamp(0.0, 1.0),
         sharpening,
         Some(iso),
         version,
+        noise_prior,
     );
 }
 
@@ -81,6 +115,7 @@ fn enhance_buffer(
     sharpening_amount: f32,
     sensor_iso: Option<u32>,
     version: u32,
+    noise_prior: Option<SensorNoisePrior>,
 ) {
     let w = buffer.width() as usize;
     let h = buffer.height() as usize;
@@ -99,6 +134,7 @@ fn enhance_buffer(
                 iso,
                 version,
                 128,
+                noise_prior,
             );
         }
         return;

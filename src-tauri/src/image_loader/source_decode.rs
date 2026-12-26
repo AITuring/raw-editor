@@ -169,6 +169,7 @@ pub(crate) fn load_base_image_from_bytes_with_exif_persistence(
                         color_nr: color_nr_setting,
                         sharpening: sharpening_amount,
                         style: decode.style,
+                        noise_prior: sensor.noise_prior,
                     }
                     .apply(&mut image, dcp_profile.as_ref());
                     log::info!(

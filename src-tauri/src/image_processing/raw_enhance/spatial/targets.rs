@@ -49,7 +49,7 @@ fn response(kind: Target, iso: u32, base: f32, width: f32, amplitude: f32) -> [R
         let mut guide = Guide::new(&input, 32);
         for (response, version) in responses.iter_mut().zip([26, 27]) {
             let mut output = input.clone();
-            refine(&mut output, &mut guide, &src, iso, 0.35, version);
+            refine(&mut output, &mut guide, &src, iso, 0.35, version, None);
             let mut dot = 0.;
             let mut energy = 0.;
             let mut errors = [0.; 2];
@@ -197,7 +197,7 @@ fn stripe_response(iso: u32, base: f32, angle: f32, period: f32, factor: f32) ->
         let mut guide = Guide::new(&input, 32);
         for (gain, version) in gains.iter_mut().zip([26, 27]) {
             let mut output = input.clone();
-            refine(&mut output, &mut guide, &original, iso, 0.35, version);
+            refine(&mut output, &mut guide, &original, iso, 0.35, version, None);
             let mut dot = 0.;
             let mut energy = 0.;
             for y in 16..48 {
