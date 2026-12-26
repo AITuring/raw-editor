@@ -1280,3 +1280,148 @@ fn flat_noise_sweep(versions: [u32; 2], isos: [u32; 4], mut seed: u32) {
         assert!(lower_coarse > 16);
     }
 }
+
+#[test]
+#[ignore = "requires RAW_EDITOR_ACR_PAIRS with 5 Sony A7R V crops"]
+fn v27_a7rv_five_crops_noise_vs_direction_ablation() {
+    use crate::image_processing::{V27Ablation, last_profile_diag, set_v27_ablation};
+
+    let dir = std::path::PathBuf::from(std::env::var_os("RAW_EDITOR_ACR_PAIRS").unwrap());
+    let lut: [f32; 256] = std::array::from_fn(|code| {
+        let x = code as f32 / 255.;
+        if x <= 0.04045 {
+            x / 12.92
+        } else {
+            ((x + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    let keys = [
+        "Sony_A7RV-DSC02993",
+        "Sony_A7RV-DSC00820",
+        "Sony_A7RV-DSC08355",
+        "Sony_A7RV-DSC01950",
+        "Sony_A7RV-DSC00387",
+    ];
+    let configs = [
+        (
+            "orig",
+            712381_u32,
+            180712_u32,
+            [1.9, 1., 1.55],
+            [2500_u32, 6400],
+        ),
+        ("rot90", 783711, 801978, [2.15, 1., 1.35], [3200, 8000]),
+        ("rot180", 918403, 726541, [2.05, 1., 1.45], [4000, 10000]),
+        ("rot270", 317412, 263703, [1.8, 1., 1.65], [5000, 12500]),
+    ];
+    let modes = [
+        ("v27_base", V27Ablation::Baseline),
+        ("noise_1.0", V27Ablation::FixedNoiseRatio(1.0)),
+        ("noise_2.0", V27Ablation::FixedNoiseRatio(2.0)),
+        ("unclamped_prof", V27Ablation::UnclampedProfile),
+        ("no_dir_recov", V27Ablation::NoDirectionalRecovery),
+        ("no_coarse_ov", V27Ablation::NoCoarseOvershoot),
+        ("noise2_nodir", V27Ablation::FixedNoiseAndNoDirection(2.0)),
+    ];
+
+    // [mode_idx][0=total, 1=coarse_err_wins, 2=coarse_resp_wins, 3=fine_err_wins]
+    let mut summary = vec![[0usize; 4]; modes.len()];
+    let mut sum_coarse_delta = vec![0.0f64; modes.len()];
+    let mut sum_fine_delta = vec![0.0f64; modes.len()];
+    let mut fine_total = 0usize;
+
+    for (orient_idx, (orient_name, mut rng, mut coarse_rng, gains, isos)) in
+        configs.into_iter().enumerate()
+    {
+        for key in keys {
+            let image = image::open(dir.join(format!("{key}-acr-detail.png")))
+                .unwrap()
+                .to_rgb8();
+            let image = match orient_idx {
+                0 => image,
+                1 => image::imageops::rotate90(&image),
+                2 => image::imageops::rotate180(&image),
+                _ => image::imageops::rotate270(&image),
+            };
+            let truth: Vec<_> = image
+                .pixels()
+                .map(|p| p.0.map(|v| lut[v as usize]))
+                .collect();
+            for iso in isos {
+                let mut net = network(RGGB);
+                net.noise = Noise::new("Sony", "ILCE-7RM5", iso);
+                net.strength = (iso as f32 / 1600.).log2().min(1.);
+                let field: Vec<_> = (0..644 * 644).map(|_| normal(&mut coarse_rng)).collect();
+                let raw: Vec<_> = truth
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| {
+                        let c = RGGB[2 * (i / 640 % 2) + i % 2];
+                        let v = p[c] / gains[c];
+                        let mut z = normal(&mut rng);
+                        let first = (i / 640) * 644 + i % 640;
+                        let mut sum = 0.;
+                        for y in 0..5 {
+                            let row = first + y * 644;
+                            sum += field[row..row + 5].iter().sum::<f32>();
+                        }
+                        z += 0.20 * (sum / 5.);
+                        (v + z * (net.noise.read + net.noise.shot * v).sqrt()).clamp(0., 1.)
+                    })
+                    .collect();
+
+                set_v27_ablation(V27Ablation::Baseline);
+                let rgb_v26 = render(&net, &raw, 640, gains, iso, 26);
+                let base_coarse = dim_texture_band(&truth, &rgb_v26, 4);
+                let base_fine = dim_texture_band(&truth, &rgb_v26, 2);
+                let Some((_, c_err_26, c_resp_26)) = base_coarse else {
+                    continue;
+                };
+                if base_fine.is_some() {
+                    fine_total += 1;
+                }
+
+                for (m_idx, (m_name, mode)) in modes.iter().enumerate() {
+                    set_v27_ablation(*mode);
+                    let rgb_v27 = render(&net, &raw, 640, gains, iso, 27);
+                    let (_, c_err_27, c_resp_27) = dim_texture_band(&truth, &rgb_v27, 4).unwrap();
+                    summary[m_idx][0] += 1;
+                    summary[m_idx][1] += usize::from(c_err_27 < c_err_26);
+                    summary[m_idx][2] +=
+                        usize::from((c_resp_27 - 1.).abs() < (c_resp_26 - 1.).abs());
+                    sum_coarse_delta[m_idx] += c_err_27 - c_err_26;
+
+                    if let Some((_, f_err_26, _)) = base_fine {
+                        let (_, f_err_27, _) = dim_texture_band(&truth, &rgb_v27, 2).unwrap();
+                        summary[m_idx][3] += usize::from(f_err_27 < f_err_26);
+                        sum_fine_delta[m_idx] += f_err_27 - f_err_26;
+                    }
+                    if m_idx == 0 && orient_idx == 0 {
+                        let (prof, raw_p) = last_profile_diag();
+                        println!(
+                            "PROF {orient_name} {key} ISO{iso}: profile={prof:?} raw_power={raw_p:?}"
+                        );
+                    }
+                    if orient_idx == 0 && m_idx == 0 {
+                        println!(
+                            "PAIR {orient_name} {key} ISO{iso} {m_name}: coarse_err {c_err_26:.6}->{c_err_27:.6} (d={:+.6}) resp {c_resp_26:.5}->{c_resp_27:.5}",
+                            c_err_27 - c_err_26
+                        );
+                    }
+                }
+            }
+        }
+    }
+    set_v27_ablation(V27Ablation::Baseline);
+
+    println!("\n=== V27 A7R V 5-Crop Ablation Summary (40 orientation/ISO pairs) ===");
+    for (m_idx, (m_name, _)) in modes.iter().enumerate() {
+        let [tot, cw, rw, fw] = summary[m_idx];
+        let avg_cd = sum_coarse_delta[m_idx] / tot.max(1) as f64;
+        let avg_fd = sum_fine_delta[m_idx] / fine_total.max(1) as f64;
+        println!(
+            "{m_name:<15} coarse_err_wins={cw:2}/{tot} ({:5.1}%) avg_dCoarse={avg_cd:+.6} | coarse_resp_wins={rw:2}/{tot} | fine_err_wins={fw:2}/{fine_total} avg_dFine={avg_fd:+.6}",
+            100.0 * cw as f64 / tot.max(1) as f64
+        );
+    }
+}

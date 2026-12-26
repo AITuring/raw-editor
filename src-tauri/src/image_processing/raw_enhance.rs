@@ -17,6 +17,9 @@ mod nonlocal;
 mod spatial;
 mod wavelet;
 
+#[cfg(test)]
+pub(crate) use spatial::{V27Ablation, last_profile_diag, set_v27_ablation};
+
 #[inline(always)]
 pub(super) fn rgb_to_yc_only(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
     let y = 0.299 * r + 0.587 * g + 0.114 * b;

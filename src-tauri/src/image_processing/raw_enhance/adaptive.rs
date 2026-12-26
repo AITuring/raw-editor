@@ -47,6 +47,43 @@ impl Profile {
         }))
     }
 
+    #[cfg(test)]
+    pub(super) fn estimate_unclamped(src: &[f32], w: usize, scale: f32) -> (Self, [f32; BANDS]) {
+        let h = src.len() / w;
+        let step = w.max(h).div_ceil(384).max(3);
+        let mut bands: [Vec<f32>; BANDS] = Default::default();
+        for y in (0..h.saturating_sub(2)).step_by(step) {
+            for x in (0..w.saturating_sub(2)).step_by(step) {
+                let i = y * w + x;
+                let [a, b, c, d] = [i, i + 2, i + 2 * w, i + 2 * w + 2].map(|j| src[j]);
+                let m = (a + b + c + d) * 0.25;
+                if !(0.002..0.256).contains(&m) || a.min(b).min(c).min(d) <= 0. {
+                    continue;
+                }
+                let variance = scale * (0.000004 + 0.00085 * m);
+                let z = 0.5 * ((a - b) - (c - d)).abs() / variance.sqrt();
+                bands[((m * 500.).log2() as usize).min(BANDS - 1)].push(z);
+            }
+        }
+        let mut raw_powers = [f32::NAN; BANDS];
+        let mut ratios = [1.; BANDS];
+        for (idx, mut bin) in bands.into_iter().enumerate() {
+            let n = bin.len();
+            if n < 192 {
+                continue;
+            }
+            let (_, median, _) = bin.select_nth_unstable_by(n / 2, f32::total_cmp);
+            let power = (*median / 0.67449).powi(2);
+            raw_powers[idx] = power;
+            if !(0.12..4.5).contains(&power) {
+                continue;
+            }
+            let confidence = ((n - 192) as f32 / 640.).min(1.);
+            ratios[idx] = 1. + confidence * ((power / 0.65).clamp(0.55, 2.8) - 1.);
+        }
+        (Self(ratios), raw_powers)
+    }
+
     #[inline]
     pub(super) fn relative(&self, signal: f32) -> f32 {
         let j = SIGNALS.partition_point(|&s| s < signal);

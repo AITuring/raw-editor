@@ -5,6 +5,33 @@ use super::rgb_to_yc_only;
 use image::Rgb32FImage;
 use rayon::prelude::*;
 
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum V27Ablation {
+    Baseline,
+    FixedNoiseRatio(f32),
+    UnclampedProfile,
+    NoDirectionalRecovery,
+    NoCoarseOvershoot,
+    FixedNoiseAndNoDirection(f32),
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static V27_ABLATION: std::cell::Cell<V27Ablation> = const { std::cell::Cell::new(V27Ablation::Baseline) };
+    static LAST_PROFILE_DIAG: std::cell::RefCell<([f32; 7], [f32; 7])> = const { std::cell::RefCell::new(([0.; 7], [0.; 7])) };
+}
+
+#[cfg(test)]
+pub(crate) fn set_v27_ablation(mode: V27Ablation) {
+    V27_ABLATION.with(|cell| cell.set(mode));
+}
+
+#[cfg(test)]
+pub(crate) fn last_profile_diag() -> ([f32; 7], [f32; 7]) {
+    LAST_PROFILE_DIAG.with(|cell| *cell.borrow())
+}
+
 // Gradient centers at ±4, centered differences at ±2 and a 3x3 box.
 const RADIUS: usize = 7;
 
@@ -182,13 +209,34 @@ pub(super) fn refine(
     let weight = (iso as f32 / 1600.).log2().min(1.);
     // Estimate once for the whole frame, never separately for each strip.
     let variance_scale = (iso as f32 / 6400.).min(2.) * (1. - 0.24 * weight);
+    #[cfg(test)]
+    let ablation = V27_ABLATION.with(|cell| cell.get());
+    #[cfg(test)]
+    let profile = (version >= 23).then(|| {
+        let base = super::adaptive::Profile::estimate(original, w, variance_scale);
+        let (unclamped, raw_powers) =
+            super::adaptive::Profile::estimate_unclamped(original, w, variance_scale);
+        LAST_PROFILE_DIAG.with(|cell| *cell.borrow_mut() = (base.0, raw_powers));
+        if matches!(ablation, V27Ablation::UnclampedProfile) {
+            unclamped
+        } else {
+            base
+        }
+    });
+    #[cfg(not(test))]
     let profile =
         (version >= 23).then(|| super::adaptive::Profile::estimate(original, w, variance_scale));
     let row = 3 * w;
     let mut low_pass = Vec::new();
     // Keep experimental recipes on their CPU reference until their filters stabilize.
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    let mut detail = super::metal::Detail::new(version, iso, sharpening, profile.as_ref());
+    let mut detail = {
+        #[cfg(test)]
+        let use_metal = ablation == V27Ablation::Baseline;
+        #[cfg(not(test))]
+        let use_metal = true;
+        use_metal.then(|| super::metal::Detail::new(version, iso, sharpening, profile.as_ref()))
+    };
     // Include the three extra rows needed for the border taper.
     bands.visit(
         buffer,
@@ -214,7 +262,9 @@ pub(super) fn refine(
         },
         |rows, first, src| {
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-            if detail.apply(src, rows, w, first) {
+            if let Some(detail) = detail.as_mut()
+                && detail.apply(src, rows, w, first)
+            {
                 return;
             }
             // The directional pass revisits the same 3x3 means across
@@ -232,6 +282,8 @@ pub(super) fn refine(
                     version,
                     profile.as_ref(),
                     |j| low_pass[j / 3],
+                    #[cfg(test)]
+                    ablation,
                 );
             } else {
                 refine_band(
@@ -244,6 +296,8 @@ pub(super) fn refine(
                     version,
                     profile.as_ref(),
                     |j| src[j - row + 2] + src[j + 2] + src[j + row + 2],
+                    #[cfg(test)]
+                    ablation,
                 );
             }
         },
@@ -282,6 +336,7 @@ fn refine_band(
     version: u32,
     profile: Option<&super::adaptive::Profile>,
     low: impl Fn(usize) -> f32 + Sync + Copy,
+    #[cfg(test)] ablation: V27Ablation,
 ) {
     let row = 3 * w;
     let h = src.len() / row;
@@ -407,6 +462,13 @@ fn refine_band(
                 if let Some(profile) = profile {
                     // Both the outer ring and surrounding gradients must carry
                     // signal. A noisy center alone must never trigger a boost.
+                    #[cfg(test)]
+                    let noise_ratio = match ablation {
+                        V27Ablation::FixedNoiseRatio(r)
+                        | V27Ablation::FixedNoiseAndNoDirection(r) => r,
+                        _ => profile.relative(mean),
+                    };
+                    #[cfg(not(test))]
                     let noise_ratio = profile.relative(mean);
                     let variance = noise * noise_ratio;
                     let power_ratio = power / variance;
@@ -655,7 +717,6 @@ fn refine_band(
                                         let reliable =
                                             coherence * coherence * dir.ridge * (1. - dir.edge);
                                         let detail = 0.5 * reliable * coherence * coherence;
-                                        change += proposed + gain * detail * recover;
                                         // Correct broad overshoot away from the noise floor.
                                         // In deep shadows keep only the short-scale correction
                                         // on crossing ridges confirmed by both rings.
@@ -669,7 +730,43 @@ fn refine_band(
                                             * structure
                                             * (1. - 0.5 * dark)
                                             * previous.excess(mid, variance);
-                                        change += gain * (crossing * dark * short - broad);
+                                        #[cfg(test)]
+                                        let v27_delta = match ablation {
+                                            V27Ablation::NoDirectionalRecovery
+                                            | V27Ablation::FixedNoiseAndNoDirection(_) => {
+                                                // Keep isotropic clump/grain/balance/peak/spot/overshoot/broad suppression,
+                                                // zero directional recovery terms (strokes/weave/along/ridge/recover/crossing).
+                                                let iso_corr =
+                                                    -0.11 * clump - 0.06 * grain - 0.03 * balance;
+                                                let iso_delta = noise_weight
+                                                    * ((1. - texture) * iso_corr - peaks)
+                                                    - 0.06 * (1. - texture) * overshoot;
+                                                iso_delta
+                                                    - noise_weight * 0.13 * spot
+                                                    - 0.024 * excess
+                                                    - gain * broad
+                                            }
+                                            V27Ablation::NoCoarseOvershoot => {
+                                                proposed
+                                                    + gain * detail * recover
+                                                    + gain * (crossing * dark * short)
+                                            }
+                                            _ => {
+                                                proposed
+                                                    + gain * detail * recover
+                                                    + gain * (crossing * dark * short - broad)
+                                            }
+                                        };
+                                        #[cfg(test)]
+                                        {
+                                            change += v27_delta;
+                                        }
+                                        #[cfg(not(test))]
+                                        {
+                                            change += proposed
+                                                + gain * detail * recover
+                                                + gain * (crossing * dark * short - broad);
+                                        }
                                     }
                                 }
                                 // Both bands can suppress the same peak

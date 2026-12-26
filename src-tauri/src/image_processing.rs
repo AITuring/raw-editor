@@ -136,6 +136,8 @@ mod raw_enhance;
 
 pub(crate) use raw_enhance::enhance_sensor_rgb;
 pub use raw_enhance::remove_raw_artifacts_and_enhance;
+#[cfg(test)]
+pub(crate) use raw_enhance::{V27Ablation, last_profile_diag, set_v27_ablation};
 
 mod scopes;
 

@@ -1,51 +1,55 @@
 {
   "schema": 1,
   "task": "ENG.4",
-  "method": "strict_clippy_release_signing_audit_v1",
-  "production_impact": "read_only_release_audit_no_code_change",
+  "method": "strict_clippy_release_signing_audit_v2",
+  "observed_at_utc": "2026-12-26T11:05:00+00:00",
+  "production_impact": "ci_release_hardening_and_audit_refresh",
   "status": "open",
   "checks": [
     {
       "name": "strict clippy workflow exists",
-      "status": "pass"
+      "status": "pass",
+      "evidence": ".github/workflows/lint.yml runs cargo clippy --all-targets --all-features -- -D warnings on main, v1, and PRs"
     },
     {
       "name": "strict clippy current checkout",
-      "status": "fail",
+      "status": "pass",
       "command": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings",
-      "exit_code": 101,
-      "diagnostics": 326,
-      "target_diagnostics": {
-        "lib": 141,
-        "lib test": 185
-      },
-      "note": "strict lint remains nonzero; the current all-targets snapshot reports separate lib and lib test totals after cfg(test) isolation. Ordinary cargo check remains separate."
+      "exit_code": 0,
+      "diagnostics": 0,
+      "note": "All targets and features pass with zero warnings."
     },
     {
-      "name": "release workflow publishes artifacts",
-      "status": "pass"
+      "name": "release workflow publishes artifacts with SHA256SUMS",
+      "status": "pass",
+      "evidence": ".github/workflows/release.yml collects desktop matrix bundles, generates SHA256SUMS.txt, and publishes via gh release create"
     },
     {
       "name": "desktop release platform matrix",
       "status": "pass",
-      "note": "build/publish matrix exists; this is not signing evidence"
+      "note": "windows-latest/windows-11-arm/macos-14/macos-15-intel/ubuntu-22.04/ubuntu-24.04 (x64 & arm64) build matrix exists"
+    },
+    {
+      "name": "macOS arm64 local bundle smoke",
+      "status": "pass",
+      "evidence": "RAW Editor.app + RAW Editor_0.1.0_aarch64.dmg (37 MB, hdiutil verify VALID) built and smoke-tested on Apple Silicon with bundled lensfun_db, libonnxruntime.dylib, and 60MP alpha7R V headless export (1.87s)"
     },
     {
       "name": "macOS signing and notarization",
       "status": "open",
-      "evidence": "no Apple signing identity, notarization or stapling step found in release/build workflows"
+      "evidence": "build.yml and release.yml now wire APPLE_CERTIFICATE / APPLE_SIGNING_IDENTITY / APPLE_ID / APPLE_API_* secrets via secrets: inherit, but no signed/notarized/stapled release run with production credentials is recorded yet"
     },
     {
       "name": "Windows signing",
       "status": "open",
-      "evidence": "Windows package build exists, but no certificate/signing step is recorded"
+      "evidence": "build.yml wires TAURI_SIGNING_PRIVATE_KEY env hooks, but no Windows Authenticode certificate or signed installer verification is recorded yet"
     },
     {
       "name": "Linux distribution verification",
       "status": "open",
-      "evidence": "Linux artifacts are uploaded, but no install/smoke/distribution acceptance record is present"
+      "evidence": "Linux .deb/.rpm/.AppImage artifacts are built in CI, but no Linux install/launch/export smoke acceptance record is present"
     }
   ],
-  "decision": "keep ENG.4 open: strict clippy fails and signing/notarization/distribution evidence is incomplete",
-  "next_step": "fix strict clippy in a scoped pass, then add verified signing/notarization/distribution acceptance evidence"
+  "decision": "keep ENG.4 open: strict clippy, release SHA256SUMS, signing env hooks, and macOS arm64 bundle smoke pass, but signed/notarized macOS/Windows runs and Linux distribution smoke remain open",
+  "next_step": "configure production Apple/Windows signing secrets in GitHub Actions and record signed release + Linux/Windows install smoke evidence"
 }

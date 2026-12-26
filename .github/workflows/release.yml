@@ -95,6 +95,7 @@ jobs:
       build-args: ${{ matrix.args }}
       asset-prefix: ${{ matrix.asset-prefix }}
       app-version: ${{ needs.prepare.outputs.version }}
+    secrets: inherit
     permissions:
       contents: read
 
@@ -137,6 +138,12 @@ jobs:
           fi
 
           echo "Prepared $asset_count release assets."
+
+          (
+            cd release-assets
+            LC_ALL=C sha256sum -- * > SHA256SUMS.txt
+          )
+          echo "Generated SHA256SUMS.txt for $asset_count release assets."
 
       - name: Create and publish GitHub Release
         shell: bash
