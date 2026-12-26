@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use tempfile::NamedTempFile;
 
-use super::encode_bytes::encode_image_to_bytes_with_icc;
+use super::encode_bytes::encode_image_to_bytes_with_options;
 #[cfg(target_os = "android")]
 use super::mime_type_for_extension;
 use super::webp_output::save_webp_with_bounded_output_with_icc;
@@ -92,17 +92,31 @@ pub(super) fn save_image_with_metadata(
             exif.as_deref(),
         )?
     } else {
-        encode_image_to_bytes_with_icc(
+        let in_encoder_exif = if matches!(extension.as_str(), "jxl" | "avif") {
+            exif_processing::export_metadata_tiff_payload(
+                source_path_str,
+                &extension,
+                export_settings.keep_metadata,
+                export_settings.strip_gps,
+                export_settings.metadata_overrides.as_ref(),
+                target_space == OutputColorSpace::Srgb,
+            )?
+        } else {
+            None
+        };
+        encode_image_to_bytes_with_options(
             image,
             &extension,
             export_settings.jpeg_quality,
             icc_profile,
+            in_encoder_exif.as_deref(),
             export_settings.bit_depth,
+            cancellation_token,
         )?
     };
     ensure_export_not_cancelled(cancellation_token)?;
 
-    if extension != "dng" && gain_map.is_none() {
+    if !matches!(extension.as_str(), "dng" | "jxl" | "avif") && gain_map.is_none() {
         exif_processing::write_image_with_metadata(
             &mut image_bytes,
             source_path_str,

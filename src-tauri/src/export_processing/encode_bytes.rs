@@ -19,6 +19,19 @@ use jxl_encoder::PixelLayout;
 use jxl_encoder::api::calibrated_jxl_quality;
 use jxl_encoder::api::quality_to_distance;
 use std::io::Cursor;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+struct CancelTokenStop<'a>(&'a AtomicBool);
+
+impl enough::Stop for CancelTokenStop<'_> {
+    fn check(&self) -> Result<(), enough::StopReason> {
+        if self.0.load(Ordering::Relaxed) {
+            Err(enough::StopReason::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+}
 
 #[cfg(test)]
 use super::default_export_bit_depth_for_format;
@@ -87,6 +100,30 @@ pub(super) fn encode_image_to_bytes_with_icc(
     icc_profile: Option<&[u8]>,
     bit_depth: u8,
 ) -> Result<Vec<u8>, String> {
+    let never_cancel = AtomicBool::new(false);
+    encode_image_to_bytes_with_options(
+        image,
+        output_format,
+        jpeg_quality,
+        icc_profile,
+        None,
+        bit_depth,
+        &never_cancel,
+    )
+}
+
+pub(super) fn encode_image_to_bytes_with_options(
+    image: &DynamicImage,
+    output_format: &str,
+    jpeg_quality: u8,
+    icc_profile: Option<&[u8]>,
+    exif_payload: Option<&[u8]>,
+    bit_depth: u8,
+    cancellation_token: &AtomicBool,
+) -> Result<Vec<u8>, String> {
+    if cancellation_token.load(Ordering::Relaxed) {
+        return Err("Export cancelled".to_string());
+    }
     let mut image_bytes = Vec::new();
     let mut cursor = Cursor::new(&mut image_bytes);
 
@@ -97,11 +134,14 @@ pub(super) fn encode_image_to_bytes_with_icc(
         "jxl" => {
             let (width, height) = image.dimensions();
             let has_alpha = image.color().has_alpha();
-            let metadata = if let Some(icc_profile) = icc_profile {
-                JxlImageMetadata::new().with_icc_profile(icc_profile)
-            } else {
-                JxlImageMetadata::new()
-            };
+            let mut metadata = JxlImageMetadata::new();
+            if let Some(icc_profile) = icc_profile {
+                metadata = metadata.with_icc_profile(icc_profile);
+            }
+            if let Some(exif) = exif_payload {
+                metadata = metadata.with_exif(exif);
+            }
+            let stop = CancelTokenStop(cancellation_token);
 
             let owned_rgba;
             let owned_rgb;
@@ -127,16 +167,30 @@ pub(super) fn encode_image_to_bytes_with_icc(
                 LosslessConfig::new()
                     .encode_request(width, height, layout)
                     .with_metadata(&metadata)
+                    .with_stop(&stop)
                     .encode(raw_pixels)
-                    .map_err(|e| format!("Failed to encode lossless JXL: {}", e))?
+                    .map_err(|e| {
+                        if cancellation_token.load(Ordering::Relaxed) {
+                            "Export cancelled".to_string()
+                        } else {
+                            format!("Failed to encode lossless JXL: {}", e)
+                        }
+                    })?
             } else {
                 let jxl_quality = calibrated_jxl_quality(jpeg_quality as f32);
                 let distance = quality_to_distance(jxl_quality);
                 LossyConfig::new(distance)
                     .encode_request(width, height, layout)
                     .with_metadata(&metadata)
+                    .with_stop(&stop)
                     .encode(raw_pixels)
-                    .map_err(|e| format!("Failed to encode lossy JXL: {}", e))?
+                    .map_err(|e| {
+                        if cancellation_token.load(Ordering::Relaxed) {
+                            "Export cancelled".to_string()
+                        } else {
+                            format!("Failed to encode lossy JXL: {}", e)
+                        }
+                    })?
             };
 
             return Ok(jxl_data);
@@ -212,10 +266,13 @@ pub(super) fn encode_image_to_bytes_with_icc(
         "avif" => {
             let quality = jpeg_quality.clamp(1, 100) as f32;
             let (width, height) = image.dimensions();
-            let encoder = ravif::Encoder::new()
+            let mut encoder = ravif::Encoder::new()
                 .with_quality(quality)
                 .with_alpha_quality(quality)
                 .with_speed(4);
+            if let Some(exif) = exif_payload {
+                encoder = encoder.with_exif(exif);
+            }
             let encoded = if image.color().has_alpha() {
                 let owned_rgba;
                 let rgba = if let Some(buf) = image.as_rgba8() {

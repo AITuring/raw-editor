@@ -401,3 +401,58 @@ fn avif_direct_ravif_encodes_opaque_rgb_without_alpha_and_rgba_with_alpha() {
         "expected transparent RGBA AVIF to include auxiliary alpha plane"
     );
 }
+
+#[test]
+fn jxl_and_avif_embed_exif_and_jxl_honors_cooperative_cancellation() {
+    let img = DynamicImage::ImageRgb8(fixture_image(32, 24).to_rgb8());
+    let sample_exif: &[u8] = b"II*\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00";
+
+    // Cooperative cancellation aborts JXL encoding cleanly.
+    let cancelled = AtomicBool::new(true);
+    let err = super::encode_bytes::encode_image_to_bytes_with_options(
+        &img,
+        "jxl",
+        85,
+        None,
+        Some(sample_exif),
+        8,
+        &cancelled,
+    )
+    .expect_err("pre-cancelled JXL export must abort");
+    assert!(
+        err.to_lowercase().contains("cancel"),
+        "expected cancellation error, got: {err}"
+    );
+
+    // Non-cancelled JXL and AVIF embed the Exif box/item in-encoder.
+    let active = AtomicBool::new(false);
+    let jxl_bytes = super::encode_bytes::encode_image_to_bytes_with_options(
+        &img,
+        "jxl",
+        85,
+        Some(crate::color_management::srgb_v4_profile()),
+        Some(sample_exif),
+        8,
+        &active,
+    )
+    .expect("encode JXL with EXIF");
+    assert!(
+        jxl_bytes.windows(4).any(|w| w == b"Exif"),
+        "expected Exif box in JXL container output"
+    );
+
+    let avif_bytes = super::encode_bytes::encode_image_to_bytes_with_options(
+        &img,
+        "avif",
+        80,
+        None,
+        Some(sample_exif),
+        8,
+        &active,
+    )
+    .expect("encode AVIF with EXIF");
+    assert!(
+        avif_bytes.windows(4).any(|w| w == b"Exif"),
+        "expected Exif item in AVIF container output"
+    );
+}
